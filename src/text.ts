@@ -93,8 +93,57 @@ export function buildCorpus(texts: Record<string, string>): string {
     .slice(0, 200_000);
 }
 
+/**
+ * Benign install scripts shipped by real native-addon and tooling packages.
+ *
+ * Each pattern is anchored, so it only matches a segment that is *only* that
+ * command. That matters: an allowlisted command must not be able to smuggle a
+ * second, hostile command through the same script.
+ */
+const BENIGN_INSTALL_COMMANDS: RegExp[] = [
+  /^node-gyp\s+rebuild(?:\s+--?(?:release|debug))*$/i,
+  /^node-gyp-build(?:\s+--?[\w-]+)*$/i,
+  /^prebuild-install(?:\s+--?[\w-]+(?:=\S+)?)*$/i,
+  /^node-pre-gyp\s+install(?:\s+--?[\w-]+)*$/i,
+  /^node\s+(?:\.\/)?(?:scripts\/)?install\.js$/i,
+  /^node\s+(?:\.\/)?(?:scripts\/)?(?:setup|rebuild)\.js$/i,
+  /^cmake-js\s+(?:compile|rebuild)(?:\s+--?[\w-]+)*$/i,
+  /^opencollective-postinstall$/i,
+  /^husky\s+install$/i,
+];
+
+/** `sh -c '...'` and `bash -c "..."` only wrap the command; check what is inside. */
+function unwrapShell(segment: string): string {
+  const match = /^(?:sh|bash|zsh)\s+-c\s+(?:"([\s\S]*)"|'([\s\S]*)')$/i.exec(segment.trim());
+  return match ? (match[1] ?? match[2] ?? "").trim() : segment.trim();
+}
+
+function isBenignSegment(segment: string): boolean {
+  const command = unwrapShell(segment);
+  if (!command) return false;
+  // A wrapped command may itself be a benign chain, so it goes back through the
+  // same splitter rather than being accepted as a single opaque string.
+  if (command !== segment) return isBenignInstallScript(command);
+  return BENIGN_INSTALL_COMMANDS.some((pattern) => pattern.test(command));
+}
+
+/**
+ * True when an install script is nothing but known native-addon bootstrap work.
+ * Pipes are never allowlisted: `prebuild-install | sh` is not a build step.
+ */
+export function isBenignInstallScript(script: string): boolean {
+  if (!script || script.includes("|")) return false;
+  const segments = script
+    .split(/&&|\|\||;|\n/)
+    .map((segment) => segment.trim())
+    .filter((segment) => segment.length > 0);
+  if (segments.length === 0) return false;
+  return segments.every(isBenignSegment);
+}
+
 /** Why an install script is more than a normal native-addon build. */
 export function networkScriptReason(script: string): string | null {
+  if (isBenignInstallScript(script)) return null;
   // A mention of PowerShell or curl in a sentence is not an invocation.
   if (/(?:^|[&|;`\n]|&&|\|\|)\s*(?:curl|wget|busybox)\b/i.test(script)) return "downloads via a shell tool";
   if (/\b(?:curl|wget)\s+[^\n;]*https?:\/\//i.test(script)) return "downloads via a shell tool";
@@ -102,6 +151,11 @@ export function networkScriptReason(script: string): string | null {
   if (/https?:\/\//i.test(script)) return "contains a URL";
   if (/base64\s+-d|\batob\s*\(|\beval\s*\(|child_process|bash\s+-c|sh\s+-c/i.test(script)) {
     return "decodes or evaluates a payload";
+  }
+  // Last: a pipe into an interpreter is a fetch-and-run shape even when the
+  // download half is not a tool we recognise. `||` is logical-or, not a pipe.
+  if (/\|\s*(?:sh|bash|zsh|dash|node|python[0-9.]*|perl|ruby)\b/i.test(script.replace(/\|\|/g, "  "))) {
+    return "pipes into an interpreter";
   }
   return null;
 }
