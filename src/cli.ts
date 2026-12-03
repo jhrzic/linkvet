@@ -74,7 +74,11 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
   }
   if (command === "hook") {
     const stdin = await readStdin();
-    return runHook(stdin, { deps, stderr: (chunk) => stderr(chunk.replace(/\n$/, "")) });
+    return runHook(stdin, {
+      deps,
+      stderr: (chunk) => stderr(chunk.replace(/\n$/, "")),
+      stdout: (chunk) => stdout(chunk.replace(/\n$/, "")),
+    });
   }
   if (command === "rules") {
     try {
