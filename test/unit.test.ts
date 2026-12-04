@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { PRODUCT_NAME } from "../src/brand.js";
@@ -18,7 +19,7 @@ import { defaultRulesDir } from "../src/deps.js";
 
 describe("product name", () => {
   it("keeps the name in brand.json and package.json name/bin", () => {
-    const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
     const brand = JSON.parse(readFileSync(path.join(root, "brand.json"), "utf8")) as { name: string; displayName: string; repository: string };
     const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { name: string; bin: Record<string, string>; repository: { url: string } };
     expect(PRODUCT_NAME).toBe(brand.name);
