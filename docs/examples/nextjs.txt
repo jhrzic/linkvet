@@ -2,7 +2,7 @@ linkvet 0.1.0-beta.1
 
 Target   https://github.com/vercel/next.js
 Kind     github
-Verdict  Legit (0/100)
+Verdict  No risk signals found (risk 0/100)
 
 Summary
   vercel/next.js looks legit (0/100). No risk signals fired. This is a heuristic, not a guarantee.

