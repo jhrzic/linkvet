@@ -1,7 +1,7 @@
 import { PRODUCT_NAME } from "../brand.js";
 import type { Deps } from "../deps.js";
 import { detectLookalike, isOfficialHost, isPunycode, sharedHostSuffix } from "../brands.js";
-import { fetchLimited } from "../http.js";
+import { fetchCachedJson, fetchLimited } from "../http.js";
 import { publicHostStatus } from "../ssrf.js";
 import { ageDays, asArray, asRecord, asString, htmlToText, looksBinary } from "../text.js";
 import type { CheckPartial, EvidenceItem, Scalar } from "../types.js";
@@ -165,7 +165,7 @@ async function addDomainAge(
   notes: string[],
 ): Promise<void> {
   try {
-    const response = await fetchLimited(`https://rdap.org/domain/${encodeURIComponent(registrable)}`, deps, {
+    const response = await fetchCachedJson(`https://rdap.org/domain/${encodeURIComponent(registrable)}`, deps, {
       headers: { accept: "application/rdap+json, application/json" },
       redirect: "follow",
     });

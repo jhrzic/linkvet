@@ -1,6 +1,6 @@
 import type { Deps } from "../deps.js";
 import { CheckError } from "../errors.js";
-import { fetchLimited, parseJson } from "../http.js";
+import { fetchCachedJson, parseJson } from "../http.js";
 import { findImpersonation, findTyposquat, findVowelFreeToken, POPULAR_NPM, POPULAR_PYPI, typosquatWeight } from "../popular.js";
 import { ageDays, asArray, asRecord, asString, networkScriptReason, redact } from "../text.js";
 import type { CheckPartial, EvidenceItem, Scalar } from "../types.js";
@@ -14,7 +14,7 @@ export async function inspectNpm(specName: string, version: string | undefined, 
   const page = `https://www.npmjs.com/package/${name}`;
   let response;
   try {
-    response = await fetchLimited(url, deps, {
+    response = await fetchCachedJson(url, deps, {
       headers: { accept: "application/vnd.npm.install-v1+json, application/json" },
       maxBytes: 1_500_000,
     });
@@ -179,7 +179,7 @@ function tryParse(text: string): Record<string, unknown> | null {
 
 async function fetchNpmDocument(url: string, deps: Deps): Promise<Record<string, unknown> | null> {
   try {
-    const response = await fetchLimited(url, deps, {
+    const response = await fetchCachedJson(url, deps, {
       headers: { accept: "application/json" },
       maxBytes: 512_000,
     });
@@ -192,7 +192,7 @@ async function fetchNpmDocument(url: string, deps: Deps): Promise<Record<string,
 
 async function fetchNpmVersion(encoded: string, version: string, deps: Deps): Promise<Record<string, unknown> | null> {
   try {
-    const response = await fetchLimited(`https://registry.npmjs.org/${encoded}/${encodeURIComponent(version)}`, deps, {
+    const response = await fetchCachedJson(`https://registry.npmjs.org/${encoded}/${encodeURIComponent(version)}`, deps, {
       headers: { accept: "application/json" },
     });
     if (response.status !== 200) return null;
@@ -204,7 +204,7 @@ async function fetchNpmVersion(encoded: string, version: string, deps: Deps): Pr
 
 async function recoverPackument(encoded: string, deps: Deps): Promise<Record<string, unknown> | null> {
   try {
-    const tags = await fetchLimited(`https://registry.npmjs.org/-/package/${encoded}/dist-tags`, deps, {
+    const tags = await fetchCachedJson(`https://registry.npmjs.org/-/package/${encoded}/dist-tags`, deps, {
       headers: { accept: "application/json" },
     });
     if (tags.status !== 200) return null;

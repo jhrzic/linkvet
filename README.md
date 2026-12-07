@@ -72,6 +72,14 @@ Optional, and skipped when the key is absent: VirusTotal (`VIRUSTOTAL_API_KEY` o
 
 An optional summary can be phrased by Anthropic or OpenAI when `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set. The model sees the score and the signal text, not file bodies. `LINKVET_LLM_MODEL` overrides the model. With no key, the summary is deterministic.
 
+### Lookup cache
+
+LinkVet caches successful RDAP, npm, and PyPI JSON responses on disk for four hours.
+The cache lives in `$XDG_CACHE_HOME/linkvet` when `XDG_CACHE_HOME` is an absolute
+path, or `~/.cache/linkvet` by default. Set `LINKVET_CACHE_DIR` to choose another
+directory, or set it to an empty string to disable caching. Delete the cache
+directory to clear all entries.
+
 ## Scoring
 
 Weights are added and capped at 100.

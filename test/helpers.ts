@@ -5,7 +5,6 @@ export const NOW = new Date("2026-06-01T00:00:00.000Z");
 
 export function testDeps(overrides: Partial<Deps> = {}): Deps {
   return defaultDeps({
-    env: {},
     now: () => NOW,
     resolveHost: async () => ["1.1.1.1"],
     inspectTls: async () => ({
@@ -17,6 +16,7 @@ export function testDeps(overrides: Partial<Deps> = {}): Deps {
     }),
     timeoutMs: 2000,
     ...overrides,
+    env: { LINKVET_CACHE_DIR: "", ...overrides.env },
   });
 }
 

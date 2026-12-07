@@ -1,6 +1,6 @@
 import type { Deps } from "../deps.js";
 import { CheckError } from "../errors.js";
-import { fetchLimited, parseJson } from "../http.js";
+import { fetchCachedJson, parseJson } from "../http.js";
 import { notFound, pushNameSignals } from "./npm.js";
 import { findTyposquat, POPULAR_PYPI, typosquatWeight } from "../popular.js";
 import { ageDays, asArray, asBool, asRecord, asString } from "../text.js";
@@ -12,7 +12,11 @@ export async function inspectPypi(specName: string, deps: Deps): Promise<CheckPa
   const endpoint = `https://pypi.org/pypi/${encodeURIComponent(name)}/json`;
   let response;
   try {
-    response = await fetchLimited(endpoint, deps, { headers: { accept: "application/json" }, maxBytes: 5_000_000 });
+    response = await fetchCachedJson(endpoint, deps, {
+      headers: { accept: "application/json" },
+      maxBytes: 5_000_000,
+      validate: (json) => asRecord(json.info) !== null,
+    });
   } catch (err) {
     throw new CheckError(`PyPI request failed for ${name}: ${err instanceof Error ? err.message : String(err)}`, 4, "upstream");
   }
