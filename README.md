@@ -186,8 +186,8 @@ The product name is [`brand.json`](brand.json) plus `package.json` `name` and `b
 
 Thanks to the people helping build LinkVet:
 
-- [Siddharth Srivastava](https://github.com/sidsri14) (@sidsri14) — install-script allowlist work ([#6](https://github.com/jhrzic/linkvet/pull/6))
-- [Zyad Haddad](https://github.com/Trighap52) (@Trighap52) — registry lookup cache ([#14](https://github.com/jhrzic/linkvet/pull/14))
+- [Siddharth Srivastava](https://github.com/sidsri14) (@sidsri14) — install-script allowlist ([#6](https://github.com/jhrzic/linkvet/issues/6), PR [#19](https://github.com/jhrzic/linkvet/pull/19), in review)
+- [Zyad Haddad](https://github.com/Trighap52) (@Trighap52) — registry lookup cache ([#14](https://github.com/jhrzic/linkvet/issues/14), PR [#55](https://github.com/jhrzic/linkvet/pull/55), in review)
 
 New here? See [CONTRIBUTING.md](CONTRIBUTING.md) and [good first issues](https://github.com/jhrzic/linkvet/labels/good%20first%20issue).
 

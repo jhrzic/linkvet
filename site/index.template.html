@@ -46,9 +46,10 @@
       article { border-top: 1px solid var(--line); padding-top: 12px; }
       h3 { margin: 0 0 8px; font-size: 18px; }
       article p, section > p { margin: 0 0 12px; color: var(--muted); }
-      .bands { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-      .bands li { border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 4px; }
-      .bands strong { font-family: "IBM Plex Mono", monospace; }
+      .bands { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+      .bands li { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
+      .bands strong { font-family: "IBM Plex Mono", monospace; font-size: 14px; }
+      .bands span { font-size: 15px; line-height: 1.35; }
       table { width: 100%; border-collapse: collapse; font-size: 15px; }
       th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
       th { color: var(--muted); font-weight: 500; }
@@ -58,6 +59,9 @@
       .button { display: inline-block; background: var(--accent); color: #16180f; text-decoration: none; font-weight: 600; padding: 10px 14px; border-radius: 999px; margin-right: 8px; }
       .button.quiet { background: transparent; color: var(--ink); border: 1px solid var(--line); }
       footer { padding: 28px 0 48px; font-size: 14px; }
+      @media (max-width: 900px) {
+        .bands { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      }
       @media (max-width: 720px) {
         .grid, .bands { grid-template-columns: 1fr; }
         header { align-items: flex-start; flex-direction: column; gap: 10px; }
@@ -125,7 +129,8 @@ Evidence
       <section id="score">
         <h2>The score is a sum</h2>
         <ol class="bands">
-          <li><strong>0–24</strong><span>Legit</span></li>
+          <li><strong>0</strong><span>No risk signals found</span></li>
+          <li><strong>1–24</strong><span>Legit</span></li>
           <li><strong>25–59</strong><span>Suspicious</span></li>
           <li><strong>60–100</strong><span>BS</span></li>
         </ol>
@@ -137,12 +142,12 @@ Evidence
         <table>
           <thead><tr><th>Target</th><th>Verdict</th><th>Score</th></tr></thead>
           <tbody>
-            <tr><td><code>vercel/next.js</code></td><td class="ok">Legit</td><td>0</td></tr>
-            <tr><td><code>expressjs/express</code></td><td class="ok">Legit</td><td>0</td></tr>
-            <tr><td><code>sindresorhus/is</code></td><td class="ok">Legit</td><td>0</td></tr>
-            <tr><td><code>nodejs.org</code></td><td class="ok">Legit</td><td>0</td></tr>
-            <tr><td><code>github.com</code></td><td class="ok">Legit</td><td>0</td></tr>
-            <tr><td><code>developer.mozilla.org</code></td><td class="ok">Legit</td><td>0</td></tr>
+            <tr><td><code>vercel/next.js</code></td><td class="ok">No risk signals</td><td>0</td></tr>
+            <tr><td><code>expressjs/express</code></td><td class="ok">No risk signals</td><td>0</td></tr>
+            <tr><td><code>sindresorhus/is</code></td><td class="ok">No risk signals</td><td>0</td></tr>
+            <tr><td><code>nodejs.org</code></td><td class="ok">No risk signals</td><td>0</td></tr>
+            <tr><td><code>github.com</code></td><td class="ok">No risk signals</td><td>0</td></tr>
+            <tr><td><code>developer.mozilla.org</code></td><td class="ok">No risk signals</td><td>0</td></tr>
             <tr><td><code>npm install crossenv</code></td><td class="bad">BS</td><td>75</td></tr>
             <tr><td><code>npm install electorn</code></td><td class="bad">BS</td><td>75</td></tr>
             <tr><td><code>npm install lodahs</code></td><td class="bad">BS</td><td>75</td></tr>
