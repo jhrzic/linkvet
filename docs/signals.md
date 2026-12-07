@@ -2,11 +2,12 @@
 
 Risk weights add up and are capped at 100.
 
-| Score | JSON `verdict` | Human label |
+| Score | JSON `verdict` | CLI verdict line |
 | --- | --- | --- |
-| 0–24 | `legit` | Legit |
-| 25–59 | `suspicious` | Suspicious |
-| 60–100 | `high` | BS |
+| 0 | `legit` | No risk signals found (risk 0/100) |
+| 1–24 | `legit` | Legit (risk …/100) |
+| 25–59 | `suspicious` | Suspicious (risk …/100) |
+| 60–100 | `high` | BS (risk …/100) |
 
 Info rows are shown and do not add weight. The same id is counted once per check after evidence is merged.
 

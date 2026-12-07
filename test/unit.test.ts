@@ -10,6 +10,7 @@ import { findImpersonation, findTyposquat, findVowelFreeToken, POPULAR_NPM, POPU
 import { extractTargetsFromShell } from "../src/shell.js";
 import { parseTarget } from "../src/parse.js";
 import { loadRules, runRuleTests } from "../src/rules.js";
+import { verdictDisplayLine } from "../src/format.js";
 import { scoreEvidence, verdictFor } from "../src/score.js";
 import { isPrivateAddress } from "../src/ssrf.js";
 import { networkScriptReason } from "../src/text.js";
@@ -27,6 +28,18 @@ describe("product name", () => {
     expect(pkg.repository.url).toContain(brand.repository);
     expect(brand.displayName).toBe("LinkVet");
     expect(brand.name).toBe("linkvet");
+  });
+});
+
+describe("verdict display line", () => {
+  it("labels a clean legit result without looking like a failed score", () => {
+    expect(verdictDisplayLine("legit", 0)).toBe("No risk signals found (risk 0/100)");
+  });
+
+  it("keeps risk explicit for other tiers", () => {
+    expect(verdictDisplayLine("legit", 12)).toBe("Legit (risk 12/100)");
+    expect(verdictDisplayLine("suspicious", 40)).toBe("Suspicious (risk 40/100)");
+    expect(verdictDisplayLine("high", 75)).toBe("BS (risk 75/100)");
   });
 });
 
