@@ -10,6 +10,10 @@ export interface HookOptions {
   stdout?: (chunk: string) => void;
 }
 
+function isCursorShellPayload(stdin: string): boolean {
+  return /"command"\s*:/.test(stdin) && !/"tool_input"\s*:/.test(stdin);
+}
+
 /** Claude Code or Cursor shell hook. Exit 2 blocks a high-risk clone or install. Transport errors do not block. */
 export async function runHook(stdin: string, options: HookOptions = {}): Promise<number> {
   const stderr = options.stderr ?? ((chunk) => process.stderr.write(chunk));
@@ -24,6 +28,9 @@ export async function runHook(stdin: string, options: HookOptions = {}): Promise
     cursor = typeof payload.command === "string" && !claudeCommand;
   } catch {
     stderr(`${PRODUCT_NAME} hook: could not parse stdin, allowing the command\n`);
+    if (isCursorShellPayload(stdin)) {
+      stdout(`${JSON.stringify({ permission: "allow" })}\n`);
+    }
     return 0;
   }
   const blockedReasons: string[] = [];

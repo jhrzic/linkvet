@@ -97,6 +97,16 @@ describe("hook", () => {
     expect(unavailable).toBe(0);
     expect(output).toEqual("command" in payload("") ? ['{"permission":"allow"}\n'] : []);
   });
+  it("returns Cursor allow JSON when a Cursor-shaped payload cannot be parsed", async () => {
+    const output: string[] = [];
+    const code = await runHook('{"command": "npm test",', {
+      stdout: (chunk) => output.push(chunk),
+      stderr: () => {},
+    });
+    expect(code).toBe(0);
+    expect(output).toEqual(['{"permission":"allow"}\n']);
+  });
+
   it.each(payloads)("$name ignores non-string commands without checking a target", async ({ payload }) => {
     let checks = 0;
     const deps = testDeps({ fetch: async () => { checks++; throw new Error("unexpected request"); } });
