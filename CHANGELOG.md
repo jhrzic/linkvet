@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Reports at schema version 2 add `conclusion` (`pass`, `caution`, `block`, `inconclusive`) and a `coverage` object. `verdict` and `verdictLabel` stay the score band. An incomplete check no longer reads as a clean "looks legit" result. The shell hook still blocks only `verdict: "high"`.
+
 ## 0.1.0-beta.1
 
 v0.1 beta. Not published to npm, and no git tag.

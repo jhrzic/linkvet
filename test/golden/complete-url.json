@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 2,
+  "verdict": "legit",
+  "verdictLabel": "Legit",
+  "conclusion": "pass",
+  "risk": 0,
+  "exitCode": 0,
+  "summary": "example.com: no risk signals found (0/100). This is a heuristic, not a guarantee.",
+  "summarySource": "deterministic",
+  "target": { "kind": "url", "label": "example.com" },
+  "coverage": {
+    "schema": "linkvet.coverage.v1",
+    "checkedAt": "2026-06-01T00:00:00.000Z",
+    "complete": true,
+    "payloadInspection": "INSPECTED",
+    "attempted": ["url.dns", "url.fetch", "url.rdap", "url.static", "url.tls"],
+    "completed": ["url.dns", "url.fetch", "url.rdap", "url.static", "url.tls"],
+    "skipped": []
+  }
+}

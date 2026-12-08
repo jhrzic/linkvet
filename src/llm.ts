@@ -11,11 +11,15 @@ export async function maybeSummarize(report: Report, deps: Deps): Promise<{ text
   const prompt = [
     "Summarize this security check in two short plain-English sentences.",
     "Use only the JSON. Do not invent indicators, counts, or URLs.",
-    "If the verdict is low risk, say so plainly. If it is high, say not to install or enter credentials.",
+    "If conclusion is pass and there are no signals, say that no risk signals were found. Do not call that legit or safe.",
+    "If conclusion is inconclusive, say the check did not finish. Do not call the target legit, safe, or clean.",
+    "If the score is high, say not to install or enter credentials.",
     JSON.stringify({
       target: report.target,
       risk: report.risk,
       verdict: report.verdictLabel,
+      conclusion: report.conclusion,
+      coverageComplete: report.coverage?.complete ?? false,
       signals: report.signals.map((signal) => ({ id: signal.id, weight: signal.weight, detail: signal.detail })),
       notes: report.notes,
     }),

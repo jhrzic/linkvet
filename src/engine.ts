@@ -4,6 +4,7 @@ import { inspectNpm } from "./checks/npm.js";
 import { inspectPypi } from "./checks/pypi.js";
 import { lookupSocial } from "./checks/social.js";
 import { inspectUrl } from "./checks/url.js";
+import { conclude, fragment, fragmentFromCoverage, incompleteCoverageNote, mergeCoverage, type CoverageFragment } from "./coverage.js";
 import type { Deps } from "./deps.js";
 import { defaultDeps } from "./deps.js";
 import { CheckError } from "./errors.js";
@@ -27,6 +28,12 @@ export async function checkLink(input: string, overrides: Partial<Deps> = {}): P
 }
 
 async function applySummary(report: Report, deps: Deps): Promise<Report> {
+  if (report.conclusion === "inconclusive" && (deps.env.ANTHROPIC_API_KEY || deps.env.OPENAI_API_KEY)) {
+    return {
+      ...report,
+      notes: unique([...report.notes, "LLM summary skipped because coverage was incomplete. The deterministic summary was kept."]),
+    };
+  }
   const llm = await maybeSummarize(report, deps);
   if (!llm) return report;
   const failed = llm.text === report.summary;
@@ -79,7 +86,7 @@ async function inspectNpmSpecs(input: string, specs: string[], deps: Deps, rules
     reports.push(await finalize(spec, await inspectNpm(name, version, deps), rules, deps, false));
   }
   if (reports.length === 1 && notes.length === 0) return { ...reports[0]!, input };
-  return mergeReports(input, reports, { kind: "npm", label: chosen.join(", ") }, [], notes, []);
+  return mergeReports(input, reports, { kind: "npm", label: chosen.join(", ") }, [], notes, [], batchFragment(specs.length, chosen.length));
 }
 
 async function inspectPypiSpecs(input: string, specs: string[], deps: Deps, rules: Rule[]): Promise<Report> {
@@ -92,7 +99,7 @@ async function inspectPypiSpecs(input: string, specs: string[], deps: Deps, rule
     reports.push(await finalize(spec, await inspectPypi(name, deps), rules, deps, false));
   }
   if (reports.length === 1 && notes.length === 0) return { ...reports[0]!, input };
-  return mergeReports(input, reports, { kind: "pypi", label: chosen.join(", ") }, [], notes, []);
+  return mergeReports(input, reports, { kind: "pypi", label: chosen.join(", ") }, [], notes, [], batchFragment(specs.length, chosen.length));
 }
 
 async function inspectInstall(
@@ -126,6 +133,11 @@ async function inspectInstall(
       notes: [],
       limitations: ["The installer text was not fetched because no URL was found."],
       context: { kind: "install", facts: {}, texts: { description: command.slice(0, 2000) } },
+      coverage: fragment({
+        attempted: ["install.url"],
+        skipped: [{ id: "install.url", reason: "The command pipes a download into a shell, but no http(s) URL could be parsed from it.", required: true }],
+        payloadInspection: "NONE",
+      }),
     };
     return finalize(input, partial, rules, deps, false);
   }
@@ -134,6 +146,15 @@ async function inspectInstall(
   return mergeReports(input, reports, { kind: "install", label: "piped installer", url: urls[0] }, [pipe], [], [
     "The script was downloaded as text for static checks. It was not passed to a shell.",
   ]);
+}
+
+function batchFragment(total: number, chosen: number): CoverageFragment[] {
+  if (total <= chosen) return [];
+  return [fragment({
+    attempted: ["batch.limit"],
+    skipped: [{ id: "batch.limit", reason: `Checked the first ${MAX_SPECS} packages of ${total}.`, required: true }],
+    payloadInspection: "METADATA_ONLY",
+  })];
 }
 
 async function inspectSocial(
@@ -161,6 +182,7 @@ async function inspectSocial(
     ],
     notes: metadata.notes,
     limitations: metadata.limitations,
+    coverage: socialCoverage(metadata),
     context: {
       kind: "social",
       facts: { linkCount: metadata.childLinks.length },
@@ -193,12 +215,14 @@ async function finalize(input: string, partial: CheckPartial, rules: Rule[], dep
   const context = normalizeContext(partial.context);
   const evidence = [...partial.evidence, ...applyRules(rules, context)];
   const notes = [...partial.notes];
+  const fragments = [partial.coverage];
   if (intel && partial.target.url && partial.target.kind !== "npm" && partial.target.kind !== "pypi") {
     const looked = await lookupIntel(partial.target.url, deps);
     evidence.push(...looked.evidence);
     notes.push(...looked.notes);
+    fragments.push(looked.coverage);
   }
-  return buildReport(input, partial.target, evidence, partial.context.facts, notes, partial.limitations, deps);
+  return buildReport(input, partial.target, evidence, partial.context.facts, notes, partial.limitations, deps, fragments);
 }
 
 function mergeReports(
@@ -208,12 +232,14 @@ function mergeReports(
   extra: EvidenceItem[],
   notes: string[],
   limitations: string[],
+  extraCoverage: CoverageFragment[] = [],
 ): Report {
   const worst = [...reports].sort((a, b) => b.risk - a.risk)[0];
   const components: ReportComponent[] = reports.map((report) => ({
     input: report.input,
     label: report.target.label,
     verdict: report.verdict,
+    conclusion: report.conclusion,
     risk: report.risk,
   }));
   const merged = buildReport(
@@ -221,9 +247,10 @@ function mergeReports(
     target,
     [...reports.flatMap((report) => report.evidence), ...extra],
     worst?.facts ?? {},
-    [...reports.flatMap((report) => report.notes), ...notes],
+    [...reports.flatMap((report) => report.notes.filter((note) => !note.startsWith("Coverage was incomplete."))), ...notes],
     [...reports.flatMap((report) => report.limitations), ...limitations],
     { now: () => new Date(reports[0]?.checkedAt ?? Date.now()) },
+    [...reports.map((report) => fragmentFromCoverage(report.coverage)), ...extraCoverage],
   );
   return { ...merged, components };
 }
@@ -231,7 +258,7 @@ function mergeReports(
 function rescore(report: Report, evidence: EvidenceItem[], notes: string[], limitations: string[]): Report {
   const rebuilt = buildReport(report.input, report.target, evidence, report.facts, notes, limitations, {
     now: () => new Date(report.checkedAt),
-  });
+  }, [fragmentFromCoverage(report.coverage)]);
   return { ...rebuilt, components: report.components };
 }
 
@@ -243,29 +270,63 @@ function buildReport(
   notes: string[],
   limitations: string[],
   clock: { now: () => Date },
+  fragments: CoverageFragment[],
 ): Report {
   const sorted = sortEvidence(dedupe(evidence));
   const scored = scoreEvidence(sorted);
   const verdict = scored.verdict;
+  const checkedAt = clock.now().toISOString();
+  const coverage = mergeCoverage(fragments, checkedAt);
+  const conclusion = conclude(verdict, coverage);
+  const coverageNote = incompleteCoverageNote(coverage);
   return {
     schemaVersion: SCHEMA_VERSION,
     tool: PRODUCT_NAME,
     version: VERSION,
     input,
-    checkedAt: clock.now().toISOString(),
+    checkedAt,
     target,
     verdict,
     verdictLabel: verdictLabel(verdict),
+    conclusion,
     risk: scored.risk,
     exitCode: verdict === "high" ? 1 : 0,
-    summary: deterministicSummary({ label: target.label, risk: scored.risk, verdict, signals: scored.signals }),
+    summary: deterministicSummary({
+      label: target.label,
+      risk: scored.risk,
+      verdict,
+      conclusion,
+      coverageComplete: coverage.complete,
+      signals: scored.signals,
+    }),
     summarySource: "deterministic",
     evidence: sorted,
     signals: scored.signals,
     facts,
-    notes: unique(notes),
+    notes: unique(coverageNote ? [...notes, coverageNote] : notes),
     limitations: unique([...BASE_LIMITATIONS, ...limitations]),
+    coverage,
   };
+}
+
+function socialCoverage(metadata: { provider: string; notes: string[] }): CoverageFragment {
+  const failed = metadata.notes.some((note) => /failed|returned HTTP|No public social provider/i.test(note));
+  if (failed) {
+    return fragment({
+      attempted: ["social.metadata"],
+      skipped: [{ id: "social.metadata", reason: metadata.notes[0] ?? "Social metadata was not loaded.", required: true }],
+      payloadInspection: "NONE",
+    });
+  }
+  const reason = metadata.provider === "Instagram"
+    ? "Instagram content is not fetched. Only URLs already present in the pasted link are considered."
+    : `${metadata.provider} check uses public metadata only. The media file was not downloaded.`;
+  return fragment({
+    attempted: ["social.metadata", "social.media"],
+    completed: ["social.metadata"],
+    skipped: [{ id: "social.media", reason, required: true }],
+    payloadInspection: "METADATA_ONLY",
+  });
 }
 
 function dedupe(items: EvidenceItem[]): EvidenceItem[] {

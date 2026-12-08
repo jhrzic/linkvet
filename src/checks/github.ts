@@ -1,3 +1,4 @@
+import { fragment, type CoverageFragment, type SkippedCheck } from "../coverage.js";
 import { CheckError } from "../errors.js";
 import type { Deps } from "../deps.js";
 import { fetchLimited, parseJson } from "../http.js";
@@ -279,12 +280,27 @@ export async function inspectGithub(target: GithubTarget, deps: Deps): Promise<C
   if (parentStars !== undefined) facts.parentStars = parentStars;
 
   const packageScripts = [...scriptMap.entries()].map(([filePath, scripts]) => `${filePath}\n${JSON.stringify(scripts)}`).join("\n");
+  const coverage = githubCoverage({
+    user: Boolean(user),
+    readmeResponse,
+    readme,
+    treeLength: tree.length,
+    truncated,
+    starResponse,
+    contribResponse,
+    releaseResponse,
+    selected: selected.length,
+    downloaded: downloaded.length,
+    parent: Boolean(isFork && parentFull),
+    parentScripts,
+  });
   return {
     target: { kind: "github", label: `${owner}/${repo}`, url: htmlUrl },
     notes,
     limitations: [
       "GitHub scan uses the public API plus a sample of small text files and stargazers. It does not clone the repo or run its code.",
     ],
+    coverage,
     evidence,
     context: {
       kind: "github",
@@ -299,6 +315,78 @@ export async function inspectGithub(target: GithubTarget, deps: Deps): Promise<C
       },
     },
   };
+}
+
+function githubCoverage(input: {
+  user: boolean;
+  readmeResponse: { status: number } | null;
+  readme: string;
+  treeLength: number;
+  truncated: boolean;
+  starResponse: { status: number } | null;
+  contribResponse: { status: number } | null;
+  releaseResponse: { status: number } | null;
+  selected: number;
+  downloaded: number;
+  parent: boolean;
+  parentScripts: Record<string, string> | undefined;
+}): CoverageFragment {
+  const attempted = ["github.repo", "github.owner", "github.readme", "github.tree", "github.files", "github.stargazers", "github.contributors", "github.releases"];
+  const completed = ["github.repo"];
+  const skipped: SkippedCheck[] = [];
+  if (input.user) completed.push("github.owner");
+  else skipped.push({ id: "github.owner", reason: "Owner profile could not be loaded, so account age was skipped.", required: true });
+  if (input.readmeResponse && (input.readmeResponse.status === 200 || input.readmeResponse.status === 404)) completed.push("github.readme");
+  else skipped.push({ id: "github.readme", reason: "README could not be loaded.", required: true });
+  const treeLoaded = input.treeLength > 0 && !input.truncated;
+  if (treeLoaded) completed.push("github.tree");
+  else if (input.truncated) skipped.push({ id: "github.tree", reason: "The file tree was truncated. The scan covers the root and a sample, not every file.", required: true });
+  else skipped.push({ id: "github.tree", reason: "File tree could not be loaded.", required: true });
+  if (!treeLoaded && input.downloaded === 0) {
+    skipped.push({ id: "github.files", reason: "No files were downloaded because the file tree did not fully load.", required: true });
+  } else if (input.selected === 0 || input.downloaded === input.selected) {
+    completed.push("github.files");
+  } else {
+    skipped.push({ id: "github.files", reason: `Downloaded ${input.downloaded} of ${input.selected} selected files.`, required: true });
+  }
+  recordGithubList("github.stargazers", input.starResponse, completed, skipped, true);
+  recordGithubList("github.contributors", input.contribResponse, completed, skipped, false);
+  recordGithubList("github.releases", input.releaseResponse, completed, skipped, false);
+  if (input.parent) {
+    attempted.push("github.parent-scripts");
+    if (input.parentScripts) completed.push("github.parent-scripts");
+    else skipped.push({ id: "github.parent-scripts", reason: "Could not compare install scripts with the parent repository.", required: true });
+  }
+  const filesReady = completed.includes("github.tree") && completed.includes("github.files");
+  const readSomething = input.downloaded > 0 || input.readme.length > 0;
+  const payloadInspection = filesReady ? "INSPECTED" : readSomething ? "PARTIAL" : "METADATA_ONLY";
+  return fragment({ attempted, completed, skipped, payloadInspection });
+}
+
+function recordGithubList(
+  id: string,
+  response: { status: number } | null,
+  completed: string[],
+  skipped: SkippedCheck[],
+  stargazers: boolean,
+): void {
+  if (response?.status === 200) {
+    completed.push(id);
+    return;
+  }
+  if (stargazers && response && (response.status === 401 || response.status === 403)) {
+    skipped.push({
+      id,
+      reason: "Stargazer sample was skipped. GitHub requires GITHUB_TOKEN before it will list who starred a repository.",
+      required: false,
+    });
+    return;
+  }
+  skipped.push({
+    id,
+    reason: response ? `${id} could not be loaded (HTTP ${response.status}).` : `${id} could not be loaded.`,
+    required: true,
+  });
 }
 
 export function selectFiles(entries: TreeEntry[], limit = MAX_FILES): TreeEntry[] {

@@ -2,12 +2,14 @@
 
 Risk weights add up and are capped at 100.
 
-| Score | JSON `verdict` | CLI verdict line |
-| --- | --- | --- |
-| 0 | `legit` | No risk signals found (risk 0/100) |
-| 1–24 | `legit` | Legit (risk …/100) |
-| 25–59 | `suspicious` | Suspicious (risk …/100) |
-| 60–100 | `high` | BS (risk …/100) |
+| Score | JSON `verdict` | Conclusion when coverage is complete | CLI verdict line |
+| --- | --- | --- | --- |
+| 0 | `legit` | `pass` | No risk signals found (risk 0/100) |
+| 1–24 | `legit` | `pass` | Legit (risk …/100) |
+| 25–59 | `suspicious` | `caution` | Suspicious (risk …/100) |
+| 60–100 | `high` | `block` | BS (risk …/100) |
+
+Incomplete coverage with a legit-band score uses conclusion `inconclusive` and the line `Inconclusive (coverage incomplete, risk …/100)`. The JSON `verdict` stays `legit`. High and suspicious scores stay `block` and `caution`. See [report.md](report.md).
 
 Info rows are shown and do not add weight. The same id is counted once per check after evidence is merged.
 

@@ -1,3 +1,4 @@
+import { metadataOnlyCoverage } from "../coverage.js";
 import type { Deps } from "../deps.js";
 import { CheckError } from "../errors.js";
 import { fetchCachedJson, fetchLimited, parseJson } from "../http.js";
@@ -174,6 +175,11 @@ export async function inspectNpm(specName: string, version: string | undefined, 
     limitations: [
       "npm check uses registry metadata (scripts, readme, maintainers, publish time). The tarball is not downloaded or executed.",
     ],
+    coverage: metadataOnlyCoverage(
+      "npm.registry",
+      "npm.tarball",
+      "npm tarball is not downloaded or executed. Registry metadata only.",
+    ),
     context: {
       kind: "npm",
       facts,
@@ -302,6 +308,13 @@ export function notFound(kind: "npm" | "pypi", name: string, url: string): Check
     evidence,
     notes: [],
     limitations: [],
+    coverage: metadataOnlyCoverage(
+      `${kind}.registry`,
+      kind === "npm" ? "npm.tarball" : "pypi.artifact",
+      kind === "npm"
+        ? "npm tarball is not downloaded or executed. Registry metadata only."
+        : "PyPI wheels and sdists are not downloaded or executed. Project metadata only.",
+    ),
     context: { kind, facts, primaryUrl: url, texts: {} },
   };
 }

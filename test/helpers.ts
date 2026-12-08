@@ -41,6 +41,8 @@ export interface GithubFixture {
   readmeHtmlUrl: string;
   branch?: string;
   tree: { path: string; type: string; size?: number }[];
+  /** When true, the Git tree response is marked truncated. */
+  truncated?: boolean;
   stargazers: Record<string, unknown>[];
   contributors: Record<string, unknown>[];
   releases: Record<string, unknown>[];
@@ -65,7 +67,7 @@ export function githubRouter(fixture: GithubFixture): typeof fetch {
       });
     }
     if (url.hostname === "api.github.com" && url.pathname === `${apiRepo}/git/trees/${branch}`) {
-      return jsonResponse({ truncated: false, tree: fixture.tree });
+      return jsonResponse({ truncated: fixture.truncated ?? false, tree: fixture.tree });
     }
     if (url.hostname === "api.github.com" && url.pathname === `${apiRepo}/stargazers`) {
       return jsonResponse(fixture.stargazers.map((user) => ({ starred_at: "2024-01-01T00:00:00Z", user })));

@@ -37,6 +37,11 @@ describe("verdict display line", () => {
     expect(verdictDisplayLine("legit", 0)).toBe("No risk signals found (risk 0/100)");
   });
 
+  it("does not present an incomplete check as a clean pass", () => {
+    expect(verdictDisplayLine("legit", 0, "inconclusive")).toBe("Inconclusive (coverage incomplete, risk 0/100)");
+    expect(verdictDisplayLine("legit", 0, "inconclusive")).not.toMatch(/\blegit\b/i);
+  });
+
   it("keeps risk explicit for other tiers", () => {
     expect(verdictDisplayLine("legit", 12)).toBe("Legit (risk 12/100)");
     expect(verdictDisplayLine("suspicious", 40)).toBe("Suspicious (risk 40/100)");

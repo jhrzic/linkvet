@@ -168,6 +168,15 @@ Exit codes
   3  target not found
   4  network or upstream failure (not a clean bill of health)
 
+Conclusion
+  pass           required checks finished and the score is in the legit band
+  caution        score is suspicious
+  block          score is high
+  inconclusive   coverage was incomplete and the score is still in the legit band
+
+The exit code follows the score verdict and --fail-on, not conclusion.
+An inconclusive result can still exit 0. Read conclusion before treating a low score as clean.
+
 The target is never executed. A low score is not a guarantee.
 `;
 }

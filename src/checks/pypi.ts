@@ -1,3 +1,4 @@
+import { metadataOnlyCoverage } from "../coverage.js";
 import type { Deps } from "../deps.js";
 import { CheckError } from "../errors.js";
 import { fetchCachedJson, parseJson } from "../http.js";
@@ -113,6 +114,11 @@ export async function inspectPypi(specName: string, deps: Deps): Promise<CheckPa
     limitations: [
       "PyPI check uses project metadata only. Wheels and sdists are not downloaded or executed in v0.1, so install-time code inside them is invisible.",
     ],
+    coverage: metadataOnlyCoverage(
+      "pypi.registry",
+      "pypi.artifact",
+      "PyPI wheels and sdists are not downloaded or executed. Project metadata only.",
+    ),
     context: {
       kind: "pypi",
       facts,

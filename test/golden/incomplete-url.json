@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 2,
+  "verdict": "legit",
+  "verdictLabel": "Legit",
+  "conclusion": "inconclusive",
+  "risk": 0,
+  "exitCode": 0,
+  "summary": "totally-unknown-site.example.com: no risk signals found (0/100), but the check is inconclusive because coverage was incomplete. This is a heuristic, not a guarantee.",
+  "summarySource": "deterministic",
+  "target": { "kind": "url", "label": "totally-unknown-site.example.com" },
+  "coverage": {
+    "schema": "linkvet.coverage.v1",
+    "checkedAt": "2026-06-01T00:00:00.000Z",
+    "complete": false,
+    "payloadInspection": "NONE",
+    "attempted": ["url.dns", "url.fetch", "url.rdap", "url.static", "url.tls"],
+    "completed": ["url.dns", "url.static"],
+    "skipped": [
+      {
+        "id": "url.fetch",
+        "reason": "Page fetch failed: network down",
+        "required": true
+      },
+      {
+        "id": "url.rdap",
+        "reason": "RDAP lookup failed for example.com: network down",
+        "required": true
+      },
+      {
+        "id": "url.tls",
+        "reason": "TLS was not inspected because the page fetch failed.",
+        "required": true
+      }
+    ]
+  }
+}
