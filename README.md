@@ -160,9 +160,29 @@ Cursor, after the package is published:
 
 From a checkout, the same server is `node dist/cli.js mcp`. The tool is `check_link` and takes `{ "link": "..." }`. The same JSON report comes back. The server does not print a banner on stdout.
 
-Claude Code can block a high-risk `git clone` or `npm install` before the command runs. `examples/claude-code-settings.json` points the Bash PreToolUse hook at `linkvet hook`. Exit 2 blocks. A transport failure does not block, so a GitHub outage does not freeze every clone. `npm test` and `npm ci` are left alone.
+Claude Code and Cursor can run `linkvet hook` before a shell command. The hook screens `git clone`, `npm` / `pnpm` / `yarn` / `npx` installs, `pip install`, and `curl` or `wget` piped to a shell. `npm test`, `npm ci`, and a bare `npm install` of the current project are left alone. Exit 0 allows. Exit 2 blocks.
 
-For Cursor, merge the settings in [`examples/cursor-hooks.json`](examples/cursor-hooks.json) into `.cursor/hooks.json`. Its `beforeShellExecution` hook runs the same `linkvet hook` command, reading Cursor's top-level `command` field and returning an `allow` or `deny` permission response. Install LinkVet on your PATH first. A high-risk target exits 2 to block the command; unrelated commands and transport failures are allowed as above.
+Two modes, set with `--mode` or `LINKVET_HOOK_MODE`:
+
+| Mode | When to use it | What it blocks |
+| --- | --- | --- |
+| `advisory` (default) | Interactive agents, where a GitHub or registry outage should not freeze the session | A screened target at the block threshold only. A parse error, a check error, a timeout, or a command the hook could not screen does not block. |
+| `enforce` | Agents that install untrusted packages, where a missed check is worse than a blocked install | The same threshold, plus a recognised install or clone whose check failed, timed out, or could not be screened, plus a malformed hook payload. Other commands are still allowed. |
+
+`--block` or `LINKVET_HOOK_BLOCK` is `high` by default. `suspicious` also blocks the suspicious verdict. The threshold is independent of the mode: advisory plus `suspicious` still allows a command when the check does not finish. Flags win over the environment variables.
+
+```bash
+linkvet hook --mode enforce --block suspicious
+LINKVET_HOOK_MODE=enforce linkvet hook
+```
+
+An invalid mode or block value blocks the command, so a typo cannot silently fall back to advisory.
+
+`examples/claude-code-settings.json` points Claude Code's Bash PreToolUse hook at `linkvet hook`. Claude Code treats exit 2 as a block and reads the reason from stderr. The hook does not write a permission JSON object on stdout for Claude. [`examples/claude-code-settings.enforce.json`](examples/claude-code-settings.enforce.json) is the same hook in enforce mode.
+
+For Cursor, merge [`examples/cursor-hooks.json`](examples/cursor-hooks.json) into `.cursor/hooks.json`. `beforeShellExecution` reads the top-level `command` field. An allow is `{"permission":"allow"}`. A deny is `{"permission":"deny","user_message":"...","agent_message":"..."}` and exit 2. `user_message` and `agent_message` are the same reason, so the person and the agent both see why it was blocked. [`examples/cursor-hooks.enforce.json`](examples/cursor-hooks.enforce.json) turns enforce on. Install LinkVet on your PATH first.
+
+Enforce mode is not a full shell parser. It fail-closes install and clone shapes it recognises but cannot screen, including `bash -c`, `python -m pip`, a path-prefixed binary, and package managers this version does not query (`brew`, `cargo`, `go install`). It does not block a sentence that merely mentions `npm install`.
 
 ## What LinkVet does not do
 

@@ -149,12 +149,18 @@ function maliciousDeps() {
   return testDeps({ fetch: router(badFixture()) });
 }
 
-async function capture(argv: string[], deps = testDeps()): Promise<{ code: number; stdout: string; stderr: string }> {
+async function capture(
+  argv: string[],
+  deps = testDeps(),
+  extra: { stdin?: string; env?: NodeJS.ProcessEnv } = {},
+): Promise<{ code: number; stdout: string; stderr: string }> {
   let stdout = "";
   let stderr = "";
   const code = await runCli(argv, {
     color: false,
     deps,
+    stdin: extra.stdin,
+    env: extra.env,
     stdout: (chunk) => {
       stdout += `${chunk}\n`;
     },

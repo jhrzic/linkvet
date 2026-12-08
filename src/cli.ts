@@ -2,7 +2,7 @@
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 
-import { PRODUCT_NAME, REPORT_DIR } from "./brand.js";
+import { envVar, PRODUCT_NAME, REPORT_DIR } from "./brand.js";
 import { defaultDeps, defaultRulesDir, type Deps } from "./deps.js";
 import { checkLink } from "./engine.js";
 import { CheckError, errorMessage } from "./errors.js";
@@ -18,6 +18,10 @@ export interface CliIo {
   stderr?: (chunk: string) => void;
   color?: boolean;
   deps?: Partial<Deps>;
+  /** When set, `hook` reads this instead of stdin. */
+  stdin?: string;
+  /** Environment for the hook policy. Defaults to process.env. */
+  env?: NodeJS.ProcessEnv;
 }
 
 export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
@@ -32,6 +36,8 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
     "fail-on"?: string;
     rules?: string;
     timeout?: string;
+    mode?: string;
+    block?: string;
   };
   let positionals: string[];
   try {
@@ -48,6 +54,8 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
         "fail-on": { type: "string", default: "high" },
         rules: { type: "string" },
         timeout: { type: "string" },
+        mode: { type: "string" },
+        block: { type: "string" },
       },
     });
     values = parsed.values;
@@ -73,12 +81,19 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
     return 0;
   }
   if (command === "hook") {
-    const stdin = await readStdin();
+    const stdin = io.stdin !== undefined ? io.stdin : await readStdin();
     return runHook(stdin, {
       deps,
+      env: io.env ?? process.env,
+      policy: { mode: values.mode, block: values.block },
       stderr: (chunk) => stderr(chunk.replace(/\n$/, "")),
       stdout: (chunk) => stdout(chunk.replace(/\n$/, "")),
     });
+  }
+  if (values.mode || values.block) {
+    stderr("--mode and --block apply to the hook subcommand.");
+    stderr(`Run ${PRODUCT_NAME} --help`);
+    return 2;
   }
   if (command === "rules") {
     try {
@@ -142,7 +157,7 @@ Check a link before you clone, install, or trust it.
 Usage
   ${PRODUCT_NAME} <link>
   ${PRODUCT_NAME} mcp
-  ${PRODUCT_NAME} hook
+  ${PRODUCT_NAME} hook [--mode advisory|enforce] [--block high|suspicious]
   ${PRODUCT_NAME} rules
 
 Examples
@@ -158,8 +173,17 @@ Options
   --report-dir <dir>     Packet directory (default ${REPORT_DIR})
   --rules <dir>          Rules directory (default: the shipped pack)
   --timeout <ms>         Per-request timeout
+  --mode <mode>          Hook only. advisory (default) or enforce
+  --block <level>        Hook only. Block at high (default) or suspicious
   -h, --help             Show this help
   --version              Print the version
+
+Hook
+  advisory (default) blocks a screened target at the block threshold and
+  allows the command when parsing fails, the check errors or times out, or
+  nothing could be screened. enforce denies a recognised install or clone in
+  those cases, and denies a malformed payload. Other commands are allowed.
+  ${envVar("HOOK_MODE")} and ${envVar("HOOK_BLOCK")} set the same values. Flags win.
 
 Exit codes
   0  below the --fail-on threshold
@@ -167,6 +191,8 @@ Exit codes
   2  usage or rules error
   3  target not found
   4  network or upstream failure (not a clean bill of health)
+
+  The hook uses 0 to allow and 2 to block. That is separate from the codes above.
 
 The target is never executed. A low score is not a guarantee.
 `;

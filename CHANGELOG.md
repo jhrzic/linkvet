@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `linkvet hook` stays advisory by default. `--mode enforce` (or `LINKVET_HOOK_MODE=enforce`) denies a recognised install or clone when the check fails, times out, or cannot be screened, and denies a malformed payload. `--block` / `LINKVET_HOOK_BLOCK` chooses `high` (default) or `suspicious`. Other commands are allowed in both modes.
+
 ## 0.1.0-beta.1
 
 v0.1 beta. Not published to npm, and no git tag.

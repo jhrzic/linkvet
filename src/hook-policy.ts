@@ -1,0 +1,343 @@
+import { envVar, PRODUCT_NAME } from "./brand.js";
+import { packageArgs, shellWords } from "./parse.js";
+import { extractTargetsFromShell, shellSegments } from "./shell.js";
+import type { Verdict } from "./types.js";
+
+/**
+ * Dispositions the hook uses when deciding to allow or deny.
+ *
+ * Names match the coverage statuses a parallel change adds to reports
+ * (`NOT_COVERED`, `SCAN_FAILED`, and the scored outcomes). This module does
+ * not write them onto the public report. A high or suspicious verdict is
+ * kept. When the verdict is legit, an explicit `status`, `scanStatus`, or
+ * `coverage.status` is used, so either change can land first.
+ */
+export const SCAN_DISPOSITIONS = [
+  "CLEAN_NO_SIGNALS",
+  "WARN",
+  "HIGH_RISK",
+  "UNKNOWN",
+  "NOT_COVERED",
+  "SCAN_FAILED",
+] as const;
+
+export type ScanDisposition = (typeof SCAN_DISPOSITIONS)[number];
+
+export type HookMode = "advisory" | "enforce";
+export type BlockThreshold = "high" | "suspicious";
+
+export interface HookPolicy {
+  mode: HookMode;
+  block: BlockThreshold;
+}
+
+/** Fields the decision reads. Extra status keys are optional until the report schema grows them. */
+export interface DispositionReport {
+  verdict: Verdict;
+  risk: number;
+  summary: string;
+  target: { label: string };
+  signals: { id: string; detail: string }[];
+  status?: unknown;
+  scanStatus?: unknown;
+  coverage?: unknown;
+}
+
+export interface PolicyEffect {
+  deny: boolean;
+  /** Empty when there is nothing to tell the agent. */
+  text: string;
+  signals?: { id: string; detail: string }[];
+}
+
+export interface CommandCoverage {
+  /** Arguments `checkLink` can screen. */
+  targets: string[];
+  /** Install or clone text the extractor did not turn into a target. */
+  uncovered: string[];
+}
+
+const DISPOSITION_SET = new Set<string>(SCAN_DISPOSITIONS);
+
+export function resolveHookPolicy(input: {
+  mode?: string;
+  block?: string;
+  env?: NodeJS.ProcessEnv;
+} = {}): { ok: true; policy: HookPolicy } | { ok: false; message: string } {
+  const env = input.env ?? {};
+  const mode = pick(input.mode, env[envVar("HOOK_MODE")], "advisory");
+  const block = pick(input.block, env[envVar("HOOK_BLOCK")], "high");
+  if (mode !== "advisory" && mode !== "enforce") {
+    return { ok: false, message: `${envVar("HOOK_MODE")} must be advisory or enforce (got ${JSON.stringify(mode)}).` };
+  }
+  if (block !== "high" && block !== "suspicious") {
+    return { ok: false, message: `${envVar("HOOK_BLOCK")} must be high or suspicious (got ${JSON.stringify(block)}).` };
+  }
+  return { ok: true, policy: { mode, block } };
+}
+
+export function dispositionFromReport(report: DispositionReport): ScanDisposition {
+  // A finished suspicious or high verdict wins, so a coverage label cannot
+  // relabel it clean. Any explicit status is used when the verdict is legit,
+  // which is how a later NOT_COVERED or SCAN_FAILED field is picked up.
+  if (report.verdict === "high") return "HIGH_RISK";
+  if (report.verdict === "suspicious") return "WARN";
+  return readExplicitDisposition(report) ?? "CLEAN_NO_SIGNALS";
+}
+
+export function blocksDisposition(disposition: ScanDisposition, policy: HookPolicy): boolean {
+  if (disposition === "HIGH_RISK") return true;
+  if (disposition === "WARN") return policy.block === "suspicious";
+  if (disposition === "SCAN_FAILED" || disposition === "NOT_COVERED" || disposition === "UNKNOWN") {
+    return policy.mode === "enforce";
+  }
+  return false;
+}
+
+export function classifyCommand(command: string): CommandCoverage {
+  const targets = extractTargetsFromShell(command);
+  const uncovered: string[] = [];
+  for (const segment of shellSegments(command)) {
+    if (extractTargetsFromShell(segment).length > 0) continue;
+    if (hidesInstall(segment, 0)) uncovered.push(segment);
+  }
+  return { targets, uncovered };
+}
+
+export function isTimeoutError(err: unknown): boolean {
+  const seen = new Set<unknown>();
+  let current: unknown = err;
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    const name = "name" in current ? String(current.name) : "";
+    const message = "message" in current ? String(current.message) : "";
+    if (name === "TimeoutError" || name === "AbortError") return true;
+    if (/timed out|aborted due to timeout|etimedout/i.test(message)) return true;
+    current = "cause" in current ? (current as { cause?: unknown }).cause : undefined;
+  }
+  return false;
+}
+
+export function invalidPolicyAction(message: string): PolicyEffect {
+  return {
+    deny: true,
+    text: `${PRODUCT_NAME} blocked the command because the hook policy is invalid. ${message}`,
+  };
+}
+
+export function malformedAction(policy: HookPolicy, kind: "json" | "command"): PolicyEffect {
+  if (policy.mode !== "enforce") {
+    if (kind === "json") return { deny: false, text: `${PRODUCT_NAME} hook: could not parse stdin, allowing the command` };
+    return { deny: false, text: "" };
+  }
+  const detail = kind === "json" ? "The payload is not valid JSON." : "The command field was not a string.";
+  return {
+    deny: true,
+    text: `${PRODUCT_NAME} blocked the command because the hook payload could not be read and hook mode is enforce. ${detail} The command was not treated as safe.`,
+  };
+}
+
+export function uncoveredAction(policy: HookPolicy, segment: string): PolicyEffect {
+  if (policy.mode === "enforce") {
+    return {
+      deny: true,
+      text: `${PRODUCT_NAME} blocked an install or clone because hook mode is enforce and the command could not be screened: ${segment}`,
+    };
+  }
+  return {
+    deny: false,
+    text: `${PRODUCT_NAME} warning: an install or clone could not be screened. Allowing it because hook mode is advisory: ${segment}`,
+  };
+}
+
+export function failureAction(policy: HookPolicy, target: string, message: string, timedOut: boolean): PolicyEffect {
+  if (policy.mode === "enforce") {
+    const why = timedOut ? "timed out" : "failed";
+    return {
+      deny: true,
+      text: `${PRODUCT_NAME} blocked ${target} because the check ${why} and hook mode is enforce. ${message} The command was not treated as safe.`,
+    };
+  }
+  return {
+    deny: false,
+    text: `${PRODUCT_NAME} hook could not check ${target}: ${message}\nAllowing the command because the check did not finish. Re-run \`${PRODUCT_NAME}\` yourself if this should block.`,
+  };
+}
+
+export function verdictAction(policy: HookPolicy, report: DispositionReport): PolicyEffect {
+  const disposition = dispositionFromReport(report);
+  if (disposition === "NOT_COVERED" || disposition === "SCAN_FAILED" || disposition === "UNKNOWN") {
+    const status = disposition;
+    if (policy.mode === "enforce") {
+      return {
+        deny: true,
+        text: `${PRODUCT_NAME} blocked ${report.target.label} because the scan status is ${status} and hook mode is enforce. ${report.summary}`,
+      };
+    }
+    return {
+      deny: false,
+      text: `${PRODUCT_NAME} warning: ${report.target.label} finished with scan status ${status}. Allowing the command because hook mode is advisory. ${report.summary}`,
+    };
+  }
+  if (blocksDisposition(disposition, policy)) {
+    const tier = disposition === "HIGH_RISK" ? "high-risk" : "suspicious";
+    const threshold = disposition === "WARN" ? " The hook block threshold is suspicious." : "";
+    return {
+      deny: true,
+      text: `${PRODUCT_NAME} blocked a ${tier} target (${report.risk}/100): ${report.target.label}\n${report.summary}${threshold}`,
+      signals: report.signals,
+    };
+  }
+  if (disposition === "WARN") {
+    return {
+      deny: false,
+      text: `${PRODUCT_NAME} warning: ${report.target.label} is suspicious (${report.risk}/100). ${report.summary}`,
+    };
+  }
+  return { deny: false, text: "" };
+}
+
+function pick(explicit: string | undefined, fromEnv: string | undefined, fallback: string): string {
+  const chosen = explicit !== undefined && explicit.trim() !== "" ? explicit : fromEnv;
+  const trimmed = (chosen ?? fallback).trim().toLowerCase();
+  return trimmed || fallback;
+}
+
+function readExplicitDisposition(report: DispositionReport): ScanDisposition | undefined {
+  const direct = parseDisposition(report.status) ?? parseDisposition(report.scanStatus);
+  if (direct) return direct;
+  const coverage = report.coverage;
+  if (typeof coverage === "string") return parseDisposition(coverage);
+  if (!coverage || typeof coverage !== "object") return undefined;
+  const record = coverage as { status?: unknown; scanStatus?: unknown; grade?: unknown };
+  return parseDisposition(record.status) ?? parseDisposition(record.scanStatus) ?? parseDisposition(record.grade);
+}
+
+function parseDisposition(value: unknown): ScanDisposition | undefined {
+  if (typeof value !== "string") return undefined;
+  const normalized = value.trim().toUpperCase().replace(/[\s-]+/g, "_");
+  return DISPOSITION_SET.has(normalized) ? normalized as ScanDisposition : undefined;
+}
+
+const SHELL_BINS = new Set(["bash", "sh", "zsh", "dash", "ash", "ksh"]);
+
+/**
+ * True when `segment` runs an install or clone the extractor did not return.
+ * Local project installs with no package argument (`npm install`, `npm ci`)
+ * are not included. `depth` stops a wrapper from chasing itself.
+ */
+function hidesInstall(segment: string, depth: number): boolean {
+  if (depth > 3) return false;
+  if (extractTargetsFromShell(segment).length > 0) return true;
+  if (pipedInstallerMissed(segment)) return true;
+  const words = stripWrappers(shellWords(segment));
+  const body = shellEvalBody(words);
+  if (body !== null) return hidesInstall(body, depth + 1);
+  for (const inner of substitutionBodies(segment)) {
+    if (hidesInstall(inner, depth + 1)) return true;
+  }
+  return directRemoteInstall(words);
+}
+
+function pipedInstallerMissed(segment: string): boolean {
+  if (!/\b(?:curl|wget|iwr|irm)\b/i.test(segment)) return false;
+  if (extractTargetsFromShell(segment).length > 0) return false;
+  return /\|\s*(?:sudo\s+)?(?:(?:ba|z|da)?sh|bash|python3?|node|perl|ruby|pwsh|powershell|iex)\b/i.test(segment);
+}
+
+function shellEvalBody(words: string[]): string | null {
+  const base = binBase(words[0] ?? "");
+  if (base === "eval") {
+    const body = words.slice(1).join(" ").trim();
+    return body || null;
+  }
+  if (!SHELL_BINS.has(base)) return null;
+  const flag = words.indexOf("-c");
+  const body = flag >= 0 ? words[flag + 1] : undefined;
+  return body || null;
+}
+
+function substitutionBodies(segment: string): string[] {
+  const bodies: string[] = [];
+  for (const match of segment.matchAll(/\$\(([^)]*)\)/g)) {
+    if (match[1]?.trim()) bodies.push(match[1]);
+  }
+  for (const match of segment.matchAll(/`([^`]*)`/g)) {
+    if (match[1]?.trim()) bodies.push(match[1]);
+  }
+  return bodies;
+}
+
+function directRemoteInstall(words: string[]): boolean {
+  const base = binBase(words[0] ?? "");
+  const rest = words.slice(1);
+  if (!base) return false;
+  if (base === "git") {
+    if (rest.includes("clone")) return true;
+    return rest[0] === "submodule" && rest[1] === "add";
+  }
+  if (base === "gh") return rest[0] === "repo" && rest[1] === "clone";
+  if (base === "npm" || base === "pnpm" || base === "yarn" || base === "bun") {
+    if (rest[0] === "dlx" && (base === "pnpm" || base === "yarn")) return packageArgs(rest.slice(1)).length > 0;
+    if (!rest[0] || !["install", "i", "add"].includes(rest[0])) return false;
+    return packageArgs(rest.slice(1)).length > 0;
+  }
+  if (base === "npx" || base === "pnpx" || base === "bunx" || base === "uvx") {
+    return remotePackages(rest).length > 0;
+  }
+  if (base === "pip" || base === "pip3") {
+    return rest[0] === "install" && packageArgs(rest.slice(1)).length > 0;
+  }
+  if (base === "python" || base === "python3") {
+    if (rest[0] === "-m" && rest[1] === "pip" && rest[2] === "install") return packageArgs(rest.slice(3)).length > 0;
+    return false;
+  }
+  if (base === "pipx") {
+    if (rest[0] === "install") return packageArgs(rest.slice(1)).length > 0;
+    if (rest[0] === "run") return remotePackages(rest.slice(1)).length > 0;
+    return false;
+  }
+  if (base === "uv") {
+    if (rest[0] === "pip" && rest[1] === "install") return packageArgs(rest.slice(2)).length > 0;
+    if (rest[0] === "add") return packageArgs(rest.slice(1)).length > 0;
+    return false;
+  }
+  if (base === "poetry" || base === "gem" || base === "cargo" || base === "brew") {
+    if (rest[0] !== "install" && rest[0] !== "add") return false;
+    return packageArgs(rest.slice(1)).length > 0;
+  }
+  if (base === "go" && rest[0] === "install") return packageArgs(rest.slice(1)).length > 0;
+  return false;
+}
+
+function remotePackages(words: string[]): string[] {
+  return packageArgs(words).filter((spec) => spec !== PRODUCT_NAME && spec !== "-y" && spec !== "--yes");
+}
+
+function stripWrappers(words: string[]): string[] {
+  const out = [...words];
+  for (let guard = 0; guard < 8 && out.length > 0; guard += 1) {
+    const base = binBase(out[0] ?? "");
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(out[0] ?? "")) {
+      out.shift();
+      continue;
+    }
+    if (base === "sudo" || base === "command" || base === "time" || base === "nohup" || base === "nice") {
+      out.shift();
+      while (out[0]?.startsWith("-")) out.shift();
+      continue;
+    }
+    if (base === "env") {
+      out.shift();
+      while (out[0] && (out[0].startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(out[0]))) out.shift();
+      continue;
+    }
+    break;
+  }
+  return out;
+}
+
+function binBase(word: string): string {
+  const file = word.split(/[/\\]/).pop() ?? word;
+  return file.replace(/\.cmd$/i, "").toLowerCase();
+}

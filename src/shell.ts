@@ -1,13 +1,15 @@
 import { PRODUCT_NAME } from "./brand.js";
 import { packageArgs, shellWords } from "./parse.js";
 
+/** Split a shell command on `&&`, `||`, `;`, and newlines. Pipes stay in one segment. */
+export function shellSegments(command: string): string[] {
+  return command.split(/\s*(?:&&|\|\||;)\s*|\n/).map((segment) => segment.trim()).filter(Boolean);
+}
+
 /** Pull clone, install, and piped-shell targets out of a shell command. Returns strings `parseTarget` understands. */
 export function extractTargetsFromShell(command: string): string[] {
   const targets: string[] = [];
-  const segments = command.split(/\s*(?:&&|\|\||;)\s*|\n/);
-  for (const segment of segments) {
-    const trimmed = segment.trim();
-    if (!trimmed) continue;
+  for (const trimmed of shellSegments(command)) {
     if (/\b(curl|wget)\b/i.test(trimmed) && /\|\s*(?:ba|z)?sh\b/i.test(trimmed)) {
       targets.push(trimmed);
       continue;
