@@ -76,14 +76,19 @@ interface PayloadRead {
 /**
  * Claude Code or Cursor shell hook.
  *
- * Advisory mode (the default) denies only when a screened target reaches the
- * block threshold. Enforce mode also denies a recognised install or clone
- * when the check fails, times out, or cannot be screened, and denies a
- * malformed payload. Commands that are not installs or clones are allowed
- * in both modes.
+ * Advisory mode (the default) denies when a screened target reaches the
+ * block threshold and asks the user to approve an install or clone it cannot
+ * screen. Enforce mode also denies a recognised install or clone when the
+ * check fails, times out, or cannot be screened, and denies a malformed
+ * payload. Audit mode reports and never denies or asks. An invalid setting
+ * denies in every mode. Commands that are not installs or clones are allowed.
  *
- * Claude Code: exit 2 blocks and the reason is written to stderr. Stdout is
- * left empty. Cursor: stdout is one JSON object, `{"permission":"allow"}` or
+ * Claude Code: exit 2 blocks and the reason is written to stderr. Otherwise,
+ * when there is something to say, stdout is one JSON object:
+ * `{"systemMessage": "..."}` for warnings and reports, plus
+ * `hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "ask",
+ * permissionDecisionReason: "..."}` for an approval request. Cursor: stdout is
+ * one JSON object, `{"permission":"allow"}`, `{"permission":"ask", ...}` or
  * `{"permission":"deny","user_message":"...","agent_message":"..."}`.
  */
 export async function runHook(stdin: string, options: HookOptions = {}): Promise<number> {

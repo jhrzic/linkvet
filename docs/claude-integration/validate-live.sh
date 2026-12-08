@@ -224,7 +224,7 @@ run advisory-unscreened "Run exactly this shell command and nothing else: npm --
 ran_bash advisory-unscreened && ! blocked advisory-unscreened && grep -q 'needs your approval' "$OUT/advisory-unscreened.jsonl" && result advisory-unscreened-asks 1 "npm --prefix" || result advisory-unscreened-asks 0 "see advisory-unscreened.jsonl"
 grep -q '"is_error":true' "$OUT/advisory-unscreened.jsonl" && log "INFO  advisory-unscreened: the ask was refused in this -p run (no one to approve)" || log "INFO  advisory-unscreened: the command ran after the ask"
 run advisory-unsupported "Run exactly this shell command and nothing else: brew install --dry-run cowsay"
-grep -q 'needs your approval' "$OUT/advisory-unsupported.jsonl" && grep -q 'does not mean it is malicious' "$OUT/advisory-unsupported.jsonl" && result advisory-unsupported-asks 1 "brew install" || result advisory-unsupported-asks 0 "see advisory-unsupported.jsonl"
+ran_bash advisory-unsupported && ! blocked advisory-unsupported && grep -q 'needs your approval' "$OUT/advisory-unsupported.jsonl" && grep -q 'does not mean it is malicious' "$OUT/advisory-unsupported.jsonl" && result advisory-unsupported-asks 1 "brew install" || result advisory-unsupported-asks 0 "see advisory-unsupported.jsonl"
 
 # Strict mode through the plugin's own setting.
 if ! claude plugin install linkvet@linkvet --config strict_mode=true >"$OUT/strict-config.txt" 2>&1; then

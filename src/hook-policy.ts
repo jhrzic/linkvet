@@ -135,11 +135,14 @@ export function classifyCommand(command: string): CommandCoverage {
  * arguments after `| bash -s --` and redirect targets do not count, and
  * `'...$x...'` is literal text.
  */
+const LEADING_ASSIGNMENTS = /^\s*(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|[^\s'"])*\s+)+/;
+
 function installArgsAreDynamic(segment: string): boolean {
   return pipeStages(segment).some((stage) => {
     if (PIPE_SHELLS.has(commandBase(stage))) return false;
     const relevant = extractTargetsFromShell(stage).length > 0 || DOWNLOAD_WORDS.includes(commandBase(stage));
-    return relevant && expandingWords(stage);
+    // `FOO=$X npm install lodash`: an expansion in a leading assignment does not change the package.
+    return relevant && expandingWords(stage.replace(LEADING_ASSIGNMENTS, ""));
   });
 }
 
@@ -288,9 +291,15 @@ function downloadOutputs(base: string, args: string[]): string[] {
 
 /** `./i.sh` and `i.sh` are the same file; `/tmp/i.sh` and `./scripts/i.sh` are not. */
 function normalizePath(path: string): string {
-  let out = path.replace(/\\/g, "/");
-  while (out.startsWith("./")) out = out.slice(2);
-  return out.replace(/\/{2,}/g, "/");
+  const absolute = path.replace(/\\/g, "/").startsWith("/");
+  const parts: string[] = [];
+  for (const part of path.replace(/\\/g, "/").split("/")) {
+    if (part === "" || part === ".") continue;
+    // `a/../i.sh` is `i.sh`; a leading `..` is kept, since it leaves the working folder.
+    if (part === ".." && parts.length > 0 && parts.at(-1) !== "..") parts.pop();
+    else if (!(part === ".." && absolute)) parts.push(part);
+  }
+  return (absolute ? "/" : "") + parts.join("/");
 }
 
 /**
@@ -377,7 +386,7 @@ export function invalidPolicyAction(message: string): PolicyEffect {
 export function malformedAction(policy: HookPolicy, kind: "json" | "command"): PolicyEffect {
   if (policy.mode !== "enforce") {
     if (kind === "json") return { deny: false, status: "UNKNOWN", text: `${PRODUCT_NAME} hook: could not parse stdin, allowing the command` };
-    return { deny: false, text: "" };
+    return { deny: false, status: "UNKNOWN", text: `${PRODUCT_NAME} hook: the command field was missing or not a string, allowing the command` };
   }
   const detail = kind === "json" ? "The payload is not valid JSON." : "The command field was missing or not a string.";
   return {
@@ -632,11 +641,34 @@ function runsStdin(stage: string): boolean {
       if (/^[0-9]*(?:>>?|<)$/.test(word)) i += 1;
       continue;
     }
+    // An option that takes a value (`python3 -W ignore`, `node -r mod`, `bash -o pipefail`): skip the value.
+    if (optionTakesValue(base, word)) {
+      i += 1;
+      continue;
+    }
+    if (word === "-r" && base !== "php") continue;
     if (["-c", "-e", "-E", "-m", "-r", "-p", "--eval", "--print", "-Command", "-File", "-command", "-file"].includes(word)) return false;
     if (/^-[A-Za-z]*c$/.test(word) && SHELL_BINS.has(base)) return false;
-    if (!word.startsWith("-")) return false;
+    if (!word.startsWith("-") && !word.startsWith("+")) return false;
   }
   return true;
+}
+
+const VALUE_OPTIONS: Record<string, readonly string[]> = {
+  python: ["-W", "-X", "-Q"],
+  node: ["-r", "--require", "--import", "--loader", "--experimental-loader", "-C", "--conditions", "--input-type", "--title"],
+  ruby: ["-r", "-I", "-C", "-E", "--encoding"],
+  perl: ["-I"],
+  shell: ["-o", "+o", "-O", "+O"],
+};
+
+function optionTakesValue(base: string, word: string): boolean {
+  const family = /^python[0-9.]*$/.test(base) ? "python"
+    : base === "node" || base === "nodejs" ? "node"
+      : base === "ruby" ? "ruby"
+        : base === "perl" ? "perl"
+          : SHELL_BINS.has(base) ? "shell" : "";
+  return family !== "" && VALUE_OPTIONS[family]!.includes(word);
 }
 
 function commandBase(stage: string): string {
@@ -732,8 +764,10 @@ function shellEvalBody(words: string[]): string | null {
   }
   if (base === "su" || base === "runuser" || base === "script") {
     // `su -c 'cmd'`, `script -qc 'cmd' /dev/null`: a short-option cluster ending in c takes the command.
-    const flag = words.findIndex((word, i) => i > 0 && (word === "--command" || /^-[A-Za-z]*c$/.test(word)));
-    const body = flag >= 0 ? words[flag + 1] : undefined;
+    const flag = words.findIndex((word, i) => i > 0 && (word === "--command" || word.startsWith("--command=") || /^-[A-Za-z]*c$/.test(word)));
+    if (flag < 0) return null;
+    const word = words[flag]!;
+    const body = word.startsWith("--command=") ? word.slice("--command=".length) : words[flag + 1];
     return body || null;
   }
   if (!SHELL_BINS.has(base)) return null;

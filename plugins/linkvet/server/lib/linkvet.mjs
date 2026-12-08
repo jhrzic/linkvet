@@ -38223,11 +38223,12 @@ function classifyCommand(command) {
   }
   return { targets, uncovered: [...new Set(uncovered)] };
 }
+var LEADING_ASSIGNMENTS = /^\s*(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|[^\s'"])*\s+)+/;
 function installArgsAreDynamic(segment) {
   return pipeStages(segment).some((stage) => {
     if (PIPE_SHELLS.has(commandBase(stage))) return false;
     const relevant = extractTargetsFromShell(stage).length > 0 || DOWNLOAD_WORDS.includes(commandBase(stage));
-    return relevant && expandingWords(stage);
+    return relevant && expandingWords(stage.replace(LEADING_ASSIGNMENTS, ""));
   });
 }
 function expandingWords(stage) {
@@ -38385,9 +38386,14 @@ function downloadOutputs(base, args) {
   return files.filter((file3) => file3 && file3 !== "-");
 }
 function normalizePath(path3) {
-  let out = path3.replace(/\\/g, "/");
-  while (out.startsWith("./")) out = out.slice(2);
-  return out.replace(/\/{2,}/g, "/");
+  const absolute = path3.replace(/\\/g, "/").startsWith("/");
+  const parts = [];
+  for (const part of path3.replace(/\\/g, "/").split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === ".." && parts.length > 0 && parts.at(-1) !== "..") parts.pop();
+    else if (!(part === ".." && absolute)) parts.push(part);
+  }
+  return (absolute ? "/" : "") + parts.join("/");
 }
 function segmentHasUncoveredInstall(segment) {
   const extracted = extractTargetsFromShell(segment);
@@ -38457,7 +38463,7 @@ function invalidPolicyAction(message) {
 function malformedAction(policy, kind) {
   if (policy.mode !== "enforce") {
     if (kind === "json") return { deny: false, status: "UNKNOWN", text: `${PRODUCT_NAME} hook: could not parse stdin, allowing the command` };
-    return { deny: false, text: "" };
+    return { deny: false, status: "UNKNOWN", text: `${PRODUCT_NAME} hook: the command field was missing or not a string, allowing the command` };
   }
   const detail = kind === "json" ? "The payload is not valid JSON." : "The command field was missing or not a string.";
   return {
@@ -38670,11 +38676,27 @@ function runsStdin(stage) {
       if (/^[0-9]*(?:>>?|<)$/.test(word)) i += 1;
       continue;
     }
+    if (optionTakesValue(base, word)) {
+      i += 1;
+      continue;
+    }
+    if (word === "-r" && base !== "php") continue;
     if (["-c", "-e", "-E", "-m", "-r", "-p", "--eval", "--print", "-Command", "-File", "-command", "-file"].includes(word)) return false;
     if (/^-[A-Za-z]*c$/.test(word) && SHELL_BINS.has(base)) return false;
-    if (!word.startsWith("-")) return false;
+    if (!word.startsWith("-") && !word.startsWith("+")) return false;
   }
   return true;
+}
+var VALUE_OPTIONS = {
+  python: ["-W", "-X", "-Q"],
+  node: ["-r", "--require", "--import", "--loader", "--experimental-loader", "-C", "--conditions", "--input-type", "--title"],
+  ruby: ["-r", "-I", "-C", "-E", "--encoding"],
+  perl: ["-I"],
+  shell: ["-o", "+o", "-O", "+O"]
+};
+function optionTakesValue(base, word) {
+  const family = /^python[0-9.]*$/.test(base) ? "python" : base === "node" || base === "nodejs" ? "node" : base === "ruby" ? "ruby" : base === "perl" ? "perl" : SHELL_BINS.has(base) ? "shell" : "";
+  return family !== "" && VALUE_OPTIONS[family].includes(word);
 }
 function commandBase(stage) {
   return binBase(stripWrappers(shellWords(stage))[0] ?? "");
@@ -38753,8 +38775,10 @@ function shellEvalBody(words) {
     return body2 || null;
   }
   if (base === "su" || base === "runuser" || base === "script") {
-    const flag2 = words.findIndex((word, i) => i > 0 && (word === "--command" || /^-[A-Za-z]*c$/.test(word)));
-    const body2 = flag2 >= 0 ? words[flag2 + 1] : void 0;
+    const flag2 = words.findIndex((word2, i) => i > 0 && (word2 === "--command" || word2.startsWith("--command=") || /^-[A-Za-z]*c$/.test(word2)));
+    if (flag2 < 0) return null;
+    const word = words[flag2];
+    const body2 = word.startsWith("--command=") ? word.slice("--command=".length) : words[flag2 + 1];
     return body2 || null;
   }
   if (!SHELL_BINS.has(base)) return null;
@@ -49176,9 +49200,10 @@ Options
 Hook
   advisory (default) blocks a screened target at the block threshold, asks
   the user to approve an install or clone it cannot screen, and warns and
-  allows when parsing fails or the check errors or times out. enforce denies
-  a recognised install or clone in all of those cases, and denies a
-  malformed payload. audit reports everything and blocks nothing. A block
+  allows when the payload cannot be read or the check errors or times out.
+  enforce denies a recognised install or clone in all of those cases, and
+  denies a malformed payload. audit reports findings and does not block or
+  ask; an invalid setting still blocks in every mode. A block
   for an unscreened install means LinkVet could not assess it, not that it
   is malicious. Other commands are allowed in every mode.
   ${envVar("HOOK_MODE")} and ${envVar("HOOK_BLOCK")} set the same values. Flags win.

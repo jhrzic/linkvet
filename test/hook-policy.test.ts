@@ -470,6 +470,10 @@ describe("hook policy configuration", () => {
     const cursor = clients[1]!;
     const advisory = await hook("{}", settings("advisory"));
     expectAllow(claude, advisory);
+    expect(advisory.stdout).toContain("status: UNKNOWN");
+    const audit = await hook("{}", settings("audit"));
+    expect(audit.code).toBe(0);
+    expect(JSON.parse(audit.stdout).systemMessage).toContain("missing or not a string");
     const enforce = await hook("{}", settings("enforce"));
     expectDeny(claude, enforce, ["could not be read", "missing or not a string"]);
     const cursorAdvisory = await hook(JSON.stringify({ command: null, cwd: "/workspace" }), settings("advisory"));

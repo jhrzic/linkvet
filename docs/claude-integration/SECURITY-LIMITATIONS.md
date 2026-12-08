@@ -34,7 +34,7 @@ Decision (John, 8 December 2026): strict mode fails closed on package managers L
 | Approved without scan | The user approved an advisory ask. LinkVet did not verify it. | n/a | Runs; the message says it was not verified as safe | Never: strict does not ask |
 | Not an install | Not a clone, install or remote script. | Allow, silent | Allow, silent | Allow, silent |
 
-Every block for `NOT_COVERED` or `SCAN_FAILED` says: "This does not mean it is malicious: LinkVet cannot assess it, so it was not verified as safe."
+Blocks for `NOT_COVERED` and for a failed target check (`SCAN_FAILED`) say: "This does not mean it is malicious: LinkVet cannot assess it, so it was not verified as safe." Watchdog and Node-guard blocks report `SCAN_FAILED` with their own reason: the hook could not run.
 
 How the answer reaches the user:
 
@@ -87,7 +87,7 @@ Every hook message ends with `linkvet status: <STATUS>`.
 
 `test/coverage-matrix.test.ts` is the regression matrix. Each row is a harmless command and the class the hook must give it: screened, `NOT_COVERED`, or ignored.
 
-Now reported as `NOT_COVERED` (they passed silently before this change; the matrix has 77 `not_covered` rows in all):
+Now reported as `NOT_COVERED` (they passed silently before this change; the matrix has 83 `not_covered` rows in all):
 
 - `sh -c "$(curl …)"` and `bash <(curl …)`
 - a downloaded file run by a later command: `curl -o i.sh URL && sh i.sh`, `curl -O …; bash install.sh`, `wget URL && ./install.sh`
@@ -128,7 +128,7 @@ Question from the hardening brief: can the plugin report or prevent an inactive 
 The plugin adds `scripts/node-guard.sh`, a POSIX `sh` script that needs no Node:
 
 - `SessionStart`: if `node` is missing, older than 20, or the bundled runtime is missing, it shows a warning to the user (`systemMessage`) and to Claude (`additionalContext`). It never blocks.
-- `PreToolUse` on Bash, beside the main hook: in strict mode (`strict_mode`, or `LINKVET_HOOK_MODE` set to anything but `advisory`) it blocks every Bash command while one of those conditions holds. In advisory mode it exits 0 silently.
+- `PreToolUse` on Bash, beside the main hook: in strict mode (`strict_mode`, or `LINKVET_HOOK_MODE` set to anything but `advisory` or `audit`) it blocks every Bash command while one of those conditions holds. In advisory and audit mode it exits 0 silently.
 
 What still fails open, in both modes:
 

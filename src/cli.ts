@@ -183,9 +183,10 @@ Options
 Hook
   advisory (default) blocks a screened target at the block threshold, asks
   the user to approve an install or clone it cannot screen, and warns and
-  allows when parsing fails or the check errors or times out. enforce denies
-  a recognised install or clone in all of those cases, and denies a
-  malformed payload. audit reports everything and blocks nothing. A block
+  allows when the payload cannot be read or the check errors or times out.
+  enforce denies a recognised install or clone in all of those cases, and
+  denies a malformed payload. audit reports findings and does not block or
+  ask; an invalid setting still blocks in every mode. A block
   for an unscreened install means LinkVet could not assess it, not that it
   is malicious. Other commands are allowed in every mode.
   ${envVar("HOOK_MODE")} and ${envVar("HOOK_BLOCK")} set the same values. Flags win.

@@ -65,7 +65,7 @@ Rules that keep strict mode honest:
 | Adapter | Metadata | Provenance | Dependencies | Vulnerabilities |
 | --- | --- | --- | --- | --- |
 | Homebrew (`brew install`, `brew install --cask`) | formulae.brew.sh JSON API: homepage, license, version, install counts | Core or cask tap vs third-party tap (`user/tap/formula`); third-party taps are a signal | `dependencies` from the same API | OSV for the upstream project where it can be mapped; otherwise noted as a limitation |
-| APT (`apt`, `apt-get`, `aptitude`) | Package name and distribution only; there is no single public index for every source | Official archive vs added PPA or third-party `sources.list` entry, read from the command only (the hook does not read files) | Not resolved; listed as a limitation | Debian or Ubuntu security trackers, or OSV ecosystems `Debian` and `Ubuntu` |
+| APT (`apt`, `apt-get`, `aptitude`) | Package name and distribution only; there is no single public index for every source | Unresolved for ordinary installs: the hook does not read `sources.list`, so it cannot tell the official archive from an added PPA. Only explicit repository flags or source URLs in the command are recorded | Not resolved; listed as a limitation | Debian or Ubuntu security trackers, or OSV ecosystems `Debian` and `Ubuntu` |
 
 APT installs from a local `.deb`, a URL, or a newly added repository in the same command stay `NOT_COVERED`.
 

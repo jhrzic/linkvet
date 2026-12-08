@@ -125,7 +125,9 @@ describe("hook", () => {
         stdout: (chunk) => output.push(chunk),
       });
       expect(code).toBe(0);
-      expect(output).toEqual("command" in payload("") ? ['{"permission":"allow"}\n'] : []);
+      if ("command" in payload("")) expect(output).toEqual(['{"permission":"allow"}\n']);
+      // Claude Code: allowed, with an UNKNOWN warning the user can see.
+      else expect(JSON.parse(output.join("")).systemMessage).toContain("status: UNKNOWN");
     }
     expect(checks).toBe(0);
   });
@@ -150,7 +152,7 @@ describe("hook", () => {
       stderr: () => {},
     });
     expect(claudeCode).toBe(0);
-    expect(claude).toEqual([]);
+    expect(JSON.parse(claude.join("")).systemMessage).toContain("missing or not a string");
 
     const nested: string[] = [];
     const nestedCode = await runHook(JSON.stringify({ metadata: { command: 42 } }), {
@@ -158,7 +160,8 @@ describe("hook", () => {
       stderr: () => {},
     });
     expect(nestedCode).toBe(0);
-    expect(nested).toEqual([]);
+    // A nested "command" is not a Cursor payload: Claude Code shape, with an UNKNOWN warning.
+    expect(JSON.parse(nested.join("")).systemMessage).toContain("status: UNKNOWN");
   });
 
   it("checks python -m pip installs and drops pipe targets", async () => {
