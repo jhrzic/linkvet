@@ -29,6 +29,9 @@ try {
   // An uncaught error would exit 1, which Claude Code treats as non-blocking.
   // In strict mode that must block; in advisory mode it allows, like a failed check.
   const message = err instanceof Error ? err.message : String(err);
-  process.stderr.write(`linkvet plugin failed: ${message}\n${closed ? "Blocking because strict mode is on." : "Allowing the command because strict mode is off."}\n`);
+  const outcome = process.argv[2] !== "hook" ? "" : closed
+    ? "Blocking the command: the hook policy is enforce (strict mode) or an unrecognised LINKVET_HOOK_MODE.\n"
+    : "Allowing the command: the hook policy is advisory.\n";
+  process.stderr.write(`linkvet plugin failed: ${message}\n${outcome}`);
   process.exitCode = closed ? 2 : 0;
 }

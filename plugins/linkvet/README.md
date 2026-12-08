@@ -57,7 +57,7 @@ Only when a command or a `check_link` call names a target, the plugin reads publ
 - the host of the URL being checked, for TLS, redirects, and the page text, after refusing private, loopback, and link-local addresses
 - `www.youtube.com` and `www.tiktok.com` oEmbed, for social video links
 
-What is sent is the target itself (a package name, a repository path, or a URL), plus the `github_token` to `api.github.com` if you set one. Commands that are not a clone or install are not sent anywhere. Successful registry and RDAP responses are cached on disk for four hours under `$XDG_CACHE_HOME/linkvet` when `XDG_CACHE_HOME` is an absolute path, or `~/.cache/linkvet` otherwise. The report stays on your machine.
+What is sent is the target itself (a package name, a repository path, or a URL), plus the `github_token` to `api.github.com` if you set one. Commands that are not a clone or install are not sent anywhere. Successful registry and RDAP responses are cached on disk for four hours under `$XDG_CACHE_HOME/linkvet` when `XDG_CACHE_HOME` is an absolute path, or `~/.cache/linkvet` otherwise; `LINKVET_CACHE_DIR` overrides that location, and an empty value turns the cache off. LinkVet itself sends the report nowhere, but the `check_link` tool and the skill return it into your Claude conversation, so it goes wherever that conversation goes.
 
 ## Limits
 

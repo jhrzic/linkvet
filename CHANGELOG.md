@@ -16,7 +16,7 @@
 
 ## 0.1.0-beta.1
 
-v0.1 beta. Not published to npm, and no git tag.
+v0.1 beta. Not published to npm. Tagged `v0.1.0-beta.1` and released as a GitHub pre-release on 3 December 2026.
 
 - Benchmark harness in `bench/` with labeled sets retrieved 3 December 2026. Numbers, misses, and limits are in [docs/ACCURACY.md](docs/ACCURACY.md).
 - Fewer false positives on real projects: official brand domains, lookalike matching at a name boundary, a lower weight for an ordinary cross-domain redirect, and a loopback sinkhole of a public name no longer scores like localhost.

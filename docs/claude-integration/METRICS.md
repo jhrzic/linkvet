@@ -19,7 +19,7 @@ Checked 8 December 2026, about 16:30 to 16:40 UTC. Each figure says where it cam
 
 ## What this means for the Claude for Open Source thresholds
 
-Published thresholds (claude.com/contact-sales/claude-for-oss, read 8 December 2026): 500+ dependent repos, 100+ dependent packages, 200,000+ combined monthly downloads, 20+ unique external contributors with merged PRs in 12 months, or an OpenSSF criticality score of 0.4+. LinkVet meets **none** of these today. The only route is the discretionary one ("If you maintain something the ecosystem quietly depends on, apply anyway"). See [OSS-APPLICATION.md](OSS-APPLICATION.md).
+Published thresholds (claude.com/contact-sales/claude-for-oss, read 8 December 2026): 500+ dependent repos, 100+ dependent packages, 200,000+ combined monthly downloads, 20+ unique external contributors with merged PRs in 12 months, or an OpenSSF criticality score of 0.4+. LinkVet meets **none of the verified** thresholds today; its criticality score is not verified. The only route is the discretionary one ("If you maintain something the ecosystem quietly depends on, apply anyway"). See [OSS-APPLICATION.md](OSS-APPLICATION.md).
 
 ## Cheapest ways to raise the Scorecard
 

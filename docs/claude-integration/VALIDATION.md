@@ -36,10 +36,11 @@ Date: 8 December 2026. Branch `claude/project-thread-moc7j8`, stacked on PR #61 
 
 ## How to finish the live-session check
 
-On the Mac, once:
+The script runs in a throwaway Claude Code config, which does not share your normal sign-in. In the terminal you will run it from:
 
 ```bash
-claude /login
+claude setup-token                               # opens the browser, prints a token
+export CLAUDE_CODE_OAUTH_TOKEN=<the printed token>
 ```
 
 Then review the script at the commit you want to test and run it from a checkout of that commit, not from a download of a moving branch:

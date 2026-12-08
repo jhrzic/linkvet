@@ -160,7 +160,7 @@ claude plugin marketplace add jhrzic/linkvet
 claude plugin install linkvet@linkvet
 ```
 
-Strict mode is off by default. Turn it on with `/plugin configure linkvet@linkvet` to also block a recognised install or clone when its check fails, times out, or cannot be screened. `block_on` chooses `high` (default) or `suspicious`. If `LINKVET_HOOK_MODE` or `LINKVET_HOOK_BLOCK` is already set, the stricter value wins. Details are in [plugins/linkvet/README.md](plugins/linkvet/README.md), and the validation record is in [docs/claude-integration/](docs/claude-integration/).
+Strict mode is off by default. Turn it on with `/plugin configure linkvet@linkvet` to also block a recognised install or clone when its check fails, times out, or cannot be screened. `block_on` chooses `high` (default) or `suspicious`. If `LINKVET_HOOK_MODE` or `LINKVET_HOOK_BLOCK` is already set, the stricter value wins. If `node` is not on your PATH, the hook cannot start and Claude Code runs the command unchecked, even in strict mode. Details are in [plugins/linkvet/README.md](plugins/linkvet/README.md), and the validation record is in [docs/claude-integration/](docs/claude-integration/).
 
 ## MCP
 

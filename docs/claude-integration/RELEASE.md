@@ -24,7 +24,7 @@ git push origin v0.2.0-beta.1
 
 Users of the marketplace get the plugin from the default branch whether or not the npm package is published. Because `version` is set in `plugin.json`, users stay on a version until it changes, so bump it with every plugin change.
 
-Also fix `docs/releasing.md`, which still says the beta has no tag. `v0.1.0-beta.1` was tagged and released as a pre-release on 3 December 2026.
+The previous release, `v0.1.0-beta.1`, was tagged and released as a GitHub pre-release on 3 December 2026; `docs/releasing.md` and `CHANGELOG.md` say so.
 
 ## Release notes (draft)
 

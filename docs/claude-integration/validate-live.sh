@@ -36,7 +36,7 @@ result() { # name ok detail
 log "LinkVet plugin live validation $STAMP"
 log "claude: $(claude --version 2>&1)  node: $(node -v 2>&1)  os: $(uname -srm)"
 
-{ git clone --quiet "$REPO" "$T/linkvet" && git -C "$T/linkvet" checkout --quiet "$BRANCH"; } || { log "clone or checkout of $BRANCH failed"; exit 1; }
+{ git clone --quiet "$REPO" "$T/linkvet" && git -C "$T/linkvet" checkout --quiet "$BRANCH"; } || { log "clone or checkout of $BRANCH failed"; rm -rf "$T"; exit 1; }
 REF="$(git -C "$T/linkvet" rev-parse HEAD)"
 log "commit: $(git -C "$T/linkvet" rev-parse HEAD)"
 claude plugin validate "$T/linkvet/plugins/linkvet" --strict >"$OUT/validate-plugin.txt" 2>&1
@@ -50,6 +50,9 @@ export CLAUDE_CONFIG_DIR="$T/cc"
 # away from Anthropic and override CLAUDE_CODE_OAUTH_TOKEN, so the test would not
 # measure the plugin. ANTHROPIC_API_KEY is kept and goes to Anthropic directly.
 unset ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_MODEL
+# Each run sets its own hook policy, and live checks must not reuse cached lookups.
+unset LINKVET_HOOK_MODE LINKVET_HOOK_BLOCK LINKVET_DISABLE_INTEL
+export LINKVET_CACHE_DIR=""
 mkdir -p "$CLAUDE_CONFIG_DIR"
 {
   # Add the marketplace from the checkout pinned to $REF. `owner/repo@ref` accepts a

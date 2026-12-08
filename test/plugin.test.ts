@@ -181,11 +181,29 @@ describe("plugin MCP server (bundled runtime)", () => {
       args: [entryScript, "mcp"],
     });
     const client = new Client({ name: "linkvet-plugin-test", version: "0.0.0" });
-    await client.connect(transport);
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name)).toContain("check_link");
-    await client.close();
+    try {
+      await client.connect(transport);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const { tools } = await client.listTools();
+      expect(tools.map((tool) => tool.name)).toContain("check_link");
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("exits once the client closes its stdin", async () => {
+    const { spawn } = await import("node:child_process");
+    const child = spawn(process.execPath, [entryScript, "mcp"], { stdio: ["pipe", "ignore", "ignore"] });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(child.exitCode).toBeNull();
+      const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
+      child.stdin.end();
+      const code = await Promise.race([exited, new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), 5000))]);
+      expect(code).not.toBe("timeout");
+    } finally {
+      if (child.exitCode === null) child.kill();
+    }
   });
 });
 
