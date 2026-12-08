@@ -76,6 +76,11 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
   }
   const command = positionals[0];
   const deps = depsFromFlags(values, io.deps);
+  if (command !== "hook" && (values.mode !== undefined || values.block !== undefined)) {
+    stderr("--mode and --block apply to the hook subcommand.");
+    stderr(`Run ${PRODUCT_NAME} --help`);
+    return 2;
+  }
   if (command === "mcp") {
     await startMcp(deps);
     return 0;
@@ -89,11 +94,6 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
       stderr: (chunk) => stderr(chunk.replace(/\n$/, "")),
       stdout: (chunk) => stdout(chunk.replace(/\n$/, "")),
     });
-  }
-  if (values.mode || values.block) {
-    stderr("--mode and --block apply to the hook subcommand.");
-    stderr(`Run ${PRODUCT_NAME} --help`);
-    return 2;
   }
   if (command === "rules") {
     try {

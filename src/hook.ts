@@ -110,10 +110,15 @@ function readPayload(stdin: string): PayloadRead {
     const claudeValues = [toolRecord?.command, toolRecord?.cmd].filter((value) => value !== undefined);
     const claudeCommand = claudeValues.find((value): value is string => typeof value === "string" && value !== "");
     if (claudeCommand) return { cursor: false, command: claudeCommand, malformed: null };
-    if (typeof record.command === "string") return { cursor: true, command: record.command, malformed: null };
+    if (typeof record.command === "string" && record.command !== "") {
+      return { cursor: true, command: record.command, malformed: null };
+    }
     if (claudeValues.some((value) => typeof value !== "string")) return { cursor: false, command: "", malformed: "command" };
-    if ("command" in record) return { cursor: true, command: "", malformed: "command" };
-    return { cursor: false, command: "", malformed: null };
+    if ("command" in record && typeof record.command !== "string") return { cursor: true, command: "", malformed: "command" };
+    if (claudeValues.some((value) => value === "") || record.command === "") {
+      return { cursor: record.command === "" && !claudeValues.some((value) => value === ""), command: "", malformed: null };
+    }
+    return { cursor: cursorShaped, command: "", malformed: "command" };
   } catch {
     return { cursor: cursorShaped, command: "", malformed: "json" };
   }

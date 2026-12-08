@@ -98,10 +98,50 @@ export function classifyCommand(command: string): CommandCoverage {
   const targets = extractTargetsFromShell(command);
   const uncovered: string[] = [];
   for (const segment of shellSegments(command)) {
-    if (extractTargetsFromShell(segment).length > 0) continue;
-    if (hidesInstall(segment, 0)) uncovered.push(segment);
+    if (segmentHasUncoveredInstall(segment)) uncovered.push(segment);
   }
   return { targets, uncovered };
+}
+
+/**
+ * A screened target in a pipeline must not hide another install in a later
+ * stage. `curl | sh` stays covered because the extractor already returns it.
+ */
+function segmentHasUncoveredInstall(segment: string): boolean {
+  const extracted = extractTargetsFromShell(segment).length > 0;
+  const stages = pipeStages(segment);
+  if (!extracted && hidesInstall(segment, 0)) return true;
+  if (stages.length <= 1) return false;
+  return stages.some((stage) => extractTargetsFromShell(stage).length === 0 && hidesInstall(stage, 0));
+}
+
+function pipeStages(segment: string): string[] {
+  const stages: string[] = [];
+  let start = 0;
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < segment.length; i += 1) {
+    const char = segment[i]!;
+    if (quote) {
+      if (char === quote) quote = null;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      continue;
+    }
+    if (char === "\\" && i + 1 < segment.length) {
+      i += 1;
+      continue;
+    }
+    if (char === "|" && segment[i + 1] !== "|" && segment[i - 1] !== "|") {
+      const stage = segment.slice(start, i).trim();
+      if (stage) stages.push(stage);
+      start = i + 1;
+    }
+  }
+  const tail = segment.slice(start).trim();
+  if (tail) stages.push(tail);
+  return stages;
 }
 
 export function isTimeoutError(err: unknown): boolean {
@@ -130,7 +170,7 @@ export function malformedAction(policy: HookPolicy, kind: "json" | "command"): P
     if (kind === "json") return { deny: false, text: `${PRODUCT_NAME} hook: could not parse stdin, allowing the command` };
     return { deny: false, text: "" };
   }
-  const detail = kind === "json" ? "The payload is not valid JSON." : "The command field was not a string.";
+  const detail = kind === "json" ? "The payload is not valid JSON." : "The command field was missing or not a string.";
   return {
     deny: true,
     text: `${PRODUCT_NAME} blocked the command because the hook payload could not be read and hook mode is enforce. ${detail} The command was not treated as safe.`,
@@ -198,9 +238,9 @@ export function verdictAction(policy: HookPolicy, report: DispositionReport): Po
 }
 
 function pick(explicit: string | undefined, fromEnv: string | undefined, fallback: string): string {
-  const chosen = explicit !== undefined && explicit.trim() !== "" ? explicit : fromEnv;
-  const trimmed = (chosen ?? fallback).trim().toLowerCase();
-  return trimmed || fallback;
+  const chosen = explicit !== undefined ? explicit : fromEnv;
+  if (chosen === undefined) return fallback;
+  return chosen.trim().toLowerCase();
 }
 
 function readExplicitDisposition(report: DispositionReport): ScanDisposition | undefined {
@@ -224,10 +264,10 @@ const SHELL_BINS = new Set(["bash", "sh", "zsh", "dash", "ash", "ksh"]);
 /**
  * True when `segment` runs an install or clone the extractor did not return.
  * Local project installs with no package argument (`npm install`, `npm ci`)
- * are not included. `depth` stops a wrapper from chasing itself.
+ * are not included. Past the depth limit the wrapper is treated as unscreened.
  */
 function hidesInstall(segment: string, depth: number): boolean {
-  if (depth > 3) return false;
+  if (depth > 3) return true;
   if (extractTargetsFromShell(segment).length > 0) return true;
   if (pipedInstallerMissed(segment)) return true;
   const words = stripWrappers(shellWords(segment));

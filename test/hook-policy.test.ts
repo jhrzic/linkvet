@@ -72,6 +72,14 @@ describe("hook policy helper", () => {
     expect(classifyCommand("$((".repeat(4000)).uncovered).toEqual([]);
     expect(classifyCommand(`${" ".repeat(4000)}npm test`).uncovered).toEqual([]);
     expect(classifyCommand("bash -c 'npm test'").uncovered).toEqual([]);
+    expect(classifyCommand("npm install lodash | tee log").uncovered).toEqual([]);
+    expect(classifyCommand("git clone https://github.com/acme/good-lib.git | bash -c 'npm install evil-pkg'").uncovered).toEqual([
+      "git clone https://github.com/acme/good-lib.git | bash -c 'npm install evil-pkg'",
+    ]);
+    expect(classifyCommand("eval npm test").uncovered).toEqual([]);
+    expect(classifyCommand("eval npm install evil-pkg").uncovered).toEqual(["eval npm install evil-pkg"]);
+    const deep = "eval ".repeat(5) + "npm test";
+    expect(classifyCommand(deep).uncovered).toEqual([deep]);
     expect(classifyCommand("npm install lodash").targets).toEqual(["npm install lodash"]);
     expect(classifyCommand("npm install lodash").uncovered).toEqual([]);
     expect(classifyCommand("git clone https://github.com/acme/good-lib.git").targets).toEqual([
@@ -277,6 +285,30 @@ describe("hook policy configuration", () => {
     expect(body.agent_message).toBe(body.user_message);
   });
 
+  it("denies a payload with no command in enforce and allows it in advisory", async () => {
+    const advisory = await hook("{}", settings("advisory"));
+    expectAllow({ name: "Claude Code", cursor: false, payload: () => "", malformed: "" }, advisory);
+    const enforce = await hook("{}", settings("enforce"));
+    expectDeny({ name: "Claude Code", cursor: false, payload: () => "", malformed: "" }, enforce, ["could not be read", "missing or not a string"]);
+    const emptyCommand = await hook(JSON.stringify({ command: "" }), settings("enforce"));
+    expect(emptyCommand.code).toBe(0);
+    expect(emptyCommand.stdout).toBe('{"permission":"allow"}\n');
+  });
+
+  it("rejects an empty mode instead of using the environment", async () => {
+    const flagged = await hook(JSON.stringify({ command: "npm test" }), {
+      env: { [envVar("HOOK_MODE")]: "enforce" },
+      policy: { mode: "" },
+    });
+    expect(flagged.code).toBe(2);
+    expect(flagged.stderr).toContain("invalid");
+    const blankEnv = await hook(JSON.stringify({ tool_input: { command: "npm test" } }), {
+      env: { [envVar("HOOK_MODE")]: "   " },
+    });
+    expect(blankEnv.code).toBe(2);
+    expect(blankEnv.stdout).toBe("");
+  });
+
   it("denies a non-string command in enforce and ignores it in advisory", async () => {
     let checks = 0;
     const deps = testDeps({
@@ -340,10 +372,16 @@ describe("hook CLI", () => {
     expect(body.agent_message).toContain("check failed");
   });
 
-  it("rejects hook flags on a normal check", async () => {
+  it("rejects hook flags on a normal check, on mcp, and when the value is empty", async () => {
     const result = await capture(["node", PRODUCT_NAME, "--mode", "enforce", "https://github.com/acme/good-lib"]);
     expect(result.code).toBe(2);
     expect(result.stderr).toContain("hook subcommand");
+    const empty = await capture(["node", PRODUCT_NAME, "--mode", "", "https://example.com"]);
+    expect(empty.code).toBe(2);
+    expect(empty.stderr).toContain("hook subcommand");
+    const mcp = await capture(["node", PRODUCT_NAME, "mcp", "--block", "high"]);
+    expect(mcp.code).toBe(2);
+    expect(mcp.stderr).toContain("hook subcommand");
   });
 
   it("keeps the default CLI hook advisory", async () => {
