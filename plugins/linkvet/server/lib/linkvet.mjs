@@ -38256,8 +38256,14 @@ function stripWrappers(words) {
     }
     if (base === "env") {
       out.shift();
-      while (out[0] && (out[0].startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(out[0]))) {
+      let options = true;
+      while (out[0] && (options && out[0].startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(out[0]))) {
         const option = out.shift();
+        if (option === "--") {
+          options = false;
+          continue;
+        }
+        if (!options) continue;
         const split = envSplitString(option, out);
         if (split !== null) {
           out.unshift(...shellWords(split));
