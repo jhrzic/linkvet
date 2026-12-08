@@ -93,8 +93,84 @@ export function buildCorpus(texts: Record<string, string>): string {
     .slice(0, 200_000);
 }
 
+/**
+ * Benign install scripts shipped by real native-addon and tooling packages.
+ *
+ * Each pattern is anchored, so it only matches a segment that is *only* that
+ * command. That matters: an allowlisted command must not be able to smuggle a
+ * second, hostile command through the same script.
+ */
+const MAX_INSTALL_FLAGS = 24;
+const INSTALL_FLAG = String.raw`(?:\s+--[\w-]+(?:=[\w.+~/-]+)?)`;
+
+const BENIGN_INSTALL_COMMANDS: RegExp[] = [
+  /^node-gyp\s+rebuild(?:\s+--(?:release|debug)){0,4}$/i,
+  new RegExp(String.raw`^node-gyp-build${INSTALL_FLAG}{0,${MAX_INSTALL_FLAGS}}$`, "i"),
+  new RegExp(String.raw`^prebuild-install${INSTALL_FLAG}{0,${MAX_INSTALL_FLAGS}}$`, "i"),
+  new RegExp(String.raw`^node-pre-gyp\s+install${INSTALL_FLAG}{0,${MAX_INSTALL_FLAGS}}$`, "i"),
+  new RegExp(String.raw`^cmake-js\s+(?:compile|rebuild)${INSTALL_FLAG}{0,${MAX_INSTALL_FLAGS}}$`, "i"),
+  /^opencollective-postinstall$/i,
+  /^husky\s+install$/i,
+];
+
+/**
+ * Values that must never ride along on an allowlisted command. A URL, a command
+ * substitution or an escaped `${...}` turns a benign-looking invocation into an
+ * arbitrary fetch or execution, and the anchored command patterns alone would
+ * not notice (`prebuild-install --tag-prefix=https://evil.example/x`).
+ */
+const UNSAFE_IN_BENIGN = /:\/\/|\$\(|`|\$\{|<\(|>\(|\$'/;
+
+/** True for a shell pipe (`|`) but not logical-or (`||`). */
+function scriptIncludesPipe(script: string): boolean {
+  return script.replace(/\|\|/g, "").includes("|");
+}
+
+function splitInstallScript(script: string): string[] {
+  return script
+    .split(/&&|\|\||;|\n|&/)
+    .map((segment) => segment.trim())
+    .filter((segment) => segment.length > 0);
+}
+
+/** `sh -c '...'` and `bash -c "..."` only wrap the command; check what is inside. */
+function unwrapShell(segment: string): string {
+  const match = /^(?:sh|bash|zsh)\s+-c\s+(?:"([\s\S]*)"|'([\s\S]*)')$/i.exec(segment.trim());
+  return match ? (match[1] ?? match[2] ?? "").trim() : segment.trim();
+}
+
+function isBenignSegment(segment: string): boolean {
+  const command = segment.trim();
+  if (!command) return false;
+  return BENIGN_INSTALL_COMMANDS.some((pattern) => pattern.test(command));
+}
+
+/**
+ * True when an install script is nothing but known native-addon bootstrap work.
+ *
+ * - Pipes are never allowlisted: `prebuild-install | sh` is not a build step.
+ * - A whole-script `sh -c '...'` wrapper is unwrapped before splitting, so a
+ *   quoted chain like `sh -c 'prebuild-install && node-gyp rebuild'` is judged
+ *   on its contents instead of being torn apart by the splitter.
+ * - Package-owned JavaScript (`node scripts/install.js`) is deliberately *not*
+ *   allowlisted: the filename says nothing about what the file does.
+ */
+export function isBenignInstallScript(script: string): boolean {
+  const text = script.trim();
+  if (!text || UNSAFE_IN_BENIGN.test(text)) return false;
+
+  const unwrapped = unwrapShell(text);
+  if (unwrapped !== text) return isBenignInstallScript(unwrapped);
+
+  if (scriptIncludesPipe(text)) return false;
+  const segments = splitInstallScript(text);
+  if (segments.length === 0) return false;
+  return segments.every(isBenignSegment);
+}
+
 /** Why an install script is more than a normal native-addon build. */
 export function networkScriptReason(script: string): string | null {
+  if (isBenignInstallScript(script)) return null;
   // A mention of PowerShell or curl in a sentence is not an invocation.
   if (/(?:^|[&|;`\n]|&&|\|\|)\s*(?:curl|wget|busybox)\b/i.test(script)) return "downloads via a shell tool";
   if (/\b(?:curl|wget)\s+[^\n;]*https?:\/\//i.test(script)) return "downloads via a shell tool";
@@ -103,6 +179,18 @@ export function networkScriptReason(script: string): string | null {
   if (/base64\s+-d|\batob\s*\(|\beval\s*\(|child_process|bash\s+-c|sh\s+-c/i.test(script)) {
     return "decodes or evaluates a payload";
   }
+  // Last: a pipe into an interpreter is a fetch-and-run shape even when the
+  // download half is not a tool we recognise. `||` is logical-or, not a pipe.
+  // The interpreter may be path-qualified (`| /bin/sh`) or a Windows `.exe`.
+  if (
+    /\|&?\s*(?:(?:sudo|xargs)\s+)*(?:[A-Za-z]:)?[\\/]?(?:[\w.\-]+[\\/])*(?:env\s+)?(?:busybox(?:\s+sh)?|sh|bash|zsh|dash|node|python[0-9.]*|perl|ruby|powershell|pwsh|cmd)(?:\.exe)?\b/i.test(
+      script.replace(/\|\|/g, "  "),
+    )
+  ) {
+    return "pipes into an interpreter";
+  }
+  // Command substitution can fetch or execute without any tool we recognise.
+  if (/`|\$\(|<\(|>\(|\$'/.test(script)) return "contains a command substitution";
   return null;
 }
 
