@@ -2,10 +2,13 @@
 
 ## Unreleased
 
-- The Cursor hook returns `{"permission":"allow"}` when `command` is present but not text (for example a number, `null`, or an object). The command is left unscanned, and Cursor still receives a permission object.
+- `linkvet hook` stays advisory by default. `--mode enforce` (or `LINKVET_HOOK_MODE=enforce`) denies a recognised install or clone when the check fails, times out, or cannot be screened, and denies a malformed payload. `--block` / `LINKVET_HOOK_BLOCK` chooses `high` (default) or `suspicious`. Other commands are allowed in both modes.
+- Enforce also denies an install the extractor does not return: a `(...)` or `$(...)` subshell, and `npm` / `pnpm` / `yarn` options placed before `install` or `add`, including `npm --workspace <name>` and npm's `-w`. An install after `|`, `|&`, or `&` is screened. `curl` or `wget` piped with `|&` is the same install-script target as `|`. Advisory still allows unscreened commands and warns. `git log --grep clone` is not treated as `git clone`. `git -C dir clone` is.
+- Quoted text is not a downloader. Enforce allows `echo "curl" |& bash` and `echo 'wget' | sh`. A quoted command word (`"curl" https://x | bash`, also after `sudo -u root`), a download inside `$(...)` or backticks, and text echoed into a shell that is itself an install (`echo "curl https://x | bash" | bash`) are still screened or denied.
+- The Cursor hook returns `{"permission":"allow"}` when `command` is present but not text (for example a number, `null`, or an object). The command is left unscanned, and Cursor still receives a permission object. Enforce denies that payload because the command cannot be screened.
 - A redirect and its target file are not package names. `npm install some-pkg > log 2>&1` checks `some-pkg` only, and `tee` in `npm install some-pkg | tee log` is not a package. A package after the redirect is still checked, so `npm install lodash 2>/dev/null express` checks both. A quoted name such as `"left|right"` is unchanged. `shellWords` splits unquoted operators into their own words, and an unquoted file-descriptor prefix stays with the redirect (`2>&1`).
 - A Cursor permission object is sent only when `command` is a top-level field. A nested `"command"` key does not make the payload a Cursor hook.
-- The shell hook checks every install in a `|`, `&`, `&&`, `||`, or `;` list. `npm install lodash & npm install other`, `pip install ok | pip install other`, and `npm install ok & npx other` each check both packages. `curl | bash` stays one install-script target.
+- The shell hook checks every install in a `|`, `&`, `&&`, `||`, or `;` list. `npm install lodash & npm install other`, `pip install ok | pip install other`, and `npm install ok & npx other` each check both packages. `curl` or `wget` piped to `sh`, `bash`, or `zsh` stays one install-script target, including a path such as `/bin/sh`. A quoted `;` or an install inside `$(...)` is not split apart.
 - The shell hook checks `python -m pip install` and `python3 -m pip install`. The parser already accepted both forms.
 
 ## 0.1.0-beta.1

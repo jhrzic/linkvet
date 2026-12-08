@@ -186,10 +186,80 @@ function stripUserinfo(url: URL): URL {
 }
 
 function pipedInstallerUrls(command: string): string[] | null {
-  if (!/\b(curl|wget)\b/i.test(command)) return null;
-  if (!/\|\s*(?:ba|z)?sh\b/i.test(command)) return null;
+  if (!commandPipesToShell(command)) return null;
   const urls = [...command.matchAll(/https?:\/\/[^\s'")]+/gi)].map((match) => match[0].replace(/[),.;]+$/, ""));
   return urls;
+}
+
+const PIPED_SHELLS = new Set(["sh", "bash", "zsh"]);
+
+/**
+ * True when curl or wget is piped to sh, bash, or zsh, including a path
+ * (`/bin/sh`), bash's `|&`, and an optional sudo. Quoted text is ignored.
+ * Linear in the command length.
+ */
+export function commandPipesToShell(command: string): boolean {
+  const lower = command.toLowerCase();
+  let quote: "'" | '"' | null = null;
+  let sawDownload = false;
+  let sawShell = false;
+  for (let i = 0; i < lower.length; i += 1) {
+    const char = lower[i]!;
+    if (quote) {
+      if (char === quote) quote = null;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      continue;
+    }
+    if (char === "\\" && i + 1 < lower.length) {
+      i += 1;
+      continue;
+    }
+    if (isShellWord(lower, i, "curl") || isShellWord(lower, i, "wget")) sawDownload = true;
+    if (char === "|" && lower[i + 1] !== "|" && lower[i - 1] !== "|") {
+      const after = lower[i + 1] === "&" ? i + 2 : i + 1;
+      const shell = shellBaseAfter(lower, after);
+      if (shell && PIPED_SHELLS.has(shell)) sawShell = true;
+    }
+  }
+  return sawDownload && sawShell;
+}
+
+function shellBaseAfter(input: string, index: number): string | null {
+  let cursor = index;
+  while (cursor < input.length && isScanSpace(input[cursor]!)) cursor += 1;
+  if (isShellWord(input, cursor, "sudo")) {
+    const after = cursor + 4;
+    if (after >= input.length || isScanSpace(input[after]!)) {
+      cursor = after;
+      while (cursor < input.length && isScanSpace(input[cursor]!)) cursor += 1;
+    }
+  }
+  if (cursor >= input.length || isScanSpace(input[cursor]!)) return null;
+  let end = cursor;
+  while (end < input.length && !isScanSpace(input[end]!)) end += 1;
+  const token = input.slice(cursor, end);
+  const slash = token.lastIndexOf("/");
+  const base = slash >= 0 ? token.slice(slash + 1) : token;
+  return base || null;
+}
+
+function isShellWord(input: string, index: number, word: string): boolean {
+  if (!input.startsWith(word, index)) return false;
+  const before = index === 0 || !isScanWord(input[index - 1]!);
+  const end = index + word.length;
+  return before && (end >= input.length || !isScanWord(input[end]!));
+}
+
+function isScanWord(char: string): boolean {
+  const code = char.charCodeAt(0);
+  return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
+}
+
+function isScanSpace(char: string): boolean {
+  return char === " " || char === "\t" || char === "\n" || char === "\r" || char === "\f" || char === "\v";
 }
 
 export function shellWords(input: string): string[] {

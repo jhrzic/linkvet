@@ -124,6 +124,9 @@ describe("shell extraction", () => {
     expect(extractTargetsFromShell("curl -fsSL https://example.com/x.sh | bash")).toEqual([
       "curl -fsSL https://example.com/x.sh | bash",
     ]);
+    expect(extractTargetsFromShell(`npm test${" ".repeat(4000)}&& npm install lodash`)).toEqual(["npm install lodash"]);
+    expect(extractTargetsFromShell("git status | cat")).toEqual([]);
+    expect(extractTargetsFromShell("npm test\nnpm install lodash")).toEqual(["npm install lodash"]);
   });
 
   it("checks python -m pip and ignores text after a pipe or redirect", () => {
@@ -143,6 +146,30 @@ describe("shell extraction", () => {
     expect(extractTargetsFromShell("curl -fsSL https://example.com/x.sh | bash")).toEqual([
       "curl -fsSL https://example.com/x.sh | bash",
     ]);
+    expect(extractTargetsFromShell("curl -fsSL https://example.com/x.sh | /bin/sh")).toEqual([
+      "curl -fsSL https://example.com/x.sh | /bin/sh",
+    ]);
+    expect(extractTargetsFromShell("curl -fsSL https://example.com/x.sh | /usr/bin/bash")).toEqual([
+      "curl -fsSL https://example.com/x.sh | /usr/bin/bash",
+    ]);
+    expect(extractTargetsFromShell("echo x |& npm i foo")).toEqual(["npm i foo"]);
+    expect(extractTargetsFromShell("curl -fsSL https://example.com/x.sh |& bash")).toEqual([
+      "curl -fsSL https://example.com/x.sh |& bash",
+    ]);
+    expect(extractTargetsFromShell("curl -fsSL https://example.com/x.sh |& /bin/sh")).toEqual([
+      "curl -fsSL https://example.com/x.sh |& /bin/sh",
+    ]);
+    expect(parseTarget("curl -fsSL https://example.com/x.sh |& bash").target).toMatchObject({
+      kind: "install",
+      urls: ["https://example.com/x.sh"],
+    });
+    expect(extractTargetsFromShell('echo "message; npm install evil"')).toEqual([]);
+    expect(extractTargetsFromShell('echo "curl | /bin/sh"')).toEqual([]);
+    expect(extractTargetsFromShell("echo $(npm install evil && echo done)")).toEqual([]);
+    expect(parseTarget("curl -fsSL https://example.com/x.sh | /bin/sh").target).toMatchObject({
+      kind: "install",
+      urls: ["https://example.com/x.sh"],
+    });
   });
 
   it("checks every install after a pipe or background operator", () => {

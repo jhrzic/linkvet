@@ -1,5 +1,14 @@
 import { PRODUCT_NAME } from "./brand.js";
-import { packageArgs, shellWords } from "./parse.js";
+import { commandPipesToShell, packageArgs, shellWords } from "./parse.js";
+
+/**
+ * Split a command on unquoted `&&`, `||`, `&`, `;`, and newlines.
+ * Quotes, backticks, `$(...)`, and parentheses stay intact, so a separator
+ * inside them is not a new command. A single `|` stays in the segment.
+ */
+export function shellSegments(command: string): string[] {
+  return splitShell(command, "list").map((part) => part.trim()).filter((part) => part.length > 0);
+}
 
 /** Pull clone, install, and piped-shell targets out of a shell command. Returns strings `parseTarget` understands. */
 export function extractTargetsFromShell(command: string): string[] {
@@ -7,7 +16,7 @@ export function extractTargetsFromShell(command: string): string[] {
   for (const listItem of splitShell(command, "list")) {
     const trimmed = listItem.trim();
     if (!trimmed) continue;
-    if (/\b(curl|wget)\b/i.test(trimmed) && /\|\s*(?:ba|z)?sh\b/i.test(trimmed)) {
+    if (commandPipesToShell(trimmed)) {
       targets.push(trimmed);
       continue;
     }
@@ -60,13 +69,17 @@ function shellSpec(spec: string): string {
 /**
  * Split a command on unquoted separators. List mode breaks on `&&`, `||`, `&`, `;`, and newlines.
  * Pipe mode breaks on `|` and `|&`. Redirects, including `2>&1` and `&>`, stay on the command.
+ * Separators inside quotes, backticks, `$(...)`, or parentheses are not breaks.
  */
 function splitShell(input: string, mode: "list" | "pipe"): string[] {
   const parts: string[] = [];
   let start = 0;
   let quote: "'" | '"' | null = null;
+  let backtick = false;
+  let depth = 0;
   for (let i = 0; i < input.length; i += 1) {
     const char = input[i]!;
+    const next = input[i + 1];
     if (quote) {
       if (char === quote) quote = null;
       continue;
@@ -79,6 +92,25 @@ function splitShell(input: string, mode: "list" | "pipe"): string[] {
       i += 1;
       continue;
     }
+    if (char === "`") {
+      backtick = !backtick;
+      continue;
+    }
+    if (backtick) continue;
+    if (char === "$" && next === "(") {
+      depth += 1;
+      i += 1;
+      continue;
+    }
+    if (char === "(") {
+      depth += 1;
+      continue;
+    }
+    if (char === ")") {
+      if (depth > 0) depth -= 1;
+      continue;
+    }
+    if (depth > 0) continue;
     const span = operatorSpan(input.slice(i), mode);
     if (span.kind === "none") continue;
     if (span.kind === "split") parts.push(input.slice(start, i));
