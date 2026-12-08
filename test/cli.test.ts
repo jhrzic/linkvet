@@ -172,6 +172,26 @@ describe("hook", () => {
       stdout.length = 0;
     }
   });
+
+  it("checks a later install after a pipe or background operator", async () => {
+    for (const command of [
+      "npm install lodash & npm install evil-pkg",
+      "pip install ok | pip install evil-pkg",
+      "npm install ok & npx evil-pkg",
+    ]) {
+      const stderr: string[] = [];
+      const code = await runHook(JSON.stringify({ command }), {
+        stdout: () => {},
+        stderr: (chunk) => stderr.push(chunk),
+        deps: testDeps({ fetch: async () => { throw new Error("offline fixture"); } }),
+      });
+      expect(code).toBe(0);
+      const text = stderr.join("");
+      expect(text).toContain("evil-pkg");
+      expect(text).not.toContain(" | ");
+      expect(text).not.toContain(" & ");
+    }
+  });
 });
 
 describe("MCP", () => {

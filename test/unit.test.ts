@@ -141,6 +141,39 @@ describe("shell extraction", () => {
       "curl -fsSL https://example.com/x.sh | bash",
     ]);
   });
+
+  it("checks every install after a pipe or background operator", () => {
+    expect(extractTargetsFromShell("npm install lodash & npm install evil-pkg")).toEqual([
+      "npm install lodash",
+      "npm install evil-pkg",
+    ]);
+    expect(extractTargetsFromShell("pip install ok | pip install evil-pkg")).toEqual([
+      "pip install ok",
+      "pip install evil-pkg",
+    ]);
+    expect(extractTargetsFromShell("npm install ok & npx evil-pkg")).toEqual([
+      "npm install ok",
+      "npx evil-pkg",
+    ]);
+    expect(extractTargetsFromShell("true || npm install evil-pkg")).toEqual(["npm install evil-pkg"]);
+    expect(extractTargetsFromShell("npm install lodash && pip install evil-pkg")).toEqual([
+      "npm install lodash",
+      "pip install evil-pkg",
+    ]);
+    expect(extractTargetsFromShell("npm install ok 2>&1 & npm install evil-pkg")).toEqual([
+      "npm install ok",
+      "npm install evil-pkg",
+    ]);
+    expect(extractTargetsFromShell("curl -fsSL https://example.com/x.sh | bash & npm install evil-pkg")).toEqual([
+      "curl -fsSL https://example.com/x.sh | bash",
+      "npm install evil-pkg",
+    ]);
+    const quoted = extractTargetsFromShell('npm install "left|right" | tee log & pip install \'a&b\'');
+    expect(quoted.map((item) => parseTarget(item).target)).toEqual([
+      expect.objectContaining({ kind: "npm", specs: ["left|right"] }),
+      expect.objectContaining({ kind: "pypi", specs: ["a&b"] }),
+    ]);
+  });
 });
 
 describe("lookalikes and typosquats", () => {

@@ -3,9 +3,9 @@
 ## Unreleased
 
 - The Cursor hook returns `{"permission":"allow"}` when `command` is present but not text (for example a number, `null`, or an object). The command is left unscanned, and Cursor still receives a permission object.
-- Package extraction stops at an unquoted pipe, redirect, or background operator. `npm install some-pkg | tee log`, `npm install some-pkg > log 2>&1`, and a trailing `&` check `some-pkg` only. A quoted name such as `"left|right"` is unchanged. `shellWords` splits those unquoted operators into their own words, and an unquoted file-descriptor prefix stays with the redirect (`2>&1`).
+- Package names stop at a redirect. `npm install some-pkg > log 2>&1` checks `some-pkg` only, and `tee` in `npm install some-pkg | tee log` is not a package. A quoted name such as `"left|right"` is unchanged. `shellWords` splits unquoted operators into their own words, and an unquoted file-descriptor prefix stays with the redirect (`2>&1`).
+- The shell hook checks every install in a `|`, `&`, `&&`, `||`, or `;` list. `npm install lodash & npm install other`, `pip install ok | pip install other`, and `npm install ok & npx other` each check both packages. `curl | bash` stays one install-script target.
 - The shell hook checks `python -m pip install` and `python3 -m pip install`. The parser already accepted both forms.
-- A direct check of one compound command stops at the first shell operator. The hook still checks each `&&`, `||`, and `;` segment on its own.
 
 ## 0.1.0-beta.1
 
