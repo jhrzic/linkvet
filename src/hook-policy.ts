@@ -556,10 +556,23 @@ const ENV_VALUE_OPTIONS: ReadonlySet<string> = new Set(["-u", "--unset", "-C", "
 
 /** The command string of `env -S` / `--split-string`, which env splits into words and runs. */
 function envSplitString(option: string, rest: string[]): string | null {
-  if (option === "-S" || option === "--split-string") return rest.shift() ?? "";
-  if (option.startsWith("--split-string=")) return option.slice("--split-string=".length);
+  if (option.startsWith("--")) {
+    const eq = option.indexOf("=");
+    const name = option.slice(2, eq < 0 ? undefined : eq);
+    // GNU getopt accepts any unambiguous prefix; only --split-string starts with "s".
+    if (name.length === 0 || !"split-string".startsWith(name)) return null;
+    return eq < 0 ? rest.shift() ?? "" : option.slice(eq + 1);
+  }
   if (/^-[^-]*S/.test(option)) return option.slice(option.indexOf("S") + 1) || (rest.shift() ?? "");
   return null;
+}
+
+/** `env -u NAME`, `--unset NAME`, `-C DIR`, `--chdir DIR`, including GNU long-option prefixes such as `--un`. */
+function envTakesValue(option: string): boolean {
+  if (ENV_VALUE_OPTIONS.has(option)) return true;
+  if (!option.startsWith("--") || option.includes("=") || option.length < 3) return false;
+  const name = option.slice(2);
+  return "unset".startsWith(name) || "chdir".startsWith(name);
 }
 
 function skipOptions(words: string[], valueOptions: ReadonlySet<string> | undefined): void {
@@ -592,7 +605,7 @@ function stripWrappers(words: string[]): string[] {
           out.unshift(...shellWords(split));
           continue;
         }
-        if (ENV_VALUE_OPTIONS.has(option) && out.length > 0) out.shift();
+        if (envTakesValue(option) && out.length > 0) out.shift();
       }
       continue;
     }
