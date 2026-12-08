@@ -118,6 +118,8 @@ describe("hook policy helper", () => {
       'printf "%s" "use curl, then pipe" | sh',
       'echo $(echo "curl") | bash',
       "env -S 'FOO=1 npm test'",
+      "env --un HOME npm test",
+      "env --ch /tmp npm test",
     ]) {
       expect(classifyCommand(command), command).toEqual({ targets: [], uncovered: [] });
     }
@@ -134,6 +136,10 @@ describe("hook policy helper", () => {
       "env -S 'npm install evil-pkg'",
       "env --split-string='npm install evil-pkg'",
       "env -iS 'npm install evil-pkg'",
+      "env --split='npm install evil-pkg'",
+      "env --spl='npm install evil-pkg'",
+      "env --s 'npm install evil-pkg'",
+      "env --split-str 'npm install evil-pkg'",
     ]) {
       const { targets, uncovered } = classifyCommand(command);
       expect(targets.length > 0 || uncovered.includes(command), command).toBe(true);
