@@ -10709,8 +10709,8 @@ var require_utils = __commonJS({
     var HOST_DELIMS = { "@": "%40", "/": "%2F", "?": "%3F", "#": "%23", ":": "%3A" };
     var HOST_DELIM_RE = /[@/?#:]/g;
     var HOST_DELIM_NO_COLON_RE = /[@/?#]/g;
-    function reescapeHostDelimiters(host, isIP3) {
-      const re = isIP3 ? HOST_DELIM_NO_COLON_RE : HOST_DELIM_RE;
+    function reescapeHostDelimiters(host, isIP4) {
+      const re = isIP4 ? HOST_DELIM_NO_COLON_RE : HOST_DELIM_RE;
       re.lastIndex = 0;
       return host.replace(re, (ch) => HOST_DELIMS[ch]);
     }
@@ -10724,9 +10724,9 @@ var require_utils = __commonJS({
           const hex3 = input2.slice(i + 1, i + 3);
           if (isHexPair(hex3)) {
             const normalizedHex = hex3.toUpperCase();
-            const decoded = String.fromCharCode(parseInt(normalizedHex, 16));
-            if (decodeUnreserved && isUnreserved(decoded)) {
-              output2 += decoded;
+            const decoded2 = String.fromCharCode(parseInt(normalizedHex, 16));
+            if (decodeUnreserved && isUnreserved(decoded2)) {
+              output2 += decoded2;
             } else {
               output2 += "%" + normalizedHex;
             }
@@ -10746,9 +10746,9 @@ var require_utils = __commonJS({
           const hex3 = input2.slice(i + 1, i + 3);
           if (isHexPair(hex3)) {
             const normalizedHex = hex3.toUpperCase();
-            const decoded = String.fromCharCode(parseInt(normalizedHex, 16));
-            if (decoded !== "." && isUnreserved(decoded)) {
-              output2 += decoded;
+            const decoded2 = String.fromCharCode(parseInt(normalizedHex, 16));
+            if (decoded2 !== "." && isUnreserved(decoded2)) {
+              output2 += decoded2;
             } else {
               output2 += "%" + normalizedHex;
             }
@@ -10873,9 +10873,9 @@ var require_utils = __commonJS({
           const hex3 = input2.slice(i + 1, i + 3);
           if (isHexPair(hex3)) {
             const normalizedHex = hex3.toUpperCase();
-            const decoded = String.fromCharCode(parseInt(normalizedHex, 16));
-            if (isUnreserved(decoded)) {
-              output2 += decoded;
+            const decoded2 = String.fromCharCode(parseInt(normalizedHex, 16));
+            if (isUnreserved(decoded2)) {
+              output2 += decoded2;
             } else {
               output2 += "%" + normalizedHex;
             }
@@ -11102,7 +11102,7 @@ var require_schemes = __commonJS({
       urnComponent.nss = (uuidComponent.uuid || "").toLowerCase();
       return urnComponent;
     }
-    var http = (
+    var http2 = (
       /** @type {SchemeHandler} */
       {
         scheme: "http",
@@ -11111,11 +11111,11 @@ var require_schemes = __commonJS({
         serialize: httpSerialize
       }
     );
-    var https = (
+    var https2 = (
       /** @type {SchemeHandler} */
       {
         scheme: "https",
-        domainHost: http.domainHost,
+        domainHost: http2.domainHost,
         parse: httpParse,
         serialize: httpSerialize
       }
@@ -11159,8 +11159,8 @@ var require_schemes = __commonJS({
     var SCHEMES = (
       /** @type {Record<SchemeName, SchemeHandler>} */
       {
-        http,
-        https,
+        http: http2,
+        https: https2,
         ws,
         wss,
         urn,
@@ -11407,12 +11407,12 @@ var require_fast_uri = __commonJS({
       const host = matches[4];
       return hasMalformedPercentEncoding(matches[3]) || host !== void 0 && !isIPLiteral(host) && hasMalformedPercentEncoding(host) || hasMalformedPercentEncoding(matches[6]) || hasMalformedPercentEncoding(matches[7]) || hasMalformedPercentEncoding(matches[8]);
     }
-    function canonicalizeHost(parsed, options, schemeHandler, isIP3) {
-      if (hasForbiddenDomainHost(parsed, options, schemeHandler, isIP3)) {
+    function canonicalizeHost(parsed, options, schemeHandler, isIP4) {
+      if (hasForbiddenDomainHost(parsed, options, schemeHandler, isIP4)) {
         parsed.error = parsed.error || MALFORMED_HOST_ERROR;
         return true;
       }
-      if (!options.unicodeSupport && (!schemeHandler || !schemeHandler.unicodeSupport) && parsed.host && !isIPLiteral(parsed.host) && (options.domainHost || schemeHandler && schemeHandler.domainHost) && isIP3 === false && nonSimpleDomain(parsed.host)) {
+      if (!options.unicodeSupport && (!schemeHandler || !schemeHandler.unicodeSupport) && parsed.host && !isIPLiteral(parsed.host) && (options.domainHost || schemeHandler && schemeHandler.domainHost) && isIP4 === false && nonSimpleDomain(parsed.host)) {
         let url2;
         try {
           url2 = new URL("http://" + parsed.host);
@@ -11428,9 +11428,9 @@ var require_fast_uri = __commonJS({
       }
       return false;
     }
-    function hasForbiddenDomainHost(parsed, options, schemeHandler, isIP3) {
+    function hasForbiddenDomainHost(parsed, options, schemeHandler, isIP4) {
       return Boolean(
-        parsed.host && isIP3 === false && !isIPLiteral(parsed.host) && (options.domainHost || schemeHandler && schemeHandler.domainHost) && FORBIDDEN_DOMAIN_HOST_CHARACTER.test(parsed.host)
+        parsed.host && isIP4 === false && !isIPLiteral(parsed.host) && (options.domainHost || schemeHandler && schemeHandler.domainHost) && FORBIDDEN_DOMAIN_HOST_CHARACTER.test(parsed.host)
       );
     }
     function isHostOnlyURL(url2) {
@@ -11453,7 +11453,7 @@ var require_fast_uri = __commonJS({
       let malformedHost = false;
       let malformedIPLiteral = false;
       let malformedScheme = false;
-      let isIP3 = false;
+      let isIP4 = false;
       if (options.reference === "suffix") {
         if (options.scheme) {
           uri = options.scheme + ":" + uri;
@@ -11515,15 +11515,15 @@ var require_fast_uri = __commonJS({
             const bracketedIPLiteral = isIPLiteral(parsed.host);
             const hasIPLiteralBracket = parsed.host.indexOf("[") !== -1 || parsed.host.indexOf("]") !== -1;
             const ipv6result = normalizeIPv6(parsed.host);
-            isIP3 = ipv6result.isIPV6 || ipv6result.isIPVFuture === true;
+            isIP4 = ipv6result.isIPV6 || ipv6result.isIPVFuture === true;
             malformedIPLiteral = hasIPLiteralBracket && (!bracketedIPLiteral || ipv6result.error === true);
-            parsed.host = isIP3 ? ipv6result.host : ipv6result.host.toLowerCase();
+            parsed.host = isIP4 ? ipv6result.host : ipv6result.host.toLowerCase();
             if (malformedIPLiteral) {
               parsed.error = parsed.error || MALFORMED_HOST_ERROR;
               malformedAuthorityOrPort = true;
             }
           } else {
-            isIP3 = true;
+            isIP4 = true;
           }
         }
         if (parsed.scheme === void 0 && parsed.userinfo === void 0 && parsed.host === void 0 && parsed.port === void 0 && parsed.query === void 0 && !parsed.path) {
@@ -11540,14 +11540,14 @@ var require_fast_uri = __commonJS({
         }
         const schemeHandler = getSchemeHandler(options.scheme || parsed.scheme);
         if (!malformedIPLiteral) {
-          malformedHost = canonicalizeHost(parsed, options, schemeHandler, isIP3);
+          malformedHost = canonicalizeHost(parsed, options, schemeHandler, isIP4);
         }
         if (uri.indexOf("%") !== -1 && parsed.host !== void 0 && !malformedIPLiteral) {
-          let host = isIP3 ? parsed.host : normalizePercentEncoding(parsed.host, true);
-          if (!isIP3) {
+          let host = isIP4 ? parsed.host : normalizePercentEncoding(parsed.host, true);
+          if (!isIP4) {
             host = normalizePercentEncoding(host.toLowerCase());
           }
-          parsed.host = isIP3 || options.scheme !== "null" ? reescapeHostDelimiters(host, isIP3) : host;
+          parsed.host = isIP4 || options.scheme !== "null" ? reescapeHostDelimiters(host, isIP4) : host;
         }
         if (!schemeHandler || schemeHandler && !schemeHandler.skipNormalize) {
           if (parsed.path) {
@@ -14619,6 +14619,13 @@ function envVar(suffix) {
 import tls from "node:tls";
 import { fileURLToPath } from "node:url";
 
+// src/pinned-fetch.ts
+import http from "node:http";
+import https from "node:https";
+import { isIP as isIP2 } from "node:net";
+import { Readable } from "node:stream";
+import zlib from "node:zlib";
+
 // src/ssrf.ts
 import { lookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
@@ -14649,31 +14656,117 @@ blocked.addSubnet("169.254.0.0", 16, "ipv4");
 blocked.addSubnet("172.16.0.0", 12, "ipv4");
 blocked.addSubnet("192.0.0.0", 24, "ipv4");
 blocked.addSubnet("192.0.2.0", 24, "ipv4");
+blocked.addSubnet("192.88.99.0", 24, "ipv4");
 blocked.addSubnet("192.168.0.0", 16, "ipv4");
 blocked.addSubnet("198.18.0.0", 15, "ipv4");
 blocked.addSubnet("198.51.100.0", 24, "ipv4");
 blocked.addSubnet("203.0.113.0", 24, "ipv4");
 blocked.addSubnet("224.0.0.0", 4, "ipv4");
-blocked.addAddress("::", "ipv6");
-blocked.addAddress("::1", "ipv6");
+blocked.addSubnet("240.0.0.0", 4, "ipv4");
+blocked.addSubnet("::", 96, "ipv6");
+blocked.addSubnet("64:ff9b:1::", 48, "ipv6");
+blocked.addSubnet("100::", 64, "ipv6");
+blocked.addSubnet("2001::", 32, "ipv6");
+blocked.addSubnet("2001:2::", 48, "ipv6");
+blocked.addSubnet("2001:10::", 28, "ipv6");
+blocked.addSubnet("2001:20::", 28, "ipv6");
+blocked.addSubnet("2001:db8::", 32, "ipv6");
+blocked.addSubnet("2002::", 16, "ipv6");
+blocked.addSubnet("3ffe::", 16, "ipv6");
 blocked.addSubnet("fc00::", 7, "ipv6");
 blocked.addSubnet("fe80::", 10, "ipv6");
+blocked.addSubnet("fec0::", 10, "ipv6");
+blocked.addSubnet("ff00::", 8, "ipv6");
+var NonPublicAddressError = class extends Error {
+  code = "ENOTPUBLIC";
+  constructor(hostname3, addresses) {
+    super(
+      addresses.length > 0 ? `${hostname3} resolves to a non-public address (${addresses.join(", ")})` : `${hostname3} is not a public host`
+    );
+    this.name = "NonPublicAddressError";
+  }
+};
+var HostLookupError = class extends Error {
+  code = "EHOSTLOOKUP";
+  constructor(hostname3, cause) {
+    super(`Could not resolve ${hostname3}: ${errorMessage(cause)}`);
+    this.name = "HostLookupError";
+  }
+};
+function classifyConnectError(err) {
+  for (const item of walkErrors(err)) {
+    if (item.code === "ENOTPUBLIC" || item.name === "NonPublicAddressError" || item.message.includes("non-public address") || item.message.includes("is not a public host")) {
+      return { kind: "non-public", message: item.message };
+    }
+    if (item.code === "EHOSTLOOKUP" || item.name === "HostLookupError" || item.message.startsWith("Could not resolve ")) {
+      return { kind: "lookup", message: item.message };
+    }
+  }
+  return { kind: "other", message: errorMessage(err) };
+}
 function isPrivateAddress(ip) {
-  const lower = ip.toLowerCase();
-  if (lower.startsWith("::ffff:")) return isPrivateAddress(lower.slice("::ffff:".length));
-  const family = isIP(ip);
-  if (family === 4) return blocked.check(ip, "ipv4");
-  if (family === 6) return blocked.check(ip, "ipv6");
-  return true;
+  const host = normalizeHost(ip);
+  if (!host) return true;
+  const family = isIP(host);
+  if (family === 4) return blocked.check(host, "ipv4");
+  if (family !== 6) return true;
+  const groups = parseIpv6(host);
+  if (!groups) return true;
+  if (isIpv4Mapped(groups)) return isPrivateAddress(ipv4FromGroups(groups[6] ?? 0, groups[7] ?? 0));
+  if (groups.slice(0, 6).every((group) => group === 0)) return true;
+  if (isWellKnownNat64(groups)) return isPrivateAddress(ipv4FromGroups(groups[6] ?? 0, groups[7] ?? 0));
+  return blocked.check(host, "ipv6");
+}
+function assertPublicLiteral(hostname3) {
+  const host = normalizeHost(hostname3);
+  if (!host || isIP(host) !== 0 && isPrivateAddress(host)) {
+    throw new NonPublicAddressError(host || hostname3, host && isIP(host) !== 0 ? [host] : []);
+  }
+}
+function normalizeHost(hostname3) {
+  let host = hostname3.trim().toLowerCase();
+  if (host.startsWith("[") && host.endsWith("]")) host = host.slice(1, -1);
+  const zone = host.indexOf("%");
+  if (zone !== -1) host = host.slice(0, zone);
+  return host;
+}
+function createPinnedLookup(resolveHost) {
+  function pinnedLookup(hostname3, options, callback) {
+    let opts = options;
+    let done = callback;
+    if (typeof opts === "function") {
+      done = opts;
+      opts = {};
+    }
+    const family = typeof opts.family === "number" ? opts.family : 0;
+    const wantAll = opts.all === true;
+    const host = normalizeHost(hostname3);
+    resolveHost(host).then(
+      (addresses) => {
+        const failure2 = rejectOrSelect(host, addresses, family);
+        if (failure2) {
+          done(failure2, "", 0);
+          return;
+        }
+        const records = publicRecords(addresses, family);
+        if (wantAll) done(null, records);
+        else done(null, records[0]?.address ?? "", records[0]?.family ?? 4);
+      },
+      (err) => {
+        done(err instanceof HostLookupError || err instanceof NonPublicAddressError ? err : new HostLookupError(host, err), "", 0);
+      }
+    );
+  }
+  return pinnedLookup;
 }
 async function defaultResolveHost(hostname3) {
-  const host = hostname3.replace(/^\[|\]$/g, "");
+  const host = normalizeHost(hostname3);
   if (isIP(host)) return [host];
   const records = await lookup(host, { all: true, verbatim: true });
   return records.map((record2) => record2.address);
 }
 async function publicHostStatus(hostname3, resolveHost) {
-  const host = hostname3.replace(/^\[|\]$/g, "").toLowerCase();
+  const host = normalizeHost(hostname3);
   if (!host) return { ok: false, reason: "URL has no host", privateHost: true };
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host === "metadata.google.internal" || host === "metadata.internal") {
     return { ok: false, reason: `${host} is not a public host`, privateHost: true };
@@ -14695,12 +14788,225 @@ async function publicHostStatus(hostname3, resolveHost) {
   }
   return { ok: true, addresses };
 }
+function rejectOrSelect(hostname3, addresses, family) {
+  const normalized = addresses.map((address) => normalizeHost(address)).filter((address) => address !== "");
+  if (normalized.length === 0) return new HostLookupError(hostname3, "no addresses");
+  const bad = normalized.filter((address) => isPrivateAddress(address));
+  if (bad.length > 0) return new NonPublicAddressError(hostname3, bad);
+  if (publicRecords(normalized, family).length === 0) {
+    return new HostLookupError(hostname3, `no address in family ${family}`);
+  }
+  return null;
+}
+function publicRecords(addresses, family) {
+  return addresses.map((address) => normalizeHost(address)).filter((address) => isIP(address) !== 0 && !isPrivateAddress(address)).filter((address) => family !== 4 && family !== 6 || isIP(address) === family).map((address) => ({ address, family: isIP(address) }));
+}
+function walkErrors(err) {
+  const found = [];
+  const pending = [err];
+  const seen = /* @__PURE__ */ new Set();
+  while (pending.length > 0) {
+    const current = pending.shift();
+    if (!current || typeof current !== "object" || seen.has(current)) continue;
+    seen.add(current);
+    const record2 = current;
+    found.push({
+      name: typeof record2.name === "string" ? record2.name : "",
+      code: typeof record2.code === "string" ? record2.code : void 0,
+      message: typeof record2.message === "string" ? record2.message : errorMessage(current)
+    });
+    if ("cause" in record2) pending.push(record2.cause);
+    if (Array.isArray(record2.errors)) pending.push(...record2.errors);
+  }
+  return found;
+}
+function isIpv4Mapped(groups) {
+  return groups.slice(0, 5).every((group) => group === 0) && groups[5] === 65535;
+}
+function isWellKnownNat64(groups) {
+  return groups[0] === 100 && groups[1] === 65435 && groups.slice(2, 6).every((group) => group === 0);
+}
+function ipv4FromGroups(hi, lo) {
+  return `${hi >> 8 & 255}.${hi & 255}.${lo >> 8 & 255}.${lo & 255}`;
+}
+function parseIpv6(host) {
+  const halves = host.split("::");
+  if (halves.length > 2) return null;
+  if (halves.length === 1) {
+    const groups = parseGroups(host);
+    return groups && groups.length === 8 ? groups : null;
+  }
+  const head = parseGroups(halves[0] ?? "");
+  const tail = parseGroups(halves[1] ?? "");
+  if (!head || !tail || head.length + tail.length > 7) return null;
+  return [...head, ...new Array(8 - head.length - tail.length).fill(0), ...tail];
+}
+function parseGroups(part) {
+  if (part === "") return [];
+  const pieces = part.split(":");
+  const groups = [];
+  for (let i = 0; i < pieces.length; i++) {
+    const piece = pieces[i] ?? "";
+    if (piece.includes(".")) {
+      if (i !== pieces.length - 1) return null;
+      const nums = piece.split(".");
+      if (nums.length !== 4) return null;
+      const bytes = [];
+      for (const num of nums) {
+        if (!/^\d{1,3}$/.test(num)) return null;
+        const value = Number(num);
+        if (value > 255) return null;
+        bytes.push(value);
+      }
+      groups.push((bytes[0] ?? 0) << 8 | (bytes[1] ?? 0), (bytes[2] ?? 0) << 8 | (bytes[3] ?? 0));
+      continue;
+    }
+    if (!/^[0-9a-f]{1,4}$/.test(piece)) return null;
+    groups.push(Number.parseInt(piece, 16));
+  }
+  return groups;
+}
+
+// src/pinned-fetch.ts
+var REDIRECT = /* @__PURE__ */ new Set([301, 302, 303, 307, 308]);
+var MAX_REDIRECTS = 20;
+function createPinnedFetch(resolveHost) {
+  const lookup2 = createPinnedLookup(resolveHost);
+  const httpAgent = new http.Agent({ keepAlive: false, lookup: lookup2, maxSockets: 32, autoSelectFamily: false });
+  const httpsAgent = new https.Agent({ keepAlive: false, lookup: lookup2, maxSockets: 32, autoSelectFamily: false });
+  const agents = { lookup: lookup2, httpAgent, httpsAgent };
+  return async (input2, init) => {
+    const request = new Request(input2, init);
+    const headers = new Headers(request.headers);
+    headers.delete("host");
+    headers.delete("content-length");
+    headers.delete("transfer-encoding");
+    headers.set("connection", "close");
+    if (!headers.has("accept-encoding")) headers.set("accept-encoding", "identity");
+    const method = request.method.toUpperCase();
+    const buffered = method === "GET" || method === "HEAD" ? void 0 : new Uint8Array(await request.arrayBuffer());
+    const body = buffered && buffered.byteLength > 0 ? buffered : void 0;
+    return send(new URL(request.url), {
+      method,
+      headers,
+      body,
+      redirect: request.redirect,
+      signal: request.signal,
+      remaining: MAX_REDIRECTS
+    }, agents);
+  };
+}
+async function send(url2, attempt, agents) {
+  if (url2.protocol !== "http:" && url2.protocol !== "https:") {
+    throw new TypeError(`Only http and https URLs can be fetched (${url2.protocol})`);
+  }
+  assertPublicLiteral(url2.hostname);
+  const message = await rawRequest(url2, attempt, agents);
+  const status = message.statusCode ?? 0;
+  const location = message.headers.location;
+  if (!REDIRECT.has(status) || attempt.redirect === "manual" || !location) {
+    return toResponse(message);
+  }
+  discard(message);
+  if (attempt.redirect === "error") throw new TypeError(`Unexpected redirect from ${url2.href}`);
+  if (attempt.remaining <= 0) throw new TypeError(`Too many redirects from ${url2.href}`);
+  const next = new URL(Array.isArray(location) ? location[0] ?? "" : location, url2);
+  if (next.protocol !== "http:" && next.protocol !== "https:") {
+    throw new TypeError(`Redirect target is not http(s): ${next.href}`);
+  }
+  let method = attempt.method;
+  let body = attempt.body;
+  const headers = new Headers(attempt.headers);
+  if ((status === 301 || status === 302 || status === 303) && method !== "GET" && method !== "HEAD") {
+    method = "GET";
+    body = void 0;
+    headers.delete("content-type");
+    headers.delete("content-length");
+  }
+  if (next.origin !== url2.origin) {
+    headers.delete("authorization");
+    headers.delete("proxy-authorization");
+    headers.delete("cookie");
+  }
+  return send(next, { ...attempt, method, headers, body, remaining: attempt.remaining - 1 }, agents);
+}
+function rawRequest(url2, attempt, agents) {
+  const secure = url2.protocol === "https:";
+  const host = normalizeHost(url2.hostname);
+  const options = {
+    method: attempt.method,
+    headers: headerRecord(attempt.headers),
+    agent: secure ? agents.httpsAgent : agents.httpAgent,
+    lookup: agents.lookup,
+    signal: attempt.signal,
+    rejectUnauthorized: true,
+    autoSelectFamily: false
+  };
+  if (secure && isIP2(host) === 0) options.servername = host;
+  const request = (secure ? https.request : http.request)(url2, options);
+  return new Promise((resolve2, reject) => {
+    request.once("response", resolve2);
+    request.once("error", reject);
+    if (attempt.body) request.end(attempt.body);
+    else request.end();
+  });
+}
+function toResponse(message) {
+  const headers = new Headers();
+  const status = message.statusCode ?? 0;
+  const encoding = String(message.headers["content-encoding"] ?? "").toLowerCase();
+  const empty = status === 204 || status === 205 || status === 304;
+  const stream = empty ? message : decoded(message, encoding);
+  const transformed = stream !== message;
+  for (const [key, value] of Object.entries(message.headers)) {
+    if (value === void 0) continue;
+    if (transformed && (key === "content-encoding" || key === "content-length")) continue;
+    if (Array.isArray(value)) {
+      for (const item of value) headers.append(key, item);
+    } else headers.append(key, value);
+  }
+  if (empty) {
+    message.resume();
+    return new Response(null, { status, headers });
+  }
+  return new Response(Readable.toWeb(stream), { status, headers });
+}
+function decoded(message, encoding) {
+  if (encoding === "gzip" || encoding === "x-gzip") return message.pipe(zlib.createGunzip());
+  if (encoding === "deflate") return message.pipe(zlib.createInflate());
+  if (encoding === "br") return message.pipe(zlib.createBrotliDecompress());
+  return message;
+}
+function headerRecord(headers) {
+  const record2 = {};
+  headers.forEach((value, key) => {
+    record2[key] = record2[key] ? `${record2[key]}, ${value}` : value;
+  });
+  return record2;
+}
+function discard(message) {
+  message.on("error", () => void 0);
+  message.resume();
+  message.destroy();
+}
 
 // src/deps.ts
 function defaultRulesDir() {
   return fileURLToPath(new URL("../rules", import.meta.url));
 }
-function defaultInspectTls(hostname3, timeoutMs) {
+function defaultInspectTls(hostname3, timeoutMs, resolveHost = defaultResolveHost) {
+  try {
+    assertPublicLiteral(hostname3);
+  } catch (err) {
+    const failure2 = classifyConnectError(err);
+    return Promise.resolve({
+      authorized: false,
+      authorizationError: failure2.message,
+      connectError: true
+    });
+  }
+  const host = normalizeHost(hostname3);
+  const lookup2 = createPinnedLookup(resolveHost);
   return new Promise((resolve2) => {
     let settled = false;
     const done = (value) => {
@@ -14709,9 +15015,10 @@ function defaultInspectTls(hostname3, timeoutMs) {
       resolve2(value);
     };
     const socket = tls.connect({
-      host: hostname3,
+      host,
       port: 443,
-      servername: hostname3,
+      servername: host,
+      lookup: lookup2,
       rejectUnauthorized: false,
       timeout: timeoutMs
     });
@@ -14742,11 +15049,12 @@ function defaultInspectTls(hostname3, timeoutMs) {
 function defaultDeps(overrides = {}) {
   const env = overrides.env ?? process.env;
   const timeoutMs = overrides.timeoutMs ?? 12e3;
+  const resolveHost = overrides.resolveHost ?? defaultResolveHost;
   return {
-    fetch: overrides.fetch ?? globalThis.fetch,
+    fetch: overrides.fetch ?? createPinnedFetch(resolveHost),
     now: overrides.now ?? (() => /* @__PURE__ */ new Date()),
-    resolveHost: overrides.resolveHost ?? defaultResolveHost,
-    inspectTls: overrides.inspectTls ?? ((host) => defaultInspectTls(host, timeoutMs)),
+    resolveHost,
+    inspectTls: overrides.inspectTls ?? ((host) => defaultInspectTls(host, timeoutMs, resolveHost)),
     env,
     rulesDir: overrides.rulesDir ?? (env[envVar("RULES_DIR")] || defaultRulesDir()),
     timeoutMs
@@ -16239,6 +16547,8 @@ async function oEmbed(endpoint, page, ctx, provider) {
       limitations
     };
   } catch (err) {
+    const failure2 = classifyConnectError(err);
+    if (failure2.kind === "lookup" || failure2.kind === "non-public") throw err;
     return {
       provider,
       links: extractHttpUrls(page.toString()),
@@ -16296,7 +16606,7 @@ async function lookupSocial(url2, deps) {
 
 // src/brands.ts
 import { domainToUnicode } from "node:url";
-import { isIP as isIP2 } from "node:net";
+import { isIP as isIP3 } from "node:net";
 var CONFUSABLES = {
   "0": "o",
   "1": "l",
@@ -16522,7 +16832,7 @@ function matchLabel(value) {
 }
 function detectLookalike(hostname3) {
   const raw = hostname3.toLowerCase().replace(/\.$/, "").replace(/^\[|\]$/g, "");
-  if (!raw || isIP2(raw)) return null;
+  if (!raw || isIP3(raw)) return null;
   const unicode = domainToUnicode(raw).toLowerCase();
   if (isOfficialHost(unicode)) return null;
   const folded = foldConfusables(unicode);
@@ -16585,9 +16895,6 @@ async function inspectUrl(rawUrl2, deps) {
     limitations.push(`Hostname is on shared infrastructure (${shared}). A low score does not mean this specific page is safe.`);
   }
   const registrable = registrableDomain(url2.hostname);
-  if (!isIpHost(url2.hostname)) {
-    await addDomainAge(registrable, url2, deps, evidence, facts, notes);
-  }
   const hostStatus = await publicHostStatus(url2.hostname, deps.resolveHost);
   if (!hostStatus.ok && hostStatus.privateHost) {
     const direct = isDirectPrivateName(url2.hostname);
@@ -16595,16 +16902,16 @@ async function inspectUrl(rawUrl2, deps) {
       id: "url.private-host",
       level: "risk",
       title: "Refusing to fetch a non-public host",
-      detail: `${hostStatus.reason}. ${PRODUCT_NAME} will not request private, loopback, or link-local addresses.`,
+      detail: `${hostStatus.reason}. ${PRODUCT_NAME} will not request a non-public address.`,
       url: url2.toString(),
       weight: direct ? 90 : 20,
       source: "builtin"
     });
     return partial(url2, evidence, notes, limitations, facts, "");
   }
-  if (!hostStatus.ok) {
-    notes.push(hostStatus.reason);
-    return partial(url2, evidence, notes, limitations, facts, "");
+  if (!hostStatus.ok) throw new CheckError(hostStatus.reason, 4, "lookup");
+  if (!isIpHost(url2.hostname)) {
+    await addDomainAge(registrable, url2, deps, evidence, facts, notes);
   }
   let finalUrl = url2.toString();
   let body = "";
@@ -16648,6 +16955,21 @@ async function inspectUrl(rawUrl2, deps) {
     }
     if (fetched.status >= 400) notes.push(`Final response was HTTP ${fetched.status}.`);
   } catch (err) {
+    if (err instanceof CheckError) throw err;
+    const failure2 = classifyConnectError(err);
+    if (failure2.kind === "lookup") throw new CheckError(failure2.message, 4, "lookup");
+    if (failure2.kind === "non-public") {
+      evidence.push({
+        id: "url.private-host",
+        level: "risk",
+        title: "Refusing to fetch a non-public host",
+        detail: failure2.message,
+        url: finalUrl,
+        weight: 90,
+        source: "builtin"
+      });
+      return partial(new URL(finalUrl), evidence, notes, limitations, facts, "");
+    }
     notes.push(`Page fetch failed: ${err instanceof Error ? err.message : String(err)}`);
   }
   const pageText = htmlToText(body).slice(0, 1e5);
@@ -16717,6 +17039,7 @@ async function addDomainAge(registrable, url2, deps, evidence, facts, notes) {
       });
     }
   } catch (err) {
+    if (classifyConnectError(err).kind === "non-public") throw err;
     notes.push(`RDAP lookup failed for ${registrable}: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
@@ -16778,9 +17101,20 @@ async function follow(url2, deps, hops) {
   const current = new URL(url2);
   const status = await publicHostStatus(current.hostname, deps.resolveHost);
   if (!status.ok) {
+    if (!status.privateHost) throw new CheckError(status.reason, 4, "lookup");
     return { finalUrl: url2, status: 0, body: "", hops, notes: [], blocked: status.reason };
   }
-  const response = await fetchLimited(url2, deps, { redirect: "manual" });
+  let response;
+  try {
+    response = await fetchLimited(url2, deps, { redirect: "manual" });
+  } catch (err) {
+    const failure2 = classifyConnectError(err);
+    if (failure2.kind === "non-public") {
+      return { finalUrl: url2, status: 0, body: "", hops, notes: [], blocked: failure2.message };
+    }
+    if (failure2.kind === "lookup") throw new CheckError(failure2.message, 4, "lookup");
+    throw err;
+  }
   if ([301, 302, 303, 307, 308].includes(response.status)) {
     const location = response.headers.get("location");
     if (!location) return { finalUrl: url2, status: response.status, body: "", hops, notes: ["Redirect had no Location header."] };
@@ -39248,14 +39582,14 @@ function isValidJWT2(jwt2, alg) {
     if (!header)
       return false;
     const base643 = header.replace(/-/g, "+").replace(/_/g, "/").padEnd(header.length + (4 - header.length % 4) % 4, "=");
-    const decoded = JSON.parse(atob(base643));
-    if (typeof decoded !== "object" || decoded === null)
+    const decoded2 = JSON.parse(atob(base643));
+    if (typeof decoded2 !== "object" || decoded2 === null)
       return false;
-    if ("typ" in decoded && decoded?.typ !== "JWT")
+    if ("typ" in decoded2 && decoded2?.typ !== "JWT")
       return false;
-    if (!decoded.alg)
+    if (!decoded2.alg)
       return false;
-    if (alg && decoded.alg !== alg)
+    if (alg && decoded2.alg !== alg)
       return false;
     return true;
   } catch {
