@@ -2,7 +2,10 @@
   "mcpServers": {
     "linkvet": {
       "command": "node",
-      "args": ["${CLAUDE_PLUGIN_ROOT}/server/lib/linkvet.mjs", "mcp"]
+      "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/linkvet.mjs", "mcp"],
+      "env": {
+        "LINKVET_PLUGIN_GITHUB_TOKEN": "${user_config.github_token}"
+      }
     }
   }
 }

@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "linkvet",
   "displayName": "LinkVet",
-  "version": "0.1.0-beta.1",
+  "version": "0.2.0-beta.1",
   "description": "Checks git clone, npm/pnpm/yarn, pip and curl | bash targets before Claude Code runs them, and blocks high-risk ones. Adds a check_link MCP tool and a security inspection skill.",
   "author": {
     "name": "LinkVet contributors",
@@ -32,12 +32,7 @@
       "pypi.org",
       "rdap.org",
       "www.youtube.com",
-      "www.tiktok.com",
-      "www.virustotal.com",
-      "webrisk.googleapis.com",
-      "urlscan.io",
-      "api.anthropic.com",
-      "api.openai.com"
+      "www.tiktok.com"
     ]
   },
   "userConfig": {
@@ -56,6 +51,13 @@
         "suspicious"
       ],
       "default": "high"
+    },
+    "github_token": {
+      "type": "string",
+      "title": "GitHub token (optional)",
+      "description": "A GitHub token with no scopes raises GitHub's API rate limit and enables the stargazer sample. LinkVet sends it only to api.github.com. Leave empty to check without one. Tokens already in your environment are not used.",
+      "sensitive": true,
+      "required": false
     }
   }
 }

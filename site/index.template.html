@@ -175,7 +175,10 @@ Evidence
       </section>
       <section id="agents">
         <h2>Hand it to an agent</h2>
-        <p><code>__NAME__ mcp</code> serves one tool, <code>check_link</code>, over stdio. A Claude Code hook can block a high-risk <code>git clone</code> or <code>npm install</code> before it runs.</p>
+        <p>In Claude Code, install the plugin. It checks every <code>git clone</code>, package install, and <code>curl | bash</code> before it runs and blocks the high-risk ones, and adds a <code>check_link</code> tool and a <code>/__NAME__:inspect</code> skill. Node.js 20 or newer must be on your PATH.</p>
+        <pre class="cmd"><code>/plugin install __NAME__ --marketplace __REPO_SLUG__</code></pre>
+        <p class="fine">Or from a shell: <code>claude plugin marketplace add __REPO_SLUG__</code>, then <code>claude plugin install __NAME__@__NAME__</code>. Turn on strict mode in <code>/plugin configure</code> to also block installs whose check fails.</p>
+        <p>For other MCP clients, <code>__NAME__ mcp</code> serves one tool, <code>check_link</code>, over stdio. A Claude Code hook can block a high-risk <code>git clone</code> or <code>npm install</code> before it runs.</p>
         <pre><code>{
   "mcpServers": {
     "__NAME__": {

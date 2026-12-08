@@ -37,16 +37,27 @@ Claude Code asks for these when the plugin is enabled. Change them later with `/
 | --- | --- | --- |
 | `strict_mode` | off | Off (advisory): block only screened targets at the block level; allow when a check fails, times out, or cannot run. On (enforce): also block a recognised install or clone when the check fails or times out, when the command shape cannot be screened (a subshell, `npm --prefix x install foo`), and when the hook payload is malformed. |
 | `block_on` | `high` | `high` blocks BS verdicts (risk 60+). `suspicious` also blocks suspicious verdicts (risk 25+), which blocks more real packages. |
+| `github_token` | empty | Optional, stored in your system's secure credential store. A GitHub token with no scopes raises GitHub's API rate limit and enables the stargazer sample. It is sent only to `api.github.com`. |
 
 If `LINKVET_HOOK_MODE` or `LINKVET_HOOK_BLOCK` is already set in the environment, for example by an administrator, the plugin uses whichever of the two values is stricter. An unrecognised value blocks the command instead of falling back to advisory.
 
 Advisory mode does not block on a failed check, so a GitHub or registry outage does not stop every clone. Turn on strict mode when an agent installs untrusted packages unattended.
 
-Set `GITHUB_TOKEN` (or `GH_TOKEN`) in the environment Claude Code starts from to raise GitHub's rate limit and enable the stargazer sample. The optional `VIRUSTOTAL_API_KEY`, `GOOGLE_WEB_RISK_API_KEY`, and `URLSCAN_API_KEY` lookups work the same way as in the CLI. See the [main README](https://github.com/jhrzic/linkvet#readme).
+### Credentials
+
+The plugin does not use tokens or API keys that happen to be in the environment Claude Code runs in. Before LinkVet starts, the plugin removes `GITHUB_TOKEN`, `GH_TOKEN`, `VIRUSTOTAL_API_KEY`, `VT_API_KEY`, `GOOGLE_WEB_RISK_API_KEY`, `WEBRISK_API_KEY`, `URLSCAN_API_KEY`, `ANTHROPIC_API_KEY`, and `OPENAI_API_KEY` from its own process, and turns off the optional threat-intel lookups and the LLM-phrased summary. The only credential it uses is the `github_token` setting above. The standalone CLI still reads those variables as described in the [main README](https://github.com/jhrzic/linkvet#readme).
 
 ## Network
 
-The hook and the MCP server contact GitHub, the npm and PyPI registries, RDAP, and the host of any URL being checked. With the optional keys set they also contact VirusTotal, Google Web Risk, URLScan, and Anthropic or OpenAI for the summary. Nothing is sent anywhere else, and the report stays on your machine.
+Only when a command or a `check_link` call names a target, the plugin reads public data about that target from:
+
+- `api.github.com`, `github.com`, and `raw.githubusercontent.com` for GitHub repositories
+- `registry.npmjs.org` and `pypi.org` for packages
+- `rdap.org` and the registry it refers to, for domain age
+- the host of the URL being checked, for TLS, redirects, and the page text, after refusing private, loopback, and link-local addresses
+- `www.youtube.com` and `www.tiktok.com` oEmbed, for social video links
+
+What is sent is the target itself (a package name, a repository path, or a URL), plus the `github_token` to `api.github.com` if you set one. Commands that are not a clone or install are not sent anywhere. Successful registry and RDAP responses are cached on disk for four hours under `~/.cache/linkvet` (or `$XDG_CACHE_HOME/linkvet`). The report stays on your machine.
 
 ## Limits
 

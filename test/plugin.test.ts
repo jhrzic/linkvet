@@ -4,18 +4,18 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error plain ESM script shipped inside the plugin, no type declarations
-import { hookArgs, stricter, strictModeToMode } from "../plugins/linkvet/scripts/hook.mjs";
+import { AMBIENT_CREDENTIALS, cliArgs, hookArgs, pluginEnv, stricter, strictModeToMode } from "../plugins/linkvet/scripts/linkvet.mjs";
 
 const root = join(__dirname, "..");
 const readJson = (path: string) => JSON.parse(readFileSync(join(root, path), "utf8"));
-const hookScript = join(root, "plugins", "linkvet", "scripts", "hook.mjs");
+const entryScript = join(root, "plugins", "linkvet", "scripts", "linkvet.mjs");
 
 function runPluginHook(payload: unknown, env: Record<string, string> = {}) {
   const clean: Record<string, string | undefined> = { ...process.env };
   for (const key of Object.keys(clean)) {
     if (key.startsWith("CLAUDE_PLUGIN_OPTION_") || key.startsWith("LINKVET_HOOK_")) delete clean[key];
   }
-  return spawnSync(process.execPath, [hookScript], {
+  return spawnSync(process.execPath, [entryScript, "hook"], {
     input: typeof payload === "string" ? payload : JSON.stringify(payload),
     env: { ...clean, LINKVET_CACHE_DIR: "", ...env },
     encoding: "utf8",
@@ -70,6 +70,35 @@ describe("plugin hook settings", () => {
   });
 });
 
+describe("plugin credentials", () => {
+  it("drops ambient credentials, disables intel and LLM lookups, and uses only the plugin's GitHub token", () => {
+    const env: Record<string, string> = Object.fromEntries(AMBIENT_CREDENTIALS.map((key: string) => [key, "ambient"]));
+    env.CLAUDE_PLUGIN_OPTION_GITHUB_TOKEN = "from-plugin";
+    pluginEnv(env);
+    for (const key of AMBIENT_CREDENTIALS) {
+      if (key !== "GITHUB_TOKEN") expect(env[key]).toBeUndefined();
+    }
+    expect(env.GITHUB_TOKEN).toBe("from-plugin");
+    expect(env.LINKVET_DISABLE_INTEL).toBe("1");
+  });
+
+  it("does not use an ambient GitHub token or an unsubstituted placeholder", () => {
+    const env: Record<string, string> = { GITHUB_TOKEN: "ambient", GH_TOKEN: "ambient", LINKVET_PLUGIN_GITHUB_TOKEN: "${user_config.github_token}" };
+    pluginEnv(env);
+    expect(env.GITHUB_TOKEN).toBeUndefined();
+    expect(env.GH_TOKEN).toBeUndefined();
+    expect(env.LINKVET_PLUGIN_GITHUB_TOKEN).toBeUndefined();
+  });
+
+  it("only runs the hook, mcp, and single-target check subcommands", () => {
+    expect(cliArgs("mcp", {})).toEqual(["node", "linkvet", "mcp"]);
+    expect(cliArgs("rules", {})).toBeUndefined();
+    expect(cliArgs("check", {}, ["npm install lodash"])).toEqual(["node", "linkvet", "--json", "--fail-on", "never", "npm install lodash"]);
+    expect(cliArgs("check", {}, [])).toBeUndefined();
+    expect(cliArgs("check", {}, ["a", "b"])).toBeUndefined();
+  });
+});
+
 describe("plugin hook process (bundled runtime, no network)", () => {
   it("allows a command that is not an install or clone", () => {
     const result = runPluginHook({ tool_name: "Bash", tool_input: { command: "ls -la" } });
@@ -105,7 +134,7 @@ describe("plugin MCP server (bundled runtime)", () => {
     const { StdioClientTransport } = await import("@modelcontextprotocol/sdk/client/stdio.js");
     const transport = new StdioClientTransport({
       command: process.execPath,
-      args: [join(root, "plugins", "linkvet", "server", "lib", "linkvet.mjs"), "mcp"],
+      args: [entryScript, "mcp"],
     });
     const client = new Client({ name: "linkvet-plugin-test", version: "0.0.0" });
     await client.connect(transport);
