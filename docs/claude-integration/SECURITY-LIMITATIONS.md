@@ -72,7 +72,7 @@ Every hook message ends with `linkvet status: <STATUS>`.
 
 `test/coverage-matrix.test.ts` is the regression matrix. Each row is a harmless command and the class the hook must give it: screened, `NOT_COVERED`, or ignored.
 
-Now reported as `NOT_COVERED` (they passed silently before this change; the matrix has 72 `not_covered` rows in all):
+Now reported as `NOT_COVERED` (they passed silently before this change; the matrix has 75 `not_covered` rows in all):
 
 - `sh -c "$(curl …)"` and `bash <(curl …)`
 - a downloaded file run by a later command: `curl -o i.sh URL && sh i.sh`, `curl -O …; bash install.sh`, `wget URL && ./install.sh`
@@ -84,6 +84,8 @@ Now reported as `NOT_COVERED` (they passed silently before this change; the matr
 - package managers LinkVet does not query: `apt`, `apt-get`, `aptitude`, `yum`, `dnf`, `zypper`, `apk add`, `pacman -S`, `brew`, `port`, `snap`, `flatpak`, `choco`, `winget`, `scoop`, `nuget`, `conda`, `mamba`, `micromamba`, `composer require`, `dotnet add package`, `dotnet tool install`, `gem`, `cargo`, `go install`, `gh repo clone`, `uvx`, `pipx`, `uv add`, `poetry add` (the last nine were already covered)
 
 Bypass attempts in the matrix (`bypass` group, 35 rows): aliases (`alias ni='npm install'`), shell functions and `{ ...; }` groups, `if ...; then`, chaining with `&&`, `||`, `;`, `&` and newlines (screened), `sudo` with options, `sudo env`, `sudo sh -c`, `doas`, `su -c`, `script -c`, `exec`, `builtin`, `timeout`, `stdbuf`, `ionice`, `nice`, options before the verb (`apt-get -y install`, `apt-get -o … install`, `conda -y install`), environment prefixes, `curl -o/path` with the value attached, `bash < downloaded.sh`, and a command name from `$(...)` followed by options.
+
+Not flagged, on purpose: data piped to an interpreter that reads its program from elsewhere (`curl … | python3 -m json.tool`, `sed … | python3 summarize.py`), `$` inside single quotes (`curl 'https://…?c=$x' | bash`), expansions in script arguments after `| bash -s --`, and expansions in redirect targets (`npm install lodash > "$LOG"`). A downloaded file is matched to the file a later command runs by path, so `curl -o /tmp/i.sh … && sh ./scripts/i.sh` is not flagged.
 
 Known gaps. These run code or fetch packages and the hook says nothing, in every mode:
 

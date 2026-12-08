@@ -111,13 +111,15 @@ const DYNAMIC_TEXT = /\$[({A-Za-z_0-9@*#?!-]|`/;
 export function classifyCommand(command: string): CommandCoverage {
   const targets: string[] = [];
   const uncovered: string[] = [];
+  const segments = shellSegments(command);
   // A target whose package or URL is filled in by the shell cannot be screened:
   // the hook would check the literal text "$P", not what npm receives.
-  for (const target of extractTargetsFromShell(command)) {
-    if (DYNAMIC_TEXT.test(target)) uncovered.push(target);
-    else targets.push(target);
+  for (const segment of segments) {
+    const found = extractTargetsFromShell(segment);
+    if (found.length === 0) continue;
+    if (installArgsAreDynamic(segment)) uncovered.push(segment);
+    else targets.push(...found);
   }
-  const segments = shellSegments(command);
   for (const segment of segments) {
     if (segmentHasUncoveredInstall(segment)) uncovered.push(segment);
   }
@@ -125,6 +127,70 @@ export function classifyCommand(command: string): CommandCoverage {
     if (!uncovered.includes(segment)) uncovered.push(segment);
   }
   return { targets, uncovered: [...new Set(uncovered)] };
+}
+
+/**
+ * True when an install or download stage of `segment` has a word the shell
+ * expands: `$X`, `${X}`, `$(...)` or a backtick outside single quotes. Script
+ * arguments after `| bash -s --` and redirect targets do not count, and
+ * `'...$x...'` is literal text.
+ */
+function installArgsAreDynamic(segment: string): boolean {
+  return pipeStages(segment).some((stage) => {
+    if (PIPE_SHELLS.has(commandBase(stage))) return false;
+    const relevant = extractTargetsFromShell(stage).length > 0 || DOWNLOAD_WORDS.includes(commandBase(stage));
+    return relevant && expandingWords(stage);
+  });
+}
+
+function expandingWords(stage: string): boolean {
+  const words: { text: string; dynamic: boolean }[] = [];
+  let text = "";
+  let dynamic = false;
+  let quote: "'" | '"' | null = null;
+  const flush = (): void => {
+    if (text) words.push({ text, dynamic });
+    text = "";
+    dynamic = false;
+  };
+  for (let i = 0; i < stage.length; i += 1) {
+    const char = stage[i]!;
+    if (quote === "'") {
+      if (char === "'") quote = null;
+      else text += char;
+      continue;
+    }
+    if (char === "\\" && i + 1 < stage.length) {
+      text += stage[i + 1];
+      i += 1;
+      continue;
+    }
+    if (quote === '"' && char === '"') {
+      quote = null;
+      continue;
+    }
+    if (!quote && (char === "'" || char === '"')) {
+      quote = char;
+      continue;
+    }
+    if (!quote && /\s/.test(char)) {
+      flush();
+      continue;
+    }
+    if (char === "`" || (char === "$" && /[({A-Za-z_0-9@*#?!-]/.test(stage[i + 1] ?? ""))) dynamic = true;
+    text += char;
+  }
+  flush();
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i]!;
+    if (/^[0-9]*(?:>>?|<)$/.test(word.text) || word.text === "&>") {
+      i += 1;
+      continue;
+    }
+    if (/^[0-9]*(?:>>?|<|&>)/.test(word.text)) continue;
+    if (word.dynamic) return true;
+  }
+  return false;
 }
 
 /**
@@ -140,11 +206,11 @@ function downloadThenRun(segments: string[]): string[] {
       const words = stripWrappers(shellWords(stage));
       const base = binBase(words[0] ?? "");
       const ran = runsFile(words);
-      if (ran && downloaded.has(fileBase(ran))) {
+      if (ran && downloaded.has(normalizePath(ran))) {
         found.push(segment);
         break;
       }
-      if (base === "curl" || base === "wget") for (const file of downloadOutputs(base, words.slice(1))) downloaded.add(fileBase(file));
+      if (base === "curl" || base === "wget") for (const file of downloadOutputs(base, words.slice(1))) downloaded.add(normalizePath(file));
     }
   }
   return found;
@@ -170,11 +236,9 @@ function runsFile(words: string[]): string | undefined {
 function downloadOutputs(base: string, args: string[]): string[] {
   const files: string[] = [];
   const urls = args.filter((arg) => /^https?:\/\//i.test(arg));
+  let wantRemote = false;
   const remoteName = (): void => {
-    for (const url of urls) {
-      const name = url.split(/[?#]/)[0]!.split("/").pop();
-      if (name) files.push(name);
-    }
+    wantRemote = true;
   };
   let explicit = false;
   for (let i = 0; i < args.length; i += 1) {
@@ -213,11 +277,20 @@ function downloadOutputs(base: string, args: string[]): string[] {
   }
   // wget saves to the URL's file name by default; curl writes to stdout.
   if (!explicit && base === "wget") remoteName();
+  if (wantRemote) {
+    for (const url of urls) {
+      const name = url.split(/[?#]/)[0]!.split("/").pop();
+      if (name) files.push(name);
+    }
+  }
   return files.filter((file) => file && file !== "-");
 }
 
-function fileBase(path: string): string {
-  return path.split(/[/\\]/).pop() ?? path;
+/** `./i.sh` and `i.sh` are the same file; `/tmp/i.sh` and `./scripts/i.sh` are not. */
+function normalizePath(path: string): string {
+  let out = path.replace(/\\/g, "/");
+  while (out.startsWith("./")) out = out.slice(2);
+  return out.replace(/\/{2,}/g, "/");
 }
 
 /**
@@ -489,7 +562,8 @@ const INLINE_CODE_FLAGS: Record<string, readonly string[]> = {
 
 /** `python -c "os.system('pip install x')"`: an install inside a string of inline code. */
 function inlineCodeInstalls(words: string[], depth: number): boolean {
-  const flags = INLINE_CODE_FLAGS[binBase(words[0] ?? "")];
+  const base = binBase(words[0] ?? "");
+  const flags = Object.hasOwn(INLINE_CODE_FLAGS, base) ? INLINE_CODE_FLAGS[base] : undefined;
   if (!flags) return false;
   const at = words.findIndex((word) => flags.includes(word));
   const code = at >= 0 ? words[at + 1] : undefined;
@@ -531,9 +605,34 @@ function pipedInstallerMissed(segment: string, depth: number): boolean {
   const stages = pipeStages(segment);
   for (let i = 1; i < stages.length; i += 1) {
     if (!PIPE_SHELLS.has(commandBase(stages[i]!))) continue;
+    if (!runsStdin(stages[i]!)) continue;
     if (stages.slice(0, i).some((stage) => stageDownloads(stage, depth) || feedsScript(stage, depth) || producesOpaqueScript(stage))) return true;
   }
   return false;
+}
+
+/**
+ * True when the receiving shell or interpreter takes its program from stdin.
+ * `python3 summarize.py`, `python3 -m json.tool` and `bash -c '...'` read their
+ * code elsewhere, so piped data is only data. `sh`, `bash -s`, `python3 -` read stdin.
+ */
+function runsStdin(stage: string): boolean {
+  const words = stripWrappers(shellWords(stage));
+  const base = binBase(words[0] ?? "");
+  if (base === "iex") return true;
+  const args = words.slice(1);
+  for (let i = 0; i < args.length; i += 1) {
+    const word = args[i]!;
+    if (word === "-" || word === "-s" || word === "--") return true;
+    if (/^[0-9]*[<>]/.test(word)) {
+      if (/^[0-9]*(?:>>?|<)$/.test(word)) i += 1;
+      continue;
+    }
+    if (["-c", "-e", "-E", "-m", "-r", "-p", "--eval", "--print", "-Command", "-File", "-command", "-file"].includes(word)) return false;
+    if (/^-[A-Za-z]*c$/.test(word) && SHELL_BINS.has(base)) return false;
+    if (!word.startsWith("-")) return false;
+  }
+  return true;
 }
 
 function commandBase(stage: string): string {
