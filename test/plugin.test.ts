@@ -111,6 +111,7 @@ describe("plugin credentials", () => {
     expect(cliArgs("check", {}, ["npm install lodash"])).toEqual(["node", "linkvet", "--json", "--fail-on", "never", "--", "npm install lodash"]);
     expect(cliArgs("check", {}, [])).toBeUndefined();
     expect(cliArgs("check", {}, ["a", "b"])).toBeUndefined();
+    for (const word of ["mcp", "hook", "rules"]) expect(cliArgs("check", {}, [word])?.at(-1)).toBe(` ${word}`);
   });
 });
 

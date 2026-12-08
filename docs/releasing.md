@@ -9,8 +9,8 @@ The package name and the GitHub repository name are still easy to change: edit [
 ## Tag
 
 ```bash
-git tag -a v0.1.0 -m "LinkVet 0.1.0"
-git push origin v0.1.0
+git tag -a v0.2.0-beta.1 -m "LinkVet 0.2.0-beta.1"
+git push origin v0.2.0-beta.1
 ```
 
 Publish the GitHub release from that tag with the changelog section as the notes.

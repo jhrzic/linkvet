@@ -23,6 +23,6 @@ Published thresholds (claude.com/contact-sales/claude-for-oss, read 8 December 2
 
 ## Cheapest ways to raise the Scorecard
 
-- Branch-Protection and Code-Review: turn on the ruleset in [docs/branch-protection.md](../branch-protection.md) and require one approving review. Both are settings, not code.
+- Branch-Protection and Code-Review: turn on the ruleset in [docs/branch-protection.md](../branch-protection.md). Require one approving review once more than one maintainer is active, as that document says; with one maintainer it would block self-merges. Both are settings, not code.
 - CII-Best-Practices: register at bestpractices.dev (free) and work through the passing badge.
 - Maintained rises on its own once the repository is 90 days old with steady activity.

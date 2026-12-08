@@ -18,8 +18,9 @@ Nothing in this file has been run. Tagging, the GitHub release, and the npm publ
 git tag -a v0.2.0-beta.1 -m "LinkVet 0.2.0-beta.1"
 git push origin v0.2.0-beta.1
 # 3. GitHub pre-release from the tag, notes below.
-# 4. Optional, separate approval: npm publish through .github/workflows/publish.yml
-#    (Actions > Publish > Run workflow, confirm "linkvet"). Needs the NPM_TOKEN secret.
+# 4. Optional, separate approval: npm publish. Not through publish.yml as it stands:
+#    it runs `npm publish` with no --tag, which would make this beta the npm `latest`.
+#    Add `--tag beta` to that workflow first, or skip npm for this release.
 ```
 
 Users of the marketplace get the plugin from the default branch whether or not the npm package is published. Because `version` is set in `plugin.json`, users stay on a version until it changes, so bump it with every plugin change.
@@ -37,7 +38,7 @@ The previous release, `v0.1.0-beta.1`, was tagged and released as a GitHub pre-r
 > ```
 >
 > - A `PreToolUse` hook screens `git clone`, `npm` / `pnpm` / `yarn` installs, `pip install`, and `curl … | bash` before Claude runs them, and blocks high-risk targets. In the default advisory mode, a command it cannot screen or check is allowed with a warning.
-> - Strict mode (off by default) also blocks a recognised install or clone when the check fails, times out, or cannot be screened. `block_on` chooses `high` or `suspicious`.
+> - Strict mode (off by default) also blocks a recognised install or clone when the check fails, times out, or cannot be screened. `block_on` chooses `high` or `suspicious`. The hook needs Node.js 20+ on PATH; without it, commands run unchecked in both modes.
 > - The `check_link` MCP tool and the `/linkvet:inspect` skill let Claude vet a link on request.
 > - The plugin ships its own bundled runtime, uses only the GitHub token you give it, and does not call threat-intel or LLM services.
 > - `linkvet hook --mode advisory|enforce --block high|suspicious` for Claude Code and Cursor hooks.

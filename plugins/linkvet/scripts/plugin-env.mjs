@@ -72,11 +72,18 @@ export function pluginEnv(env, command) {
   return env;
 }
 
+const SUBCOMMANDS = new Set(["hook", "mcp", "rules"]);
+
 export function cliArgs(command, env, rest = []) {
   if (command === "hook") return hookArgs(env);
   if (command === "mcp") return ["node", "linkvet", "mcp"];
   // Fallback for the inspect skill when the MCP tool is unavailable: one target, JSON out.
-  if (command === "check" && rest.length === 1 && rest[0]) return ["node", "linkvet", "--json", "--fail-on", "never", "--", rest[0]];
+  // A target spelled like a CLI subcommand would be dispatched as that subcommand. A leading
+  // space keeps it a target: the CLI compares the word exactly, and parseTarget trims it.
+  if (command === "check" && rest.length === 1 && rest[0]) {
+    const target = SUBCOMMANDS.has(rest[0]) ? ` ${rest[0]}` : rest[0];
+    return ["node", "linkvet", "--json", "--fail-on", "never", "--", target];
+  }
   return undefined;
 }
 
