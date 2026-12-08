@@ -554,6 +554,14 @@ const WRAPPER_VALUE_OPTIONS: Record<string, ReadonlySet<string>> = {
 };
 const ENV_VALUE_OPTIONS: ReadonlySet<string> = new Set(["-u", "--unset", "-C", "--chdir"]);
 
+/** The command string of `env -S` / `--split-string`, which env splits into words and runs. */
+function envSplitString(option: string, rest: string[]): string | null {
+  if (option === "-S" || option === "--split-string") return rest.shift() ?? "";
+  if (option.startsWith("--split-string=")) return option.slice("--split-string=".length);
+  if (/^-[^-]*S/.test(option)) return option.slice(option.indexOf("S") + 1) || (rest.shift() ?? "");
+  return null;
+}
+
 function skipOptions(words: string[], valueOptions: ReadonlySet<string> | undefined): void {
   while (words[0]?.startsWith("-")) {
     const option = words.shift()!;
@@ -579,6 +587,11 @@ function stripWrappers(words: string[]): string[] {
       out.shift();
       while (out[0] && (out[0].startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(out[0]))) {
         const option = out.shift()!;
+        const split = envSplitString(option, out);
+        if (split !== null) {
+          out.unshift(...shellWords(split));
+          continue;
+        }
         if (ENV_VALUE_OPTIONS.has(option) && out.length > 0) out.shift();
       }
       continue;
