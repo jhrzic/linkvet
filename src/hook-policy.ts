@@ -45,6 +45,8 @@ export interface DispositionReport {
 
 export interface PolicyEffect {
   deny: boolean;
+  /** Scan status for this effect. Written as the last line of `text` when there is text. */
+  status?: ScanDisposition;
   /** Empty when there is nothing to tell the agent. */
   text: string;
   signals?: { id: string; detail: string }[];
@@ -94,13 +96,107 @@ export function blocksDisposition(disposition: ScanDisposition, policy: HookPoli
   return false;
 }
 
+/** A `$VAR`, `${...}`, `$(...)` or backtick: text the shell fills in at run time. */
+const DYNAMIC_TEXT = /\$[({A-Za-z_0-9@*#?!-]|`/;
+
 export function classifyCommand(command: string): CommandCoverage {
-  const targets = extractTargetsFromShell(command);
+  const targets: string[] = [];
   const uncovered: string[] = [];
-  for (const segment of shellSegments(command)) {
+  // A target whose package or URL is filled in by the shell cannot be screened:
+  // the hook would check the literal text "$P", not what npm receives.
+  for (const target of extractTargetsFromShell(command)) {
+    if (DYNAMIC_TEXT.test(target)) uncovered.push(target);
+    else targets.push(target);
+  }
+  const segments = shellSegments(command);
+  for (const segment of segments) {
     if (segmentHasUncoveredInstall(segment)) uncovered.push(segment);
   }
-  return { targets, uncovered };
+  for (const segment of downloadThenRun(segments)) {
+    if (!uncovered.includes(segment)) uncovered.push(segment);
+  }
+  return { targets, uncovered: [...new Set(uncovered)] };
+}
+
+/**
+ * `curl -o i.sh URL && sh i.sh`: a later command runs a file an earlier one
+ * downloaded. Returns the segments that run it. Only file names the download
+ * names (`-o`, `-O`, `--output`, wget's default, `> file`) are matched.
+ */
+function downloadThenRun(segments: string[]): string[] {
+  const downloaded = new Set<string>();
+  const found: string[] = [];
+  for (const segment of segments) {
+    for (const stage of pipeStages(segment)) {
+      const words = stripWrappers(shellWords(stage));
+      const base = binBase(words[0] ?? "");
+      const ran = runsFile(words);
+      if (ran && downloaded.has(fileBase(ran))) {
+        found.push(segment);
+        break;
+      }
+      if (base === "curl" || base === "wget") for (const file of downloadOutputs(base, words.slice(1))) downloaded.add(fileBase(file));
+    }
+  }
+  return found;
+}
+
+const SCRIPT_RUNNERS = new Set([...["bash", "sh", "zsh", "dash", "ash", "ksh"], "source", ".", "python", "python3", "node", "perl", "ruby", "pwsh", "powershell"]);
+
+function runsFile(words: string[]): string | undefined {
+  const first = words[0] ?? "";
+  if (/^\.{0,2}\//.test(first) && !first.endsWith("/")) return first;
+  if (!SCRIPT_RUNNERS.has(binBase(first))) return undefined;
+  return words.slice(1).find((word) => !word.startsWith("-"));
+}
+
+function downloadOutputs(base: string, args: string[]): string[] {
+  const files: string[] = [];
+  const urls = args.filter((arg) => /^https?:\/\//i.test(arg));
+  const remoteName = (): void => {
+    for (const url of urls) {
+      const name = url.split(/[?#]/)[0]!.split("/").pop();
+      if (name) files.push(name);
+    }
+  };
+  let explicit = false;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]!;
+    if (arg === ">" || arg === ">>") {
+      if (args[i + 1]) files.push(args[i + 1]!);
+      explicit = true;
+      continue;
+    }
+    if (base === "curl") {
+      if (arg === "--output") { if (args[i + 1]) files.push(args[i + 1]!); explicit = true; continue; }
+      if (arg.startsWith("--output=")) { files.push(arg.slice(9)); explicit = true; continue; }
+      if (arg === "--remote-name" || arg === "--remote-name-all") { remoteName(); explicit = true; continue; }
+      if (/^-[A-Za-z]+$/.test(arg)) {
+        if (arg.includes("O")) { remoteName(); explicit = true; }
+        const at = arg.indexOf("o");
+        if (at > 0) {
+          const rest = arg.slice(at + 1);
+          files.push(rest || args[i + 1] || "");
+          explicit = true;
+        }
+      }
+    } else {
+      if (arg === "--output-document") { if (args[i + 1]) files.push(args[i + 1]!); explicit = true; continue; }
+      if (arg.startsWith("--output-document=")) { files.push(arg.slice(18)); explicit = true; continue; }
+      if (/^-[A-Za-z]*O/.test(arg)) {
+        const rest = arg.slice(arg.indexOf("O") + 1);
+        files.push(rest || args[i + 1] || "");
+        explicit = true;
+      }
+    }
+  }
+  // wget saves to the URL's file name by default; curl writes to stdout.
+  if (!explicit && base === "wget") remoteName();
+  return files.filter((file) => file && file !== "-");
+}
+
+function fileBase(path: string): string {
+  return path.split(/[/\\]/).pop() ?? path;
 }
 
 /**
@@ -170,6 +266,12 @@ export function isTimeoutError(err: unknown): boolean {
   return false;
 }
 
+/** Adds the scan status as a final line, so every message names its status. */
+export function withStatus(effect: PolicyEffect): PolicyEffect {
+  if (!effect.text || !effect.status) return effect;
+  return { ...effect, text: `${effect.text}\n${PRODUCT_NAME} status: ${effect.status}` };
+}
+
 export function invalidPolicyAction(message: string): PolicyEffect {
   return {
     deny: true,
@@ -179,12 +281,13 @@ export function invalidPolicyAction(message: string): PolicyEffect {
 
 export function malformedAction(policy: HookPolicy, kind: "json" | "command"): PolicyEffect {
   if (policy.mode !== "enforce") {
-    if (kind === "json") return { deny: false, text: `${PRODUCT_NAME} hook: could not parse stdin, allowing the command` };
+    if (kind === "json") return { deny: false, status: "UNKNOWN", text: `${PRODUCT_NAME} hook: could not parse stdin, allowing the command` };
     return { deny: false, text: "" };
   }
   const detail = kind === "json" ? "The payload is not valid JSON." : "The command field was missing or not a string.";
   return {
     deny: true,
+    status: "UNKNOWN",
     text: `${PRODUCT_NAME} blocked the command because the hook payload could not be read and hook mode is enforce. ${detail} The command was not treated as safe.`,
   };
 }
@@ -193,11 +296,13 @@ export function uncoveredAction(policy: HookPolicy, segment: string): PolicyEffe
   if (policy.mode === "enforce") {
     return {
       deny: true,
+      status: "NOT_COVERED",
       text: `${PRODUCT_NAME} blocked an install or clone because hook mode is enforce and the command could not be screened: ${segment}`,
     };
   }
   return {
     deny: false,
+    status: "NOT_COVERED",
     text: `${PRODUCT_NAME} warning: an install or clone could not be screened. Allowing it because hook mode is advisory: ${segment}`,
   };
 }
@@ -207,11 +312,13 @@ export function failureAction(policy: HookPolicy, target: string, message: strin
     const why = timedOut ? "timed out" : "failed";
     return {
       deny: true,
+      status: "SCAN_FAILED",
       text: `${PRODUCT_NAME} blocked ${target} because the check ${why} and hook mode is enforce. ${message} The command was not treated as safe.`,
     };
   }
   return {
     deny: false,
+    status: "SCAN_FAILED",
     text: `${PRODUCT_NAME} hook could not check ${target}: ${message}\nAllowing the command because the check did not finish. Re-run \`${PRODUCT_NAME}\` yourself if this should block.`,
   };
 }
@@ -223,11 +330,13 @@ export function verdictAction(policy: HookPolicy, report: DispositionReport): Po
     if (policy.mode === "enforce") {
       return {
         deny: true,
+        status,
         text: `${PRODUCT_NAME} blocked ${report.target.label} because the scan status is ${status} and hook mode is enforce. ${report.summary}`,
       };
     }
     return {
       deny: false,
+      status,
       text: `${PRODUCT_NAME} warning: ${report.target.label} finished with scan status ${status}. Allowing the command because hook mode is advisory. ${report.summary}`,
     };
   }
@@ -236,6 +345,7 @@ export function verdictAction(policy: HookPolicy, report: DispositionReport): Po
     const threshold = disposition === "WARN" ? " The hook block threshold is suspicious." : "";
     return {
       deny: true,
+      status: disposition,
       text: `${PRODUCT_NAME} blocked a ${tier} target (${report.risk}/100): ${report.target.label}\n${report.summary}${threshold}`,
       signals: report.signals,
     };
@@ -243,10 +353,11 @@ export function verdictAction(policy: HookPolicy, report: DispositionReport): Po
   if (disposition === "WARN") {
     return {
       deny: false,
+      status: "WARN",
       text: `${PRODUCT_NAME} warning: ${report.target.label} is suspicious (${report.risk}/100). ${report.summary}`,
     };
   }
-  return { deny: false, text: "" };
+  return { deny: false, status: disposition, text: "" };
 }
 
 function pick(explicit: string | undefined, fromEnv: string | undefined, fallback: string): string {
@@ -284,7 +395,11 @@ function hidesInstall(segment: string, depth: number): boolean {
   if (pipedInstallerMissed(segment, depth)) return true;
   const words = stripWrappers(shellWords(segment));
   const body = shellEvalBody(words);
-  if (body !== null) return hidesInstall(body, depth + 1);
+  if (body !== null) return hidesInstall(body, depth + 1) || substitutionDownloads(body, depth);
+  if (runsDownloadedProcessSubstitution(words, segment, depth)) return true;
+  if (dynamicInstallCommand(words)) return true;
+  if (inlineCodeInstalls(words, depth)) return true;
+  if (xargsInstall(words)) return true;
   for (const inner of substitutionBodies(segment)) {
     if (hidesInstall(inner, depth + 1)) return true;
   }
@@ -294,7 +409,63 @@ function hidesInstall(segment: string, depth: number): boolean {
   return directRemoteInstall(words);
 }
 
+/** `sh -c "$(curl -fsSL URL)"`: the shell runs whatever the download returns. */
+function substitutionDownloads(body: string, depth: number): boolean {
+  return substitutionBodies(body).some((inner) => pipeStages(inner).some((stage) => stageDownloads(stage, depth + 1)));
+}
+
+/** `bash <(curl URL)` or `source <(wget -qO- URL)`. */
+function runsDownloadedProcessSubstitution(words: string[], segment: string, depth: number): boolean {
+  if (!SCRIPT_RUNNERS.has(binBase(words[0] ?? ""))) return false;
+  return wrappedBodies(segment, "<(", ")").some((inner) => pipeStages(inner).some((stage) => stageDownloads(stage, depth + 1)));
+}
+
+const INSTALL_VERBS = new Set(["install", "i", "add", "clone", "exec", "x", "dlx", "create", "init", "run"]);
+
+/** `$(echo npm) install x` or `$PM add x`: the command itself is filled in at run time. */
+function dynamicInstallCommand(words: string[]): boolean {
+  // shellWords splits "$(echo npm) install" into "$(echo", "npm)", "install", so look a few words on.
+  return DYNAMIC_TEXT.test(words[0] ?? "") && words.slice(1, 5).some((word) => INSTALL_VERBS.has(word.toLowerCase()));
+}
+
+const INLINE_CODE_FLAGS: Record<string, readonly string[]> = {
+  python: ["-c"],
+  python3: ["-c"],
+  node: ["-e", "--eval", "-p", "--print"],
+  perl: ["-e", "-E"],
+  ruby: ["-e"],
+  php: ["-r"],
+};
+
+/** `python -c "os.system('pip install x')"`: an install inside a string of inline code. */
+function inlineCodeInstalls(words: string[], depth: number): boolean {
+  const flags = INLINE_CODE_FLAGS[binBase(words[0] ?? "")];
+  if (!flags) return false;
+  const at = words.findIndex((word) => flags.includes(word));
+  const code = at >= 0 ? words[at + 1] : undefined;
+  if (!code) return false;
+  for (const match of code.matchAll(/'([^']*)'|"([^"]*)"/g)) {
+    const literal = (match[1] ?? match[2] ?? "").trim();
+    if (literal && hidesInstall(literal, depth + 1)) return true;
+  }
+  return false;
+}
+
+const XARGS_VALUE_OPTIONS: ReadonlySet<string> = new Set(["-I", "-i", "-n", "-P", "-L", "-l", "-d", "-E", "-e", "-s", "-a", "--arg-file", "--delimiter", "--max-args", "--max-procs", "--replace"]);
+
+/** `cat list | xargs npm install`: the packages come from stdin, so none can be screened. */
+function xargsInstall(words: string[]): boolean {
+  if (binBase(words[0] ?? "") !== "xargs") return false;
+  const inner = words.slice(1);
+  skipOptions(inner, XARGS_VALUE_OPTIONS);
+  if (inner.length === 0) return false;
+  // With a stand-in package argument, would this be a remote install?
+  return directRemoteInstall([...stripWrappers(inner), "placeholder-package"]);
+}
+
 const DOWNLOAD_WORDS = ["curl", "wget", "iwr", "irm"];
+/** Commands whose output is not readable from the command line, such as decoded or reversed text. */
+const OPAQUE_PRODUCERS = new Set(["base64", "base32", "xxd", "od", "openssl", "gzip", "gunzip", "zcat", "bzcat", "bunzip2", "xzcat", "unxz", "zstdcat", "uudecode", "rev", "tr", "sed", "awk", "perl", "python", "python3", "node", "ruby"]);
 const PIPE_SHELLS = new Set(["sh", "bash", "zsh", "dash", "python", "python3", "node", "perl", "ruby", "pwsh", "powershell", "iex"]);
 
 /**
@@ -310,7 +481,7 @@ function pipedInstallerMissed(segment: string, depth: number): boolean {
   const stages = pipeStages(segment);
   for (let i = 1; i < stages.length; i += 1) {
     if (!PIPE_SHELLS.has(commandBase(stages[i]!))) continue;
-    if (stages.slice(0, i).some((stage) => stageDownloads(stage, depth) || feedsScript(stage, depth))) return true;
+    if (stages.slice(0, i).some((stage) => stageDownloads(stage, depth) || feedsScript(stage, depth) || producesOpaqueScript(stage))) return true;
   }
   return false;
 }
@@ -324,6 +495,19 @@ function stageDownloads(stage: string, depth: number): boolean {
   if (DOWNLOAD_WORDS.includes(commandBase(stage))) return true;
   if (hasAnyWord(unquotedText(stage), DOWNLOAD_WORDS)) return true;
   return substitutionBodies(stage).some((body) => pipeStages(body).some((inner) => stageDownloads(inner, depth + 1)));
+}
+
+/**
+ * `echo <base64> | base64 -d | sh` or `printf '\\x6e\\x70\\x6d ...' | sh`: the script a shell
+ * receives is decoded or generated, so the hook cannot read it.
+ */
+function producesOpaqueScript(stage: string): boolean {
+  const words = stripWrappers(shellWords(stage));
+  const base = binBase(words[0] ?? "");
+  if (OPAQUE_PRODUCERS.has(base)) return true;
+  if (base === "printf") return words.slice(1).some((word) => /\\[0-7xXuU]/.test(word));
+  if (base === "echo") return words.slice(1).some((word) => /^-[a-zA-Z]*e/.test(word)) && /\\/.test(stage);
+  return false;
 }
 
 /** The arguments of a stage piped into a shell are script for that shell. */
@@ -511,7 +695,7 @@ function directRemoteInstall(words: string[]): boolean {
   if (base === "npm" || base === "pnpm" || base === "yarn" || base === "bun") {
     const pm = pmInvocation(base, rest);
     if (pm.sub === "dlx" && (base === "pnpm" || base === "yarn")) return packageArgs(pm.args).length > 0;
-    if (!pm.sub || !["install", "i", "add"].includes(pm.sub)) return false;
+    if (!pm.sub || !["install", "i", "add"].includes(pm.sub)) return unsupportedManagerInstall(base, rest);
     return packageArgs(pm.args).length > 0;
   }
   if (base === "npx" || base === "pnpx" || base === "bunx" || base === "uvx") {
@@ -539,7 +723,60 @@ function directRemoteInstall(words: string[]): boolean {
     return packageArgs(rest.slice(1)).length > 0;
   }
   if (base === "go" && rest[0] === "install") return packageArgs(rest.slice(1)).length > 0;
-  return false;
+  return unsupportedManagerInstall(base, rest);
+}
+
+/**
+ * Installs through package managers and forms LinkVet does not screen. They
+ * are reported as NOT_COVERED, so enforce mode blocks them instead of letting
+ * them through as if they had been checked.
+ */
+function unsupportedManagerInstall(base: string, rest: string[]): boolean {
+  const args = (from: number) => rest.slice(from).filter((word) => !word.startsWith("-")).length > 0;
+  const verb = rest[0];
+  switch (base) {
+    case "npm":
+    case "pnpm":
+    case "yarn":
+    case "bun": {
+      const pm = pmInvocation(base, rest);
+      if (["exec", "x", "create", "init"].includes(pm.sub ?? "")) return packageArgs(pm.args).length > 0;
+      if (base === "yarn" && pm.sub === "global" && pm.args[0] === "add") return packageArgs(pm.args.slice(1)).length > 0;
+      return false;
+    }
+    case "deno":
+      return ["run", "install", "add", "x"].includes(verb ?? "") && rest.slice(1).some((word) => /^(?:npm:|jsr:|https?:\/\/)/i.test(word));
+    case "apt":
+    case "apt-get":
+    case "aptitude":
+    case "yum":
+    case "dnf":
+    case "zypper":
+    case "port":
+    case "snap":
+    case "flatpak":
+    case "choco":
+    case "winget":
+    case "scoop":
+    case "nuget":
+    case "conda":
+    case "mamba":
+    case "micromamba":
+      return (verb === "install" || verb === "in") && args(1);
+    case "apk":
+      return verb === "add" && args(1);
+    case "pacman":
+    case "yay":
+    case "paru":
+      return /^-S[a-z]*$/.test(verb ?? "") && args(1);
+    case "composer":
+      if (verb === "require") return args(1);
+      return verb === "global" && rest[1] === "require" && args(2);
+    case "dotnet":
+      return (verb === "add" && rest.includes("package") && args(rest.indexOf("package") + 1)) || (verb === "tool" && rest[1] === "install" && args(2));
+    default:
+      return false;
+  }
 }
 
 function remotePackages(words: string[]): string[] {

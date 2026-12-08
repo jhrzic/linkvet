@@ -25,7 +25,8 @@ Node.js 20 or newer must be on your `PATH`. Nothing is downloaded from npm: the 
 
 | Component | What it does |
 | --- | --- |
-| `PreToolUse` hook on `Bash` | Runs `linkvet hook` on every Bash command. Commands that are not a clone or install pass straight through. A clone or install that scores at the block level exits 2, and Claude Code refuses to run it and shows the reason. |
+| `PreToolUse` hook on `Bash` | Runs `linkvet hook` on every Bash command. Commands that are not a clone or install pass straight through. A clone or install that scores at the block level exits 2, and Claude Code refuses to run it and shows the reason. All targets in one command share a 60-second screening deadline, so the hook answers before its 90-second timeout. Each message ends with a status line (`HIGH_RISK`, `WARN`, `SCAN_FAILED`, `NOT_COVERED`, `UNKNOWN`). |
+| Runtime guard (`scripts/node-guard.sh`) | A small `sh` script that does not need Node. At session start it warns you and Claude when the hook cannot run (Node missing or older than 20, or the bundled runtime missing). In strict mode it also blocks every Bash command while that is true. |
 | `linkvet` MCP server | Exposes `check_link`, which takes `{ "link": "..." }` and returns the full JSON report. |
 | `/linkvet:inspect` skill | Has Claude check a link, repo, package, or install command and explain the verdict and evidence. Claude also uses it on its own before vetting something unfamiliar. |
 
@@ -61,8 +62,9 @@ What is sent is the target itself (a package name, a repository path, or a URL),
 
 ## Limits
 
-- Strict mode is not a full shell parser. It fails closed on install and clone shapes the hook recognises but cannot screen. Package managers this version does not query (`brew`, `cargo`, `go install`) are blocked in strict mode and allowed in advisory mode.
-- If `node` is missing from `PATH`, the hook cannot start. Claude Code then lets the command run without a LinkVet check, in both modes, so strict mode depends on Node being installed.
+- Strict mode is not a full shell parser. It fails closed on install and clone shapes the hook recognises but cannot screen. Package managers this version does not query (`brew`, `cargo`, `go install`, `apt-get`, `conda`, `composer`, `dotnet add package`, `npm exec`, `deno run npm:` and others) are blocked in strict mode and allowed with a warning in advisory mode. The full list of forms, and the ones LinkVet does not see at all, is in SECURITY-LIMITATIONS.md.
+- If `node` is missing from `PATH`, the screening hook cannot start, and Claude Code runs the command without a LinkVet check. The runtime guard reports this at session start in both modes, and in strict mode blocks Bash commands until Node is back. The guard needs `sh`; where Claude Code cannot start it (PowerShell-only Windows, for example) nothing reports or blocks. A hook that is disabled, removed, or killed by its timeout also lets the command run. For protection that does not depend on the plugin, see [SECURITY-LIMITATIONS.md](https://github.com/jhrzic/linkvet/blob/main/docs/claude-integration/SECURITY-LIMITATIONS.md).
+- `LINKVET_HOOK_DEADLINE_MS` changes the screening budget (1 to 80000 ms). An invalid value blocks every command.
 - The bundled runtime is generated from this repository's `src/` by `npm run build:plugin`, and CI fails if the committed copy differs.
 
 ## License

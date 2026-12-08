@@ -1,6 +1,6 @@
 # Claude Code integration status
 
-Last updated: 8 December 2026, 16:45 UTC. Branch `claude/project-thread-moc7j8`, stacked on PR #61 (`9eba31e`). Plan: [ROADMAP.md](ROADMAP.md).
+Last updated: 8 December 2026, 22:45 UTC. Plugin merged in PR #65 (`e808ab6`). P0 hardening on branch `claude/project-thread-kgkhcq`. Plan: [ROADMAP.md](ROADMAP.md). Limits: [SECURITY-LIMITATIONS.md](SECURITY-LIMITATIONS.md).
 
 ## Completed
 
@@ -17,21 +17,26 @@ Last updated: 8 December 2026, 16:45 UTC. Branch `claude/project-thread-moc7j8`,
 | 8 | README and GitHub Pages install instructions | README "Claude Code plugin" section; `site/index.template.html` agents section; `site/build.mjs` `__REPO_SLUG__` | `4590954` |
 | 9 | Versioned release prepared | Versions at `0.2.0-beta.1`; notes and steps in [RELEASE.md](RELEASE.md); directory form in [DIRECTORY-SUBMISSION.md](DIRECTORY-SUBMISSION.md) | `4590954`, `c602929` |
 | 10 | Claude for Open Source application drafted | [OSS-APPLICATION.md](OSS-APPLICATION.md) | `c602929` |
+| P0-1 | Aggregate hook deadline | One 60 s budget shared by all targets (`LINKVET_HOOK_DEADLINE_MS`, max 80 s), four checks at a time, requests/DNS/TLS cut off at the deadline; strict blocks, advisory warns. 85 s watchdog and explicit exit in the plugin entry point. Unit tests with 10 hanging targets, signal-ignoring deps, mixed fast/slow targets; process tests for the watchdog. Claude Code's timeout semantics taken from the hooks reference; live confirmation is a check in `validate-live.sh`, not yet run. | this branch |
+| P0-2 | Missing-runtime behaviour | Documented in SECURITY-LIMITATIONS.md: a hook that cannot start is a non-blocking error. New Node-free `node-guard.sh` warns at session start and blocks in strict mode when Node is missing/old or the runtime is gone. No fail-closed claim; remaining fail-open cases listed. | this branch |
+| P0-3 | Coverage regression matrix and statuses | `test/coverage-matrix.test.ts` (73 rows: wrappers, pipes, substitutions, encoded, indirect, unsupported managers, non-installs). 22 shapes that passed silently are now `NOT_COVERED`; 10 known gaps recorded with reasons. Messages end with `HIGH_RISK` / `WARN` / `SCAN_FAILED` / `NOT_COVERED` / `UNKNOWN`. Benchmark data untouched. | this branch |
+| P0-4 | Release evidence | See VALIDATION.md "P0 hardening". Automated checks in the cloud and CI; real-session checks pending John's run. | this branch |
 
 ## Outstanding
 
 | Task | Owner | Needs |
 | --- | --- | --- |
-| Merge PR #61, then this PR | John | Review |
+| Run `validate-live.sh` at the P0 branch head and share `summary.txt` | John | Mac with `CLAUDE_CODE_OAUTH_TOKEN` exported; see VALIDATION.md |
+| Review and merge the P0 hardening PR | John | Review |
 | Rebuild plugin runtime if PR #62 merges first | Claude | `npm run build:plugin`; CI enforces it |
 | Tag `v0.2.0-beta.1` and publish the GitHub pre-release | John's approval | [RELEASE.md](RELEASE.md) |
 | npm publish via the Publish workflow | John's approval | `NPM_TOKEN` secret |
 | Confirm the plugin icon, then submit to the plugin directory | John | Paid claude.ai plan; claude.ai/directory/manage |
 | Submit the Claude for Open Source application | John's approval | Recommended to wait for real adoption; see OSS-APPLICATION.md |
-| Aggregate deadline for the hook below the 90 s plugin timeout, so a long install list cannot be killed unscreened in strict mode | Follow-up on `src/hook.ts` | n/a |
 | Rule-pack tuning raised by the automated review (weights, false positives, missed variants) | Follow-up PRs on `rules/` | n/a |
 
 ## Blockers
 
-1. **Live session evidence is one run on one Mac.** It passed on 8 December 2026 at 0cc0a75; transcripts stay on John's machine and are not in the repository.
-2. **Adoption thresholds**: LinkVet meets none of the Claude for Open Source thresholds today (METRICS.md). The discretionary path is the only one.
+1. **Live session evidence for the P0 changes is not in yet.** Real Claude Code sessions cannot run in the cloud container (not signed in; nested bypassPermissions sessions are blocked). The previous run passed on 8 December 2026 at 0cc0a75 on one Mac; transcripts stay on John's machine and are not in the repository.
+2. **The hook still fails open when it cannot start or is killed**, except where `node-guard.sh` runs in strict mode. Fail-closed needs an administrator-managed hook with `onFailure: "block"` or an OS-level control; see SECURITY-LIMITATIONS.md.
+3. **Adoption thresholds**: LinkVet meets none of the Claude for Open Source thresholds today (METRICS.md). The discretionary path is the only one.

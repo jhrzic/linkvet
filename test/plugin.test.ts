@@ -1,5 +1,5 @@
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -156,6 +156,115 @@ describe("plugin hook process (bundled runtime, no network)", () => {
   it("blocks an install shape it cannot screen in strict mode", () => {
     const result = runPluginHook({ tool_name: "Bash", tool_input: { command: "npm --prefix x install foo" } }, { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" });
     expect(result.status).toBe(2);
+  });
+});
+
+describe("plugin hook timeouts and runtime guard", () => {
+  const guard = join(root, "plugins", "linkvet", "scripts", "node-guard.sh");
+
+  it("registers the screening hook inside a 90 s timeout and the Node-free guard beside it", () => {
+    const hooks = readJson("plugins/linkvet/hooks/hooks.json").hooks;
+    const pre = hooks.PreToolUse[0];
+    expect(pre.matcher).toBe("Bash");
+    const [main, nodeGuard] = pre.hooks;
+    expect(main.command).toBe("node");
+    expect(main.timeout).toBe(90);
+    expect(nodeGuard.command).toContain("node-guard.sh\" pretooluse");
+    expect(nodeGuard.args).toBeUndefined();
+    expect(hooks.SessionStart[0].hooks[0].command).toContain("node-guard.sh\" session-start");
+  });
+
+  it("blocks through the bundled runtime when the deadline setting is invalid", () => {
+    const result = runPluginHook({ tool_name: "Bash", tool_input: { command: "ls" } }, { LINKVET_HOOK_DEADLINE_MS: "95000" });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("LINKVET_HOOK_DEADLINE_MS");
+  });
+
+  for (const [label, env, code] of [
+    ["advisory allows", {}, 0],
+    ["strict blocks", { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" }, 2],
+  ] as const) {
+    it(`${label} when the hook itself hangs past the watchdog`, async () => {
+      // stdin is never closed, so the hook cannot finish on its own.
+      const clean: Record<string, string | undefined> = { ...process.env };
+      for (const key of Object.keys(clean)) {
+        if (key.startsWith("CLAUDE_PLUGIN_OPTION_") || key.startsWith("LINKVET_HOOK_")) delete clean[key];
+      }
+      const child = spawn(process.execPath, [entryScript, "hook"], {
+        env: { ...clean, LINKVET_CACHE_DIR: "", LINKVET_PLUGIN_WATCHDOG_MS: "300", ...env },
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      let stderr = "";
+      child.stderr.on("data", (chunk) => {
+        stderr += String(chunk);
+      });
+      const started = Date.now();
+      const exited = await new Promise<number | null>((resolve) => child.once("exit", (status) => resolve(status)));
+      expect(Date.now() - started).toBeLessThan(10_000);
+      expect(exited).toBe(code);
+      expect(stderr).toContain("did not finish");
+      expect(stderr).toContain("linkvet status: SCAN_FAILED");
+    });
+  }
+
+  function runGuard(event: string, env: Record<string, string>, withNode: boolean) {
+    // A PATH with the few tools the guard uses and, unless asked, no node.
+    const bin = mkdtempSync(join(tmpdir(), "linkvet-guard-bin-"));
+    try {
+      for (const tool of ["tr", "sed", "dirname"]) {
+        const found = spawnSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
+        symlinkSync(found, join(bin, tool));
+      }
+      if (withNode) symlinkSync(process.execPath, join(bin, "node"));
+      return spawnSync("/bin/sh", [guard, event], { env: { PATH: bin, ...env }, encoding: "utf8" });
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
+  }
+
+  it("warns at session start when node is missing, without blocking", () => {
+    const result = runGuard("session-start", {}, false);
+    expect(result.status).toBe(0);
+    const body = JSON.parse(result.stdout);
+    expect(body.systemMessage).toContain("LinkVet hook is inactive");
+    expect(body.hookSpecificOutput.additionalContext).toContain("not screened");
+  });
+
+  it("blocks every Bash call in strict mode when node is missing", () => {
+    for (const env of [{ CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" }, { LINKVET_HOOK_MODE: "enforce" }, { LINKVET_HOOK_MODE: "enforc" }]) {
+      const result = runGuard("pretooluse", env, false);
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain("linkvet blocked the command");
+    }
+  });
+
+  it("stays silent in advisory mode when node is missing (the session-start warning is the report)", () => {
+    const result = runGuard("pretooluse", { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "false" }, false);
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe("");
+  });
+
+  it("passes when node and the runtime are present", () => {
+    expect(runGuard("pretooluse", { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" }, true).status).toBe(0);
+    const start = runGuard("session-start", {}, true);
+    expect(start.status).toBe(0);
+    expect(start.stdout).toBe("");
+  });
+
+  it("blocks in strict mode when node is older than 20", () => {
+    const bin = mkdtempSync(join(tmpdir(), "linkvet-old-node-"));
+    try {
+      mkdirSync(join(bin, "fake"));
+      const fake = join(bin, "fake", "node");
+      spawnSync("sh", ["-c", `printf '#!/bin/sh\\necho 18\\n' > '${fake}' && chmod +x '${fake}'`]);
+      const tools = ["tr", "sed", "dirname"].map((tool) => spawnSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim());
+      for (const tool of tools) symlinkSync(tool, join(bin, "fake", tool.split("/").pop()!));
+      const result = spawnSync("/bin/sh", [guard, "pretooluse"], { env: { PATH: join(bin, "fake"), CLAUDE_PLUGIN_OPTION_STRICT_MODE: "1" }, encoding: "utf8" });
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain("older than the required 20");
+    } finally {
+      rmSync(bin, { recursive: true, force: true });
+    }
   });
 });
 

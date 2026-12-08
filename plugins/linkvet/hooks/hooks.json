@@ -1,6 +1,17 @@
 {
-  "description": "LinkVet screens git clone, package installs and curl | bash before the Bash tool runs them.",
+  "description": "LinkVet screens git clone, package installs and curl | bash before the Bash tool runs them. A Node-free guard warns at session start, and blocks in strict mode, when that hook cannot run.",
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/node-guard.sh\" session-start",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Bash",
@@ -10,6 +21,11 @@
             "command": "node",
             "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/linkvet.mjs", "hook"],
             "timeout": 90
+          },
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/node-guard.sh\" pretooluse",
+            "timeout": 15
           }
         ]
       }

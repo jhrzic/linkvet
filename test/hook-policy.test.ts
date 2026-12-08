@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { envVar, PRODUCT_NAME } from "../src/brand.js";
 import { runCli } from "../src/cli.js";
-import { runHook, type HookOptions } from "../src/hook.js";
+import { DEFAULT_HOOK_DEADLINE_MS, MAX_HOOK_DEADLINE_MS, resolveHookDeadline, runHook, screenTargets, type HookOptions } from "../src/hook.js";
 import {
   blocksDisposition,
   classifyCommand,
@@ -578,6 +578,146 @@ describe("hook CLI", () => {
     );
     expect(result.code).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual({ permission: "allow" });
+  });
+});
+
+describe("aggregate hook deadline", () => {
+  const installs = (n: number) => Array.from({ length: n }, (_, i) => `npm install pkg-${i}`).join(" && ");
+
+  it("defaults to 60 s and refuses budgets that would outlive the 90 s plugin timeout", () => {
+    expect(DEFAULT_HOOK_DEADLINE_MS).toBe(60_000);
+    expect(MAX_HOOK_DEADLINE_MS).toBeLessThan(90_000);
+    expect(resolveHookDeadline(undefined, {})).toEqual({ ok: true, deadlineMs: 60_000 });
+    expect(resolveHookDeadline(undefined, { [envVar("HOOK_DEADLINE_MS")]: " 5000 " })).toEqual({ ok: true, deadlineMs: 5000 });
+    for (const bad of ["0", "-1", "90000", "80001", "1.5", "soon"]) {
+      expect(resolveHookDeadline(undefined, { [envVar("HOOK_DEADLINE_MS")]: bad }).ok).toBe(false);
+    }
+  });
+
+  it("blocks when the deadline setting is invalid, in either mode", async () => {
+    for (const mode of ["advisory", "enforce"] as const) {
+      const result = await hook(JSON.stringify({ tool_input: { command: "ls" } }), { policy: { mode }, env: { [envVar("HOOK_DEADLINE_MS")]: "120000" } });
+      expect(result.code).toBe(2);
+      expect(result.stderr).toContain(envVar("HOOK_DEADLINE_MS"));
+    }
+  });
+
+  it("shares one budget across many hanging targets instead of one budget each", async () => {
+    const started = Date.now();
+    const result = await hook(JSON.stringify({ tool_input: { command: installs(10) } }), {
+      ...settings("enforce"),
+      deadlineMs: 150,
+      // The per-request timeout alone would let each target run for 5 s.
+      deps: testDeps({ fetch: hangingFetch(), timeoutMs: 5000 }),
+    });
+    const elapsed = Date.now() - started;
+    expect(result.code).toBe(2);
+    expect(elapsed).toBeLessThan(1500);
+    expect(result.stderr.match(/timed out/g)?.length).toBe(10);
+    expect(result.stderr).toContain("screening deadline of 0.15 s");
+    expect(result.stderr).toContain(`${PRODUCT_NAME} status: SCAN_FAILED`);
+  });
+
+  it("allows with a warning in advisory mode when the budget runs out", async () => {
+    const result = await hook(JSON.stringify({ tool_input: { command: installs(3) } }), {
+      ...settings("advisory"),
+      deadlineMs: 100,
+      deps: testDeps({ fetch: hangingFetch(), timeoutMs: 5000 }),
+    });
+    expect(result.code).toBe(0);
+    expect(result.stderr.match(/could not check/g)?.length).toBe(3);
+    expect(result.stderr).toContain("did not finish");
+  });
+
+  it("ends checks that ignore abort signals, hung DNS and hung TLS probes", async () => {
+    const never = () => new Promise<never>(() => undefined);
+    const started = Date.now();
+    const outcomes = await screenTargets(
+      ["npm install a", "https://example.com/x", "git clone https://github.com/acme/good-lib"],
+      testDeps({ fetch: never as unknown as typeof fetch, resolveHost: never, inspectTls: never }),
+      120,
+    );
+    expect(Date.now() - started).toBeLessThan(1500);
+    expect(outcomes).toHaveLength(3);
+    for (const outcome of outcomes) {
+      expect(outcome.ok).toBe(false);
+      if (!outcome.ok) expect((outcome.error as Error).name).toBe("TimeoutError");
+    }
+  });
+
+  it("keeps finished verdicts and times out only the slow targets", async () => {
+    const slow = hangingFetch();
+    const good = githubRouter(goodFixture());
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = toUrl(input);
+      if (url.hostname === "registry.npmjs.org") return slow(input, init);
+      return good(input, init);
+    };
+    const result = await hook(JSON.stringify({ tool_input: { command: "git clone https://github.com/acme/good-lib.git && npm install slow-one" } }), {
+      ...settings("enforce"),
+      deadlineMs: 300,
+      deps: testDeps({ fetch: fetchImpl, timeoutMs: 5000 }),
+    });
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("npm install slow-one because the check timed out");
+    expect(result.stderr).not.toContain("acme/good-lib because");
+  });
+
+  it("delayed dependencies that finish inside the budget are not cut off", async () => {
+    const good = githubRouter(goodFixture());
+    const delayed: typeof fetch = async (input, init) => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return good(input, init);
+    };
+    const result = await hook(JSON.stringify({ tool_input: { command: "git clone https://github.com/acme/good-lib.git" } }), {
+      ...settings("enforce"),
+      deadlineMs: 5000,
+      deps: testDeps({ fetch: delayed }),
+    });
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe("");
+  });
+});
+
+describe("hook scan statuses", () => {
+  const claude = (command: string) => JSON.stringify({ tool_input: { command } });
+
+  it("labels HIGH_RISK, WARN, SCAN_FAILED, NOT_COVERED and UNKNOWN distinctly", async () => {
+    const high = await hook(claude("git clone https://github.com/evil/free-photoshop.git"), { ...settings("advisory"), deps: testDeps({ fetch: githubRouter(badFixture()) }) });
+    expect(high.stderr).toContain(`${PRODUCT_NAME} status: HIGH_RISK`);
+
+    const warn = await hook(claude(`npm install ${SUSPICIOUS_PACKAGE}`), { ...settings("advisory"), deps: npmMissingDeps() });
+    expect(warn.code).toBe(0);
+    expect(warn.stderr).toContain(`${PRODUCT_NAME} status: WARN`);
+
+    const failed = await hook(claude("npm install left-pad"), { ...settings("advisory"), deps: offlineDeps() });
+    expect(failed.stderr).toContain(`${PRODUCT_NAME} status: SCAN_FAILED`);
+
+    const uncovered = await hook(claude("apt-get install -y cowsay"), { ...settings("advisory"), deps: offlineDeps() });
+    expect(uncovered.code).toBe(0);
+    expect(uncovered.stderr).toContain(`${PRODUCT_NAME} status: NOT_COVERED`);
+
+    const unknown = await hook("{not json", settings("advisory"));
+    expect(unknown.code).toBe(0);
+    expect(unknown.stderr).toContain(`${PRODUCT_NAME} status: UNKNOWN`);
+
+    const clean = await hook(claude("git clone https://github.com/acme/good-lib.git"), { ...settings("enforce"), deps: testDeps({ fetch: githubRouter(goodFixture()) }) });
+    expect(clean.code).toBe(0);
+    expect(clean.stderr).toBe("");
+  });
+
+  it("maps each status to the documented allow or deny per mode", () => {
+    const rows: [string, "advisory" | "enforce", boolean][] = [
+      ["HIGH_RISK", "advisory", true], ["HIGH_RISK", "enforce", true],
+      ["WARN", "advisory", false], ["WARN", "enforce", false],
+      ["SCAN_FAILED", "advisory", false], ["SCAN_FAILED", "enforce", true],
+      ["NOT_COVERED", "advisory", false], ["NOT_COVERED", "enforce", true],
+      ["UNKNOWN", "advisory", false], ["UNKNOWN", "enforce", true],
+      ["CLEAN_NO_SIGNALS", "advisory", false], ["CLEAN_NO_SIGNALS", "enforce", false],
+    ];
+    for (const [status, mode, deny] of rows) {
+      expect(blocksDisposition(status as never, { mode, block: "high" }), `${status} ${mode}`).toBe(deny);
+    }
   });
 });
 

@@ -1,5 +1,34 @@
 # Validation record
 
+## P0 hardening (branch `claude/project-thread-kgkhcq`, 8 December 2026)
+
+Automated, cloud container (Node 22.23.5, Claude Code 2.1.339, not signed in):
+
+| Check | Result |
+| --- | --- |
+| `npm run lint`, `npm run typecheck`, `npm run build`, `node dist/cli.js --help`, `node dist/cli.js rules`, `node site/build.mjs` | Pass |
+| `npm test` | 380 passed, 12 skipped. The one failing suite is `test/ssrf.test.ts` "pinned public connections", which needs root `ip addr add` on `lo` and is unchanged by this branch; it runs in GitHub CI. |
+| New tests | 7 aggregate-deadline tests (10 hanging targets share one 150 ms budget and finish under 1.5 s; signal-ignoring fetch, DNS and TLS; mixed fast and slow targets; invalid budget blocks), 2 status tests, 73-row coverage matrix, 9 plugin tests (hooks.json shape, watchdog in both modes with stdin held open, Node guard without node, with node, with Node 18, invalid budget through the bundled runtime). |
+| `npm run build:plugin` then `git diff plugins/linkvet/server` | No drift after the committed rebuild. CI checks the same. |
+| `claude plugin validate plugins/linkvet --strict` and `claude plugin validate .` | Pass on 2.1.339; the new `SessionStart` hook and the shell-form guard are listed. |
+| Bundled hook, real registries, strict, `LINKVET_HOOK_DEADLINE_MS=1500`, three targets | Exit 2 in 0.35 s; GitHub target `SCAN_FAILED` (unauthenticated rate limit in the container). |
+
+Real Claude Code sessions: **not run yet.** The cloud container cannot sign in to Claude Code, so these checks are in `validate-live.sh` for a run on John's Mac:
+
+| Script check | What it shows |
+| --- | --- |
+| `hooks-no-error` | Neither the screening hook nor the shell-form guard errors on `ls -la`. |
+| `cc-timed-out-hook-does-not-block` | On the installed Claude Code, a PreToolUse hook that hits its timeout lets the command run (the reason for the deadline). |
+| `cc-onfailure-block-blocks` | With `onFailure: "block"`, the same timeout blocks (the managed-hook option in SECURITY-LIMITATIONS.md). |
+| `advisory-deadline-allows` | A 1 ms budget in advisory mode allows with a warning. |
+| `strict-deadline-blocks` | A 1 ms budget with strict mode and two targets blocks, naming the screening deadline. |
+| `nonode-advisory-allows` | With node removed from `PATH`, advisory runs the command unscreened, as documented. Logs whether the session-start warning is in the transcript. Skipped if `claude` itself needs node or node is in `/usr/bin` or `/bin`. |
+| `nonode-strict-guard-blocks` | With node removed from `PATH` and strict mode on, `node-guard.sh` blocks. Same skip rule. |
+
+The script redacts `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` and any `sk-ant-` string from the output folder before it prints the summary, and the folder stays outside the repository.
+
+## Plugin release (PR #65)
+
 Date: 8 December 2026. Branch `claude/project-thread-moc7j8`, stacked on PR #61 (`9eba31e`).
 
 ## Summary
@@ -52,4 +81,4 @@ less docs/claude-integration/validate-live.sh
 bash docs/claude-integration/validate-live.sh <commit-sha>
 ```
 
-It runs eight real headless sessions (typosquat block, legit allow, unrelated command, unscreenable install in advisory and strict mode, invalid policy, the `check_link` tool, and `/linkvet:inspect`), writes the transcripts and a PASS/FAIL summary to `~/linkvet-plugin-validation-<timestamp>/`, and only runs in an isolated `CLAUDE_CONFIG_DIR`; if that config cannot sign in it stops rather than use your normal config. The sessions run with `--permission-mode bypassPermissions`. Every package command in the prompts asks for `--dry-run`, but that relies on the model following the prompt, so run it on a machine where an accidental install is acceptable.
+It runs the real headless sessions listed above and in the P0 table (typosquat block, legit allow, unrelated command, hook-timeout semantics, screening deadline, missing node, unscreenable install in advisory and strict mode, invalid policy, the `check_link` tool, and `/linkvet:inspect`), writes the transcripts and a PASS/FAIL summary to `~/linkvet-plugin-validation-<timestamp>/`, and only runs in an isolated `CLAUDE_CONFIG_DIR`; if that config cannot sign in it stops rather than use your normal config. The sessions run with `--permission-mode bypassPermissions`. Every package command in the prompts asks for `--dry-run`, but that relies on the model following the prompt, so run it on a machine where an accidental install is acceptable.

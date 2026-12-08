@@ -1,0 +1,111 @@
+# Security limitations of the LinkVet Claude Code hook
+
+Last updated: 8 December 2026. Applies to the plugin in `plugins/linkvet/` and to `linkvet hook` used directly.
+
+LinkVet's hook is a screening aid. It reduces the chance that Claude Code clones or installs something malicious. It is not a sandbox, and in several situations described below it lets a command run without checking it. A low score is a heuristic, never a guarantee.
+
+## What Claude Code does with a PreToolUse hook
+
+From the Claude Code hooks reference (code.claude.com/docs/en/hooks, read 8 December 2026):
+
+| Hook outcome | What Claude Code does |
+| --- | --- |
+| Exit 0 | Command runs (unless JSON output denies it). |
+| Exit 2 | Command is blocked; stderr is shown to Claude. |
+| Any other exit code | Non-blocking error. Command runs. |
+| Hook cannot start (for example `node` not found) | Non-blocking error. Command runs. |
+| Hook reaches its `timeout` | Claude Code cancels it and discards its output. Command runs. |
+| Any of the three rows above, with `"onFailure": "block"` on the hook (v2.1.295+) | Treated like exit 2: blocked. |
+
+The plugin registers its screening hook with `"timeout": 90` and without `onFailure`. `onFailure` is a fixed setting in `hooks.json`, so it cannot follow the plugin's `strict_mode` option. Setting it would make advisory installs block every Bash command whenever Node is missing, which advisory mode promises not to do. The live validation script records what the installed Claude Code version actually does with a timed-out hook, with and without `onFailure: "block"` (checks `cc-timed-out-hook-does-not-block` and `cc-onfailure-block-blocks`).
+
+## Aggregate screening deadline
+
+All targets in one Bash command share one budget: 60 s by default, `LINKVET_HOOK_DEADLINE_MS` from 1 to 80000. An invalid value blocks every command.
+
+- Up to four targets are checked at a time. Each check races the same deadline. Outbound requests, DNS lookups and TLS probes are cut off when the budget is spent, and a check that ignores cancellation is abandoned.
+- A target still running when the budget ends is `SCAN_FAILED` (timed out): advisory allows with a warning, enforce blocks.
+- The plugin entry point has a separate 85 s watchdog. If anything still holds the process (stdin never closing, a hung import), the watchdog answers on its own: block in strict mode, allow in advisory. Once the hook has answered, the process exits explicitly so an abandoned socket cannot keep it alive past 90 s.
+- The 90 s hook timeout leaves 30 s over the default budget and 5 s over the watchdog for Node start-up and exit.
+
+What is not covered: if the operating system stalls the process for more than 90 s, or Claude Code kills the hook for another reason, Claude Code runs the command (see the table above).
+
+## Scan statuses
+
+Every hook message ends with `linkvet status: <STATUS>`.
+
+| Status | Meaning | Advisory | Enforce (`strict_mode`) |
+| --- | --- | --- | --- |
+| `HIGH_RISK` | Target scored at the BS level (60+). | Block | Block |
+| `WARN` | Target scored suspicious (25 to 59). | Allow with warning (block if `block_on=suspicious`) | Same as advisory |
+| `SCAN_FAILED` | The check errored, timed out, or ran out of the shared deadline, or the hook could not run (watchdog, Node guard). | Allow with warning | Block |
+| `NOT_COVERED` | The hook recognised an install, clone or remote script it cannot screen. | Allow with warning | Block |
+| `UNKNOWN` | The hook payload could not be read, or a report carried an explicit unknown status. The current engine does not produce an unknown verdict itself. | Allow (warning for invalid JSON) | Block |
+| (no message) | Screened and clean, or not an install. | Allow | Allow |
+
+## Coverage
+
+`test/coverage-matrix.test.ts` is the regression matrix. Each row is a harmless command and the class the hook must give it: screened, `NOT_COVERED`, or ignored.
+
+Now reported as `NOT_COVERED` (they passed silently before this change):
+
+- `sh -c "$(curl …)"` and `bash <(curl …)`
+- a downloaded file run by a later command: `curl -o i.sh URL && sh i.sh`, `curl -O …; bash install.sh`, `wget URL && ./install.sh`
+- decoded or generated script piped to a shell or interpreter: `base64 -d | sh`, `printf '\x..' | sh`, `rev | sh`, `python3 gen.py | sh`
+- installs inside inline code strings: `python -c "os.system('pip install …')"`, `node -e "execSync('npm i …')"`
+- `xargs npm install` and similar, where packages come from stdin
+- package names or commands filled in at run time: `npm install $P`, `npm install $(cat list)`, `$(echo npm) install …`
+- `npm exec`, `npm x`, `npm create`, `npm init <pkg>`, `yarn global add`, `bun x`, `deno run npm:`
+- package managers LinkVet does not query: `apt`, `apt-get`, `aptitude`, `yum`, `dnf`, `zypper`, `apk add`, `pacman -S`, `brew`, `port`, `snap`, `flatpak`, `choco`, `winget`, `scoop`, `nuget`, `conda`, `mamba`, `micromamba`, `composer require`, `dotnet add package`, `dotnet tool install`, `gem`, `cargo`, `go install`, `gh repo clone`, `uvx`, `pipx`, `uv add`, `poetry add` (the last nine were already covered)
+
+Known gaps. These run code or fetch packages and the hook says nothing, in both modes:
+
+| Command shape | Why |
+| --- | --- |
+| `sh ./install.sh`, `./install.sh`, `source setup.sh`, `cat install.sh \| sh` | Local script; the hook does not read files. |
+| `make install`, `npm run …`, other build tools | Recipes and scripts are not read. |
+| `npm install`, `npm ci`, `pip install -r requirements.txt`, `pip install -e .` | Manifest or lockfile installs; dependencies are not read. |
+| `python -c "subprocess.run(['pip', 'install', 'x'])"` | Argument lists inside code are not parsed. |
+| `curl -o a.sh URL && mv a.sh b.sh && sh b.sh` | The download is renamed before it runs. |
+| Aliases, shell functions, and variables set in an earlier Bash call | The hook sees one command string, not the shell's state. |
+| Commands run by tools other than Bash (MCP tools, other plugins, file edits that a later build executes) | The hook matches the Bash tool only. |
+
+Coverage is not measured against the accuracy benchmark in `bench/`; that benchmark scores verdicts, not shell parsing, and was not changed here.
+
+## When the hook cannot start
+
+Question from the hardening brief: can the plugin report or prevent an inactive security hook without an additional trusted enforcement mechanism? Answer: it can report some cases and, in strict mode, prevent a few. It cannot make itself fail-closed.
+
+The plugin adds `scripts/node-guard.sh`, a POSIX `sh` script that needs no Node:
+
+- `SessionStart`: if `node` is missing, older than 20, or the bundled runtime is missing, it shows a warning to the user (`systemMessage`) and to Claude (`additionalContext`). It never blocks.
+- `PreToolUse` on Bash, beside the main hook: in strict mode (`strict_mode`, or `LINKVET_HOOK_MODE` set to anything but `advisory`) it blocks every Bash command while one of those conditions holds. In advisory mode it exits 0 silently.
+
+What still fails open, in both modes:
+
+| Situation | Result |
+| --- | --- |
+| `sh` cannot start (for example Windows without Git Bash, where Claude Code falls back to PowerShell) | Neither hook runs. Nothing reports or blocks. |
+| Plugin disabled or uninstalled, hooks turned off in settings | No hook runs. |
+| Hook killed at its 90 s timeout | Command runs. |
+| `node` present but broken in a way the version check does not catch | The entry point catches runtime errors and decides by mode; a crash before that runs the command. |
+| A plugin that finishes loading after the session starts | The session-start warning can miss the first prompt (documented Claude Code behaviour). |
+
+Fail-closed protection needs an enforcement point the agent and the plugin cannot switch off, for example an administrator-managed Claude Code settings file that registers its own `PreToolUse` hook with `"onFailure": "block"`, pointing at a LinkVet install the administrator controls, or an OS-level sandbox or network policy. That is outside this plugin. Check the Claude Code settings documentation for your version for the managed-settings options that apply.
+
+## Supported deployment
+
+- macOS or Linux. Windows is untested; the guard needs Git Bash there.
+- Claude Code 2.1.275 or later. `onFailure` in a managed hook needs 2.1.295 or later.
+- Node.js 20 or later on the `PATH` Claude Code gives hooks. That `PATH` can differ from your terminal's, for example when Claude Code is started from an IDE or a version manager sets `node` up only in interactive shells.
+- `sh` on that `PATH`.
+- Outbound HTTPS to the hosts in the plugin README, or checks fail (`SCAN_FAILED`).
+
+## Health check
+
+After installing or changing the setup:
+
+1. Start a new Claude Code session. There must be no "LinkVet hook is inactive" warning.
+2. Ask Claude to run `npm install lodahs --dry-run`. It must be blocked with `linkvet status: HIGH_RISK`.
+3. In strict mode, ask Claude to run `npm --prefix ./x install left-pad --dry-run`. It must be blocked with `linkvet status: NOT_COVERED`.
+4. For a full record, run `docs/claude-integration/validate-live.sh <commit>` (see VALIDATION.md).

@@ -1,5 +1,8 @@
+import { setMaxListeners } from "node:events";
+
+import { envVar } from "./brand.js";
+import { defaultDeps, type Deps } from "./deps.js";
 import { checkLink } from "./engine.js";
-import type { Deps } from "./deps.js";
 import { errorMessage } from "./errors.js";
 import {
   classifyCommand,
@@ -10,6 +13,7 @@ import {
   resolveHookPolicy,
   uncoveredAction,
   verdictAction,
+  withStatus,
   type PolicyEffect,
 } from "./hook-policy.js";
 
@@ -24,6 +28,42 @@ export interface HookOptions {
    */
   policy?: { mode?: string; block?: string };
   env?: NodeJS.ProcessEnv;
+  /**
+   * Total time, in milliseconds, that every target of one command shares.
+   * Overrides `LINKVET_HOOK_DEADLINE_MS`. Defaults to 60 000, and must stay
+   * at or below 80 000 so the hook decides before the plugin's 90 s timeout.
+   */
+  deadlineMs?: number;
+}
+
+/** Default aggregate screening budget for one hook call. */
+export const DEFAULT_HOOK_DEADLINE_MS = 60_000;
+/**
+ * Upper bound for the aggregate budget. The plugin registers the hook with a
+ * 90 s timeout, and Claude Code treats a timed-out PreToolUse hook as a
+ * non-blocking error, so the hook must answer well before then.
+ */
+export const MAX_HOOK_DEADLINE_MS = 80_000;
+const SCREEN_CONCURRENCY = 4;
+
+/** Raised when the shared screening budget runs out before a target's check finishes. */
+export class HookDeadlineError extends Error {
+  constructor(deadlineMs: number) {
+    super(`The hook's screening deadline of ${formatSeconds(deadlineMs)} ran out before this check finished.`);
+    // isTimeoutError() keys on this name, so a deadline counts as a timeout.
+    this.name = "TimeoutError";
+  }
+}
+
+export function resolveHookDeadline(explicit: number | undefined, env: NodeJS.ProcessEnv): { ok: true; deadlineMs: number } | { ok: false; message: string } {
+  const name = envVar("HOOK_DEADLINE_MS");
+  const raw = explicit !== undefined ? String(explicit) : env[name];
+  if (raw === undefined || raw.trim() === "") return { ok: true, deadlineMs: DEFAULT_HOOK_DEADLINE_MS };
+  const value = Number(raw.trim());
+  if (!Number.isInteger(value) || value < 1 || value > MAX_HOOK_DEADLINE_MS) {
+    return { ok: false, message: `${name} must be a whole number of milliseconds from 1 to ${MAX_HOOK_DEADLINE_MS} (got ${JSON.stringify(raw)}).` };
+  }
+  return { ok: true, deadlineMs: value };
 }
 
 interface PayloadRead {
@@ -49,13 +89,16 @@ export async function runHook(stdin: string, options: HookOptions = {}): Promise
   const stderr = options.stderr ?? ((chunk) => process.stderr.write(chunk));
   const stdout = options.stdout ?? ((chunk) => process.stdout.write(chunk));
   const payload = readPayload(stdin);
+  const env = options.env ?? process.env;
   const resolved = resolveHookPolicy({
     mode: options.policy?.mode,
     block: options.policy?.block,
-    env: options.env ?? process.env,
+    env,
   });
+  const deadline = resolveHookDeadline(options.deadlineMs, env);
   const reasons: string[] = [];
-  const note = (effect: PolicyEffect): void => {
+  const note = (raw: PolicyEffect): void => {
+    const effect = withStatus(raw);
     if (effect.text) stderr(`${effect.text}\n`);
     if (!effect.deny) return;
     reasons.push(effect.text);
@@ -76,6 +119,10 @@ export async function runHook(stdin: string, options: HookOptions = {}): Promise
     return finish(2);
   }
   const policy = resolved.policy;
+  if (!deadline.ok) {
+    note(invalidPolicyAction(deadline.message));
+    return finish(2);
+  }
   if (payload.malformed) {
     const effect = malformedAction(policy, payload.malformed);
     note(effect);
@@ -84,15 +131,83 @@ export async function runHook(stdin: string, options: HookOptions = {}): Promise
 
   const coverage = classifyCommand(payload.command);
   for (const segment of coverage.uncovered) note(uncoveredAction(policy, segment));
-  for (const target of coverage.targets) {
-    try {
-      const report = await checkLink(target, options.deps);
-      note(verdictAction(policy, report));
-    } catch (err) {
-      note(failureAction(policy, target, errorMessage(err), isTimeoutError(err)));
-    }
-  }
+  const outcomes = await screenTargets(coverage.targets, options.deps, deadline.deadlineMs);
+  coverage.targets.forEach((target, index) => {
+    const outcome = outcomes[index]!;
+    if (outcome.ok) note(verdictAction(policy, outcome.report));
+    else note(failureAction(policy, target, errorMessage(outcome.error), isTimeoutError(outcome.error)));
+  });
   return finish(reasons.length > 0 ? 2 : 0);
+}
+
+type ScreenOutcome = { ok: true; report: Awaited<ReturnType<typeof checkLink>> } | { ok: false; error: unknown };
+
+/**
+ * Checks every target against one shared deadline. Targets run a few at a
+ * time, and each one races the same budget, so ten slow targets cannot use
+ * ten budgets. Outbound requests, DNS lookups and TLS probes are cut off when
+ * the budget runs out, and any target still running is reported as timed out.
+ * Results keep the order of `targets`.
+ */
+export async function screenTargets(targets: string[], deps: Partial<Deps> | undefined, deadlineMs: number): Promise<ScreenOutcome[]> {
+  if (targets.length === 0) return [];
+  const controller = new AbortController();
+  // Every request of every target listens on this one signal.
+  setMaxListeners(0, controller.signal);
+  const timer = setTimeout(() => controller.abort(new HookDeadlineError(deadlineMs)), deadlineMs);
+  const expired = new Promise<never>((_, reject) => {
+    controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true });
+  });
+  expired.catch(() => undefined);
+  const bounded = boundedDeps(defaultDeps(deps ?? {}), controller.signal, expired);
+  const outcomes: ScreenOutcome[] = new Array<ScreenOutcome>(targets.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < targets.length) {
+      const index = next;
+      next += 1;
+      try {
+        if (controller.signal.aborted) throw controller.signal.reason;
+        const report = await Promise.race([checkLink(targets[index]!, bounded), expired]);
+        outcomes[index] = { ok: true, report };
+      } catch (error) {
+        // Once the budget is gone, report the deadline rather than whatever the
+        // aborted request happened to throw.
+        outcomes[index] = { ok: false, error: controller.signal.aborted ? controller.signal.reason : error };
+      }
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: Math.min(SCREEN_CONCURRENCY, targets.length) }, worker));
+  } finally {
+    clearTimeout(timer);
+  }
+  return outcomes;
+}
+
+function boundedDeps(base: Deps, signal: AbortSignal, expired: Promise<never>): Deps {
+  return {
+    ...base,
+    fetch: (input, init) => base.fetch(input, { ...init, signal: anySignal(init?.signal, signal) }),
+    resolveHost: (host) => Promise.race([base.resolveHost(host), expired]),
+    inspectTls: (host) => Promise.race([base.inspectTls(host), expired]),
+  };
+}
+
+/** AbortSignal.any() needs Node 20.3; this works on every Node 20. */
+function anySignal(first: AbortSignal | null | undefined, second: AbortSignal): AbortSignal {
+  if (!first) return second;
+  if (first.aborted) return first;
+  if (second.aborted) return second;
+  const controller = new AbortController();
+  const forward = (source: AbortSignal) => () => controller.abort(source.reason);
+  first.addEventListener("abort", forward(first), { once: true });
+  second.addEventListener("abort", forward(second), { once: true });
+  return controller.signal;
+}
+
+function formatSeconds(ms: number): string {
+  return `${Number((ms / 1000).toFixed(3))} s`;
 }
 
 function readPayload(stdin: string): PayloadRead {

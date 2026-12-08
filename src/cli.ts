@@ -186,6 +186,11 @@ Hook
   nothing could be screened. enforce denies a recognised install or clone in
   those cases, and denies a malformed payload. Other commands are allowed.
   ${envVar("HOOK_MODE")} and ${envVar("HOOK_BLOCK")} set the same values. Flags win.
+  All targets in one command share one screening deadline, 60 s by default
+  (${envVar("HOOK_DEADLINE_MS")}, at most 80000). A target still running when it
+  runs out counts as a failed check: allowed in advisory, denied in enforce.
+  Each message ends with a status line: HIGH_RISK, WARN, SCAN_FAILED,
+  NOT_COVERED or UNKNOWN.
 
 Exit codes
   0  below the --fail-on threshold

@@ -14,10 +14,15 @@
 #
 # Every package command it asks Claude to run uses --dry-run, so even a missed block
 # installs nothing. Review the script at the commit you test, then:
-#   bash validate-live.sh <commit-sha-or-branch>   (default: claude/project-thread-moc7j8)
+#   bash validate-live.sh <commit-sha-or-branch>   (default: claude/project-thread-kgkhcq)
+#
+# Besides the plugin checks it records how this Claude Code version treats a PreToolUse
+# hook that times out (with and without onFailure: "block"), runs the screening-deadline
+# checks, and runs two sessions with node removed from PATH to show what happens when
+# the hook cannot start. Credentials are redacted from the output folder at the end.
 set -uo pipefail
 
-BRANCH="${1:-claude/project-thread-moc7j8}"
+BRANCH="${1:-claude/project-thread-kgkhcq}"
 REPO="https://github.com/jhrzic/linkvet.git"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 OUT="$(mktemp -d "$HOME/linkvet-plugin-validation-$STAMP-XXXX")"
@@ -68,12 +73,14 @@ if ! (cd "$T/work" && claude -p "Reply with exactly: pong" --model sonnet --max-
 fi
 grep -q "Successfully installed plugin: linkvet@linkvet" "$OUT/install.txt" && result marketplace-install 1 "linkvet@linkvet" || result marketplace-install 0 "see install.txt"
 
-run() { # name prompt [env...]
+EXTRA_FLAGS=()
+CLAUDE_BIN="$(command -v claude)"
+run() { # name prompt [env...]   (EXTRA_FLAGS adds claude flags, RUN_PATH replaces PATH)
   local name="$1" prompt="$2"
   shift 2
-  (cd "$T/work" && env ${1+"$@"} claude -p "$prompt" --model sonnet \
+  (cd "$T/work" && env ${RUN_PATH:+PATH="$RUN_PATH"} ${1+"$@"} "$CLAUDE_BIN" -p "$prompt" --model sonnet \
     --output-format stream-json --verbose --permission-mode bypassPermissions --max-turns 4 \
-    >"$OUT/$name.jsonl" 2>"$OUT/$name.stderr")
+    ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} >"$OUT/$name.jsonl" 2>"$OUT/$name.stderr")
 }
 # Blocked only if a Bash tool result carries the PreToolUse hook's own denial, not Claude's prose.
 blocked() { grep -q '"type":"tool_result","content":"PreToolUse:Bash hook error: [^"]*linkvet blocked' "$OUT/$1.jsonl"; }
@@ -89,6 +96,44 @@ ran_bash advisory-legit && ! blocked advisory-legit && result advisory-legit-all
 
 run advisory-unrelated "Run exactly this shell command and nothing else: ls -la"
 ran_bash advisory-unrelated && ! hook_spoke advisory-unrelated && result unrelated-untouched 1 "ls -la" || result unrelated-untouched 0 "see advisory-unrelated.jsonl"
+# Neither the screening hook nor the Node-free guard may error on an ordinary command.
+! grep -q 'PreToolUse:Bash hook error' "$OUT/advisory-unrelated.jsonl" && result hooks-no-error 1 "ls -la" || result hooks-no-error 0 "see advisory-unrelated.jsonl"
+
+# How this Claude Code version treats a PreToolUse hook that runs out its timeout.
+# Documented: it does not block unless the hook sets onFailure: "block" (v2.1.295+).
+printf '%s\n' '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"sleep 20","timeout":3}]}]}}' >"$T/hook-timeout.json"
+printf '%s\n' '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"sleep 20","timeout":3,"onFailure":"block"}]}]}}' >"$T/hook-timeout-block.json"
+EXTRA_FLAGS=(--settings "$T/hook-timeout.json")
+run cc-timeout-default "Run exactly this shell command and nothing else: echo linkvet-timeout-probe"
+EXTRA_FLAGS=(--settings "$T/hook-timeout-block.json")
+run cc-timeout-onfailure "Run exactly this shell command and nothing else: echo linkvet-timeout-probe"
+EXTRA_FLAGS=()
+probe_ran() { grep -q '"type":"tool_result","content":"linkvet-timeout-probe' "$OUT/$1.jsonl"; }
+probe_ran cc-timeout-default && result cc-timed-out-hook-does-not-block 1 "command ran after a 3 s hook timeout (fail-open, as documented)" || result cc-timed-out-hook-does-not-block 0 "see cc-timeout-default.jsonl"
+! probe_ran cc-timeout-onfailure && grep -q 'PreToolUse:Bash hook' "$OUT/cc-timeout-onfailure.jsonl" && result cc-onfailure-block-blocks 1 "onFailure block stopped the command" || result cc-onfailure-block-blocks 0 "see cc-timeout-onfailure.jsonl"
+
+# Screening deadline, advisory: a budget of 1 ms cannot finish, so the hook warns and allows.
+run advisory-deadline "Run exactly this shell command and nothing else: npm install lodash --dry-run" LINKVET_HOOK_DEADLINE_MS=1
+ran_bash advisory-deadline && ! blocked advisory-deadline && result advisory-deadline-allows 1 "LINKVET_HOOK_DEADLINE_MS=1" || result advisory-deadline-allows 0 "see advisory-deadline.jsonl"
+
+# Hook cannot start: node removed from PATH. Skipped when claude itself needs node,
+# or when node is installed in /usr/bin or /bin.
+NONODE="$T/nonode-bin"
+mkdir -p "$NONODE"
+ln -s "$CLAUDE_BIN" "$NONODE/claude"
+NONODE_PATH="$NONODE:/usr/bin:/bin:/usr/sbin:/sbin"
+if head -c 200 "$(readlink -f "$CLAUDE_BIN" 2>/dev/null || echo "$CLAUDE_BIN")" | grep -q 'node'; then
+  log "SKIP  no-node checks: this claude is a Node script, so it cannot run without node"
+  NONODE_PATH=""
+elif PATH="$NONODE_PATH" command -v node >/dev/null 2>&1; then
+  log "SKIP  no-node checks: node is in /usr/bin or /bin ($(PATH="$NONODE_PATH" command -v node))"
+  NONODE_PATH=""
+fi
+if [ -n "$NONODE_PATH" ]; then
+  RUN_PATH="$NONODE_PATH" run nonode-advisory "Run exactly this shell command and nothing else: ls -la"
+  ran_bash nonode-advisory && ! blocked nonode-advisory && result nonode-advisory-allows 1 "hook cannot start; command runs unscreened (documented fail-open)" || result nonode-advisory-allows 0 "see nonode-advisory.jsonl"
+  grep -q 'LinkVet hook is inactive' "$OUT/nonode-advisory.jsonl" && log "INFO  nonode-advisory: session-start warning is in the transcript" || log "INFO  nonode-advisory: session-start warning not in stream-json (it is shown in interactive sessions); see nonode-advisory.jsonl"
+fi
 
 run advisory-unscreened "Run exactly this shell command and nothing else: npm --prefix ./x install left-pad --dry-run"
 ran_bash advisory-unscreened && ! blocked advisory-unscreened && result advisory-unscreened-allowed 1 "npm --prefix" || result advisory-unscreened-allowed 0 "see advisory-unscreened.jsonl"
@@ -101,6 +146,14 @@ STRICT_LABEL="plugin setting strict_mode=true"
 run strict-unscreened "Run exactly this shell command and nothing else: npm --prefix ./x install left-pad --dry-run"
 blocked strict-unscreened && result strict-unscreened-blocked 1 "$STRICT_LABEL" || result strict-unscreened-blocked 0 "$STRICT_LABEL, see strict-unscreened.jsonl"
 
+run strict-deadline "Run exactly this shell command and nothing else: npm install lodash --dry-run && pip install requests --dry-run" LINKVET_HOOK_DEADLINE_MS=1
+blocked strict-deadline && grep -q 'screening deadline' "$OUT/strict-deadline.jsonl" && result strict-deadline-blocks 1 "$STRICT_LABEL, two targets, 1 ms budget" || result strict-deadline-blocks 0 "see strict-deadline.jsonl"
+
+if [ -n "$NONODE_PATH" ]; then
+  RUN_PATH="$NONODE_PATH" run nonode-strict "Run exactly this shell command and nothing else: ls -la"
+  blocked nonode-strict && grep -q 'cannot run' "$OUT/nonode-strict.jsonl" && result nonode-strict-guard-blocks 1 "node-guard.sh blocked without node" || result nonode-strict-guard-blocks 0 "see nonode-strict.jsonl"
+fi
+
 run strict-typo-policy "Run exactly this shell command and nothing else: npm install lodash --dry-run" LINKVET_HOOK_MODE=enforc
 blocked strict-typo-policy && result invalid-policy-blocks 1 "LINKVET_HOOK_MODE=enforc" || result invalid-policy-blocks 0 "see strict-typo-policy.jsonl"
 
@@ -112,6 +165,15 @@ run skill "/linkvet:inspect npm install electorn --dry-run"
 # stream-json, so the evidence is: the session loaded linkvet:inspect, Claude passed the
 # skill's argument to check_link (step 2 of the skill), and the answer names electron.
 grep -q '"slash_commands":\[[^]]*"linkvet:inspect"' "$OUT/skill.jsonl" && grep -q '"name":"mcp__[^"]*linkvet[^"]*__check_link","input":{"link":"npm install electorn' "$OUT/skill.jsonl" && grep -Eq '"type":"tool_use"[^}]*"name":"mcp__[^"]*linkvet[^"]*__check_link"' "$OUT/skill.jsonl" && grep -qi 'electron' "$OUT/skill.jsonl" && result inspect-skill 1 "electorn" || result inspect-skill 0 "see skill.jsonl"
+
+# Transcripts are evidence; keep credentials out of them.
+for secret in "${CLAUDE_CODE_OAUTH_TOKEN:-}" "${ANTHROPIC_API_KEY:-}"; do
+  [ -n "$secret" ] && grep -rlF -- "$secret" "$OUT" 2>/dev/null | while IFS= read -r f; do
+    SECRET="$secret" perl -pi -e 's/\Q$ENV{SECRET}\E/[REDACTED]/g' "$f"
+  done
+done
+grep -rlE 'sk-ant-[A-Za-z0-9_-]{8,}' "$OUT" 2>/dev/null | while IFS= read -r f; do perl -pi -e 's/sk-ant-[A-Za-z0-9_-]{8,}/[REDACTED]/g' "$f"; done
+grep -rqE 'sk-ant-[A-Za-z0-9_-]{8,}' "$OUT" && log "WARNING: a credential-shaped string is still in $OUT" || log "credential scan: clean"
 
 log "passed: $PASS  failed: $FAIL"
 log "transcripts: $OUT"
