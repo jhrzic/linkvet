@@ -78,9 +78,10 @@ Weights are added and capped at 100.
 
 | Score | JSON `verdict` | On screen |
 | --- | --- | --- |
-| 0–24 | `legit` | Legit |
-| 25–59 | `suspicious` | Suspicious |
-| 60–100 | `high` | BS |
+| 0 | `legit` | No risk signals found (risk 0/100) |
+| 1–24 | `legit` | Legit (risk …/100) |
+| 25–59 | `suspicious` | Suspicious (risk …/100) |
+| 60–100 | `high` | BS (risk …/100) |
 
 Info rows are shown and do not add weight. The signal list is in [docs/signals.md](docs/signals.md). Pattern rules live in [`rules/`](rules/) and are the way to add a new phrase. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -182,5 +183,16 @@ The product name is [`brand.json`](brand.json) plus `package.json` `name` and `b
 - [Changelog](CHANGELOG.md)
 - [Branch protection](docs/branch-protection.md)
 - [Releasing](docs/releasing.md)
+
+## Contributors
+
+Thanks to the people helping build LinkVet:
+
+- [Siddharth Srivastava](https://github.com/sidsri14) (@sidsri14) — install-script allowlist ([#6](https://github.com/jhrzic/linkvet/issues/6), PR [#19](https://github.com/jhrzic/linkvet/pull/19), in review)
+- [Zyad Haddad](https://github.com/Trighap52) (@Trighap52) — registry lookup cache ([#14](https://github.com/jhrzic/linkvet/issues/14), PR [#55](https://github.com/jhrzic/linkvet/pull/55), in review)
+
+New here? See [CONTRIBUTING.md](CONTRIBUTING.md) and [good first issues](https://github.com/jhrzic/linkvet/labels/good%20first%20issue).
+
+## License
 
 MIT, © LinkVet contributors.

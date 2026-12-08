@@ -1,5 +1,20 @@
 import { PRODUCT_NAME } from "./brand.js";
-import type { Report } from "./types.js";
+import type { Report, Verdict } from "./types.js";
+
+/** Human-readable verdict line for terminal output (JSON keeps `verdictLabel` unchanged). */
+export function verdictDisplayLine(verdict: Verdict, risk: number): string {
+  const riskPart = `risk ${risk}/100`;
+  if (verdict === "legit" && risk === 0) {
+    return `No risk signals found (${riskPart})`;
+  }
+  if (verdict === "high") {
+    return `BS (${riskPart})`;
+  }
+  if (verdict === "suspicious") {
+    return `Suspicious (${riskPart})`;
+  }
+  return `Legit (${riskPart})`;
+}
 
 export function formatReport(report: Report, color: boolean): string {
   const paint = (text: string, code: string) => (color ? `\u001b[${code}m${text}\u001b[0m` : text);
@@ -9,7 +24,7 @@ export function formatReport(report: Report, color: boolean): string {
     "",
     `${pad("Target")} ${report.target.url ?? report.input}`,
     `${pad("Kind")} ${report.target.kind}`,
-    `${pad("Verdict")} ${paint(report.verdictLabel, tone)} ${paint(`(${report.risk}/100)`, "2")}`,
+    `${pad("Verdict")} ${paint(verdictDisplayLine(report.verdict, report.risk), tone)}`,
     "",
     paint("Summary", "1"),
     wrap(report.summary),
