@@ -37981,7 +37981,7 @@ var SHELL_BINS = /* @__PURE__ */ new Set(["bash", "sh", "zsh", "dash", "ash", "k
 function hidesInstall(segment, depth) {
   if (depth > 3) return true;
   if (extractTargetsFromShell(segment).length > 0) return true;
-  if (pipedInstallerMissed(segment)) return true;
+  if (pipedInstallerMissed(segment, depth)) return true;
   const words = stripWrappers(shellWords(segment));
   const body = shellEvalBody(words);
   if (body !== null) return hidesInstall(body, depth + 1);
@@ -37995,31 +37995,56 @@ function hidesInstall(segment, depth) {
 }
 var DOWNLOAD_WORDS = ["curl", "wget", "iwr", "irm"];
 var PIPE_SHELLS = /* @__PURE__ */ new Set(["sh", "bash", "zsh", "dash", "python", "python3", "node", "perl", "ruby", "pwsh", "powershell", "iex"]);
-function pipedInstallerMissed(segment) {
-  if (!hasAnyWord(segment, DOWNLOAD_WORDS)) return false;
+function pipedInstallerMissed(segment, depth) {
   if (extractTargetsFromShell(segment).length > 0) return false;
-  return pipeTargetsShell(segment);
+  const stages = pipeStages(segment);
+  for (let i = 1; i < stages.length; i += 1) {
+    if (!PIPE_SHELLS.has(commandBase(stages[i]))) continue;
+    if (stages.slice(0, i).some((stage) => stageDownloads(stage, depth) || feedsScript(stage, depth))) return true;
+  }
+  return false;
+}
+function commandBase(stage) {
+  return binBase(stripWrappers(shellWords(stage))[0] ?? "");
+}
+function stageDownloads(stage, depth) {
+  if (depth > 3) return true;
+  if (DOWNLOAD_WORDS.includes(commandBase(stage))) return true;
+  if (hasAnyWord(unquotedText(stage), DOWNLOAD_WORDS)) return true;
+  return substitutionBodies(stage).some((body) => pipeStages(body).some((inner) => stageDownloads(inner, depth + 1)));
+}
+function feedsScript(stage, depth) {
+  const args = stripWrappers(shellWords(stage)).slice(1);
+  if (args.some((arg) => hidesInstall(arg, depth + 1))) return true;
+  return args.length > 1 && hidesInstall(args.join(" "), depth + 1);
 }
 function hasAnyWord(input2, words) {
   const lower = input2.toLowerCase();
   return words.some((word) => wordAt(lower, word) >= 0);
 }
-function pipeTargetsShell(segment) {
-  const lower = segment.toLowerCase();
-  let from = 0;
-  while (from < lower.length) {
-    const pipe2 = lower.indexOf("|", from);
-    if (pipe2 < 0) return false;
-    const after = lower[pipe2 + 1] === "&" && lower[pipe2 - 1] !== "|" ? pipe2 + 2 : pipe2 + 1;
-    let index = skipSpaces(lower, after);
-    if (isWordAt(lower, index, "sudo")) {
-      const after2 = index + 4;
-      if (after2 < lower.length && isSpace(lower[after2])) index = skipSpaces(lower, after2);
+function unquotedText(input2) {
+  let out = "";
+  let quote = null;
+  for (let i = 0; i < input2.length; i += 1) {
+    const char = input2[i];
+    if (quote) {
+      if (char === quote) quote = null;
+      out += " ";
+      continue;
     }
-    if (PIPE_SHELLS.has(readWord(lower, index))) return true;
-    from = pipe2 + 1;
+    if (char === "'" || char === '"') {
+      quote = char;
+      out += " ";
+      continue;
+    }
+    if (char === "\\" && i + 1 < input2.length) {
+      out += input2[i + 1];
+      i += 1;
+      continue;
+    }
+    out += char;
   }
-  return false;
+  return out;
 }
 function wordAt(input2, word) {
   let from = 0;
@@ -38037,22 +38062,9 @@ function isWordAt(input2, index, word) {
   const end = index + word.length;
   return before && (end >= input2.length || !isWordChar(input2[end]));
 }
-function readWord(input2, index) {
-  let end = index;
-  while (end < input2.length && isWordChar(input2[end])) end += 1;
-  return input2.slice(index, end);
-}
-function skipSpaces(input2, index) {
-  let cursor = index;
-  while (cursor < input2.length && isSpace(input2[cursor])) cursor += 1;
-  return cursor;
-}
 function isWordChar(char) {
   const code = char.charCodeAt(0);
   return code >= 48 && code <= 57 || code >= 65 && code <= 90 || code >= 97 && code <= 122 || code === 95;
-}
-function isSpace(char) {
-  return char === " " || char === "	" || char === "\n" || char === "\r" || char === "\f" || char === "\v";
 }
 function shellEvalBody(words) {
   const base = binBase(words[0] ?? "");
@@ -38199,6 +38211,19 @@ function directRemoteInstall(words) {
 function remotePackages(words) {
   return packageArgs(words).filter((spec) => spec !== PRODUCT_NAME && spec !== "-y" && spec !== "--yes");
 }
+var WRAPPER_VALUE_OPTIONS = {
+  sudo: /* @__PURE__ */ new Set(["-u", "--user", "-g", "--group", "-C", "--close-from", "-D", "--chdir", "-h", "--host", "-p", "--prompt", "-r", "--role", "-t", "--type", "-T", "--command-timeout", "-U", "--other-user"]),
+  time: /* @__PURE__ */ new Set(["-f", "--format", "-o", "--output"]),
+  nice: /* @__PURE__ */ new Set(["-n", "--adjustment"])
+};
+var ENV_VALUE_OPTIONS = /* @__PURE__ */ new Set(["-u", "--unset", "-C", "--chdir"]);
+function skipOptions(words, valueOptions) {
+  while (words[0]?.startsWith("-")) {
+    const option = words.shift();
+    if (option === "--") return;
+    if (valueOptions?.has(option) && words.length > 0) words.shift();
+  }
+}
 function stripWrappers(words) {
   const out = [...words];
   for (let guard = 0; guard < 8 && out.length > 0; guard += 1) {
@@ -38209,12 +38234,15 @@ function stripWrappers(words) {
     }
     if (base === "sudo" || base === "command" || base === "time" || base === "nohup" || base === "nice") {
       out.shift();
-      while (out[0]?.startsWith("-")) out.shift();
+      skipOptions(out, WRAPPER_VALUE_OPTIONS[base]);
       continue;
     }
     if (base === "env") {
       out.shift();
-      while (out[0] && (out[0].startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(out[0]))) out.shift();
+      while (out[0] && (out[0].startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(out[0]))) {
+        const option = out.shift();
+        if (ENV_VALUE_OPTIONS.has(option) && out.length > 0) out.shift();
+      }
       continue;
     }
     break;
