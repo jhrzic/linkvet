@@ -3,8 +3,9 @@
 #
 # The throwaway config does not share your normal sign-in. Before running, create a
 # token with `claude setup-token` and `export CLAUDE_CODE_OAUTH_TOKEN=<token>` in this
-# shell (or export ANTHROPIC_API_KEY). Sessions use `--model sonnet`, so a non-Claude
-# default model in your own settings does not apply.
+# shell (or export ANTHROPIC_API_KEY). Sessions use `--model sonnet` and the script
+# unsets ANTHROPIC_AUTH_TOKEN, ANTHROPIC_BASE_URL and ANTHROPIC_MODEL, so a proxy or a
+# non-Claude default model in your own setup does not apply.
 # It installs the plugin from this branch into a throwaway config, runs real prompts,
 # and writes the raw stream-json transcripts plus a PASS/FAIL summary to
 # ~/linkvet-plugin-validation-<timestamp>/. Everything runs in an isolated
@@ -45,6 +46,10 @@ result validate-marketplace "$([ $? -eq 0 ] && echo 1 || echo 0)" "see validate-
 
 # Marketplace install in an isolated config, pinned to the commit under test.
 export CLAUDE_CONFIG_DIR="$T/cc"
+# A proxy or router set up in the shell profile would otherwise carry these sessions
+# away from Anthropic and override CLAUDE_CODE_OAUTH_TOKEN, so the test would not
+# measure the plugin. ANTHROPIC_API_KEY is kept and goes to Anthropic directly.
+unset ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_MODEL
 mkdir -p "$CLAUDE_CONFIG_DIR"
 {
   # Add the marketplace from the checkout pinned to $REF. `owner/repo@ref` accepts a
