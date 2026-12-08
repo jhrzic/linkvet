@@ -7,28 +7,51 @@ import type { Deps } from "./deps.js";
 export interface HookOptions {
   deps?: Partial<Deps>;
   stderr?: (chunk: string) => void;
+  stdout?: (chunk: string) => void;
 }
 
-/** Claude Code PreToolUse helper. Exit 2 blocks a high-risk clone or install. Transport errors do not block. */
+function isCursorShellPayload(stdin: string): boolean {
+  return /"command"\s*:/.test(stdin) && !/"tool_input"\s*:/.test(stdin);
+}
+
+/** Claude Code or Cursor shell hook. Exit 2 blocks a high-risk clone or install. Transport errors do not block. */
 export async function runHook(stdin: string, options: HookOptions = {}): Promise<number> {
   const stderr = options.stderr ?? ((chunk) => process.stderr.write(chunk));
+  const stdout = options.stdout ?? ((chunk) => process.stdout.write(chunk));
   let command = "";
+  let cursor = false;
   try {
-    const payload = stdin.trim() ? JSON.parse(stdin) as { tool_input?: { command?: string; cmd?: string } } : {};
-    command = payload.tool_input?.command || payload.tool_input?.cmd || "";
+    const payload = stdin.trim() ? JSON.parse(stdin) as { command?: unknown; tool_input?: { command?: unknown; cmd?: unknown } } : {};
+    const claudeCommand = [payload.tool_input?.command, payload.tool_input?.cmd]
+      .find((value): value is string => typeof value === "string" && value !== "");
+    command = claudeCommand || (typeof payload.command === "string" ? payload.command : "");
+    cursor = typeof payload.command === "string" && !claudeCommand;
   } catch {
     stderr(`${PRODUCT_NAME} hook: could not parse stdin, allowing the command\n`);
+    if (isCursorShellPayload(stdin)) {
+      stdout(`${JSON.stringify({ permission: "allow" })}\n`);
+    }
     return 0;
   }
+  const blockedReasons: string[] = [];
+  const finish = (code: number): number => {
+    if (cursor) {
+      const response = code === 2
+        ? { permission: "deny", user_message: blockedReasons.join("\n") }
+        : { permission: "allow" };
+      stdout(`${JSON.stringify(response)}\n`);
+    }
+    return code;
+  };
   const targets = extractTargetsFromShell(command);
-  if (targets.length === 0) return 0;
-  let blocked = false;
+  if (targets.length === 0) return finish(0);
   for (const target of targets) {
     try {
       const report = await checkLink(target, options.deps);
       if (report.verdict === "high") {
-        blocked = true;
-        stderr(`${PRODUCT_NAME} blocked a high-risk target (${report.risk}/100): ${report.target.label}\n${report.summary}\n`);
+        const reason = `${PRODUCT_NAME} blocked a high-risk target (${report.risk}/100): ${report.target.label}\n${report.summary}`;
+        blockedReasons.push(reason);
+        stderr(`${reason}\n`);
         for (const signal of report.signals.slice(0, 8)) stderr(`- ${signal.id}: ${signal.detail}\n`);
       } else if (report.verdict === "suspicious") {
         stderr(`${PRODUCT_NAME} warning: ${report.target.label} is suspicious (${report.risk}/100). ${report.summary}\n`);
@@ -38,5 +61,5 @@ export async function runHook(stdin: string, options: HookOptions = {}): Promise
       stderr(`${PRODUCT_NAME} hook could not check ${target}: ${message}\nAllowing the command because the check did not finish. Re-run \`${PRODUCT_NAME}\` yourself if this should block.\n`);
     }
   }
-  return blocked ? 2 : 0;
+  return finish(blockedReasons.length ? 2 : 0);
 }
