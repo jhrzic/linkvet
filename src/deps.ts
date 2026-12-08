@@ -85,6 +85,9 @@ export function defaultInspectTls(
         port: 443,
         servername: host,
         lookup,
+        // Deliberate, and unchanged from main: the probe sends no data and only reads the
+        // certificate, so an expired or self-signed one can be reported (socket.authorized
+        // and authorizationError below) instead of ending the check with an error.
         rejectUnauthorized: false,
         timeout: timeoutMs,
       });
