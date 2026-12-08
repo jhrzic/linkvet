@@ -1,0 +1,18 @@
+{
+  "description": "LinkVet screens git clone, package installs and curl | bash before the Bash tool runs them.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/linkvet.mjs", "hook"],
+            "timeout": 90
+          }
+        ]
+      }
+    ]
+  }
+}

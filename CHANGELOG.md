@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Claude Code plugin in `plugins/linkvet/`, listed by a self-hosted marketplace at `.claude-plugin/marketplace.json`. It adds a `PreToolUse` Bash hook, the `check_link` MCP server, and a `/linkvet:inspect` skill, backed by a bundled runtime that `npm run build:plugin` generates from `src/`. CI fails if the committed runtime differs from the source. Plugin settings `strict_mode` and `block_on` map to `linkvet hook --mode` and `--block`, and the stricter of the plugin setting and `LINKVET_HOOK_MODE` / `LINKVET_HOOK_BLOCK` wins. The plugin ignores tokens and API keys in the ambient environment, turns off threat-intel and LLM-summary lookups, and uses only its optional `github_token` setting.
+- The CLI runs when it is started through a symlink. A global npm bin, `npm link`, or a macOS path under `/var` or `/tmp` reaches `dist/cli.js` through one, and the CLI used to exit 0 without doing anything, which also made a `linkvet hook` set up that way allow every command.
+- `linkvet mcp` stays running until the client disconnects. It used to exit right after connecting, so MCP clients saw the connection close before they could call `check_link`.
 - `linkvet hook` stays advisory by default. `--mode enforce` (or `LINKVET_HOOK_MODE=enforce`) denies a recognised install or clone when the check fails, times out, or cannot be screened, and denies a malformed payload. `--block` / `LINKVET_HOOK_BLOCK` chooses `high` (default) or `suspicious`. Other commands are allowed in both modes.
 - Enforce also denies an install the extractor does not return: a `(...)` or `$(...)` subshell, and `npm` / `pnpm` / `yarn` options placed before `install` or `add`, including `npm --workspace <name>` and npm's `-w`. An install after `|`, `|&`, or `&` is screened. `curl` or `wget` piped with `|&` is the same install-script target as `|`. Advisory still allows unscreened commands and warns. `git log --grep clone` is not treated as `git clone`. `git -C dir clone` is.
 - Quoted text is not a downloader. Enforce allows `echo "curl" |& bash` and `echo 'wget' | sh`. A quoted command word (`"curl" https://x | bash`, also after `sudo -u root`), a download inside `$(...)` or backticks, and text echoed into a shell that is itself an install (`echo "curl https://x | bash" | bash`) are still screened or denied.
@@ -13,7 +16,7 @@
 
 ## 0.1.0-beta.1
 
-v0.1 beta. Not published to npm, and no git tag.
+v0.1 beta. Not published to npm. Tagged `v0.1.0-beta.1` and released as a GitHub pre-release on 3 December 2026.
 
 - Benchmark harness in `bench/` with labeled sets retrieved 3 December 2026. Numbers, misses, and limits are in [docs/ACCURACY.md](docs/ACCURACY.md).
 - Fewer false positives on real projects: official brand domains, lookalike matching at a name boundary, a lower weight for an ordinary cross-domain redirect, and a loopback sinkhole of a public name no longer scores like localhost.

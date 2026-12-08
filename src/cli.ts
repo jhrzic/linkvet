@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
-import { pathToFileURL } from "node:url";
+import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { envVar, PRODUCT_NAME, REPORT_DIR } from "./brand.js";
 import { defaultDeps, defaultRulesDir, type Deps } from "./deps.js";
@@ -198,10 +200,22 @@ The target is never executed. A low score is not a guarantee.
 `;
 }
 
+/**
+ * True when this file is the program Node was started with. Compares real paths, because a
+ * global npm bin, `npm link`, or a macOS path under /var or /tmp reaches this file through a
+ * symlink, and a plain URL comparison then skipped the CLI and exited 0 without checking anything.
+ */
 function isDirectRun(): boolean {
   const entry = process.argv[1];
   if (!entry) return false;
-  return import.meta.url === pathToFileURL(entry).href;
+  const real = (path: string): string => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return resolve(path);
+    }
+  };
+  return real(entry) === real(fileURLToPath(import.meta.url));
 }
 
 if (isDirectRun()) {

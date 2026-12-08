@@ -22,9 +22,11 @@ The site is [jhrzic.github.io/linkvet](https://jhrzic.github.io/linkvet). A cust
 
 Node.js 20 or newer.
 
+The npm package is not published yet. Until it is, the two commands below do not work; use a checkout as shown after them, or the [Claude Code plugin](#claude-code-plugin).
+
 ```bash
-npx linkvet <link>
-npm install -g linkvet
+npx linkvet <link>        # after the npm release
+npm install -g linkvet    # after the npm release
 ```
 
 From a checkout, before the package is what you want on npm:
@@ -143,6 +145,23 @@ That package recall counts “not in the registry” and npm’s security placeh
 
 The sets, the split, the train before/after table, and the misses are in [docs/ACCURACY.md](docs/ACCURACY.md).
 
+## Claude Code plugin
+
+The plugin screens `git clone`, `npm` / `pnpm` / `yarn` installs, `pip install`, and `curl … | bash` before Claude Code runs them, and blocks the high-risk ones. In the default advisory mode, a command it cannot screen or check is allowed with a warning. It also adds the `check_link` MCP tool and a `/linkvet:inspect` skill. It ships its own bundled copy of LinkVet, so it does not need the npm package. Node.js 20 or newer must be on your PATH.
+
+```text
+/plugin install linkvet --marketplace jhrzic/linkvet
+```
+
+Or from a shell:
+
+```bash
+claude plugin marketplace add jhrzic/linkvet
+claude plugin install linkvet@linkvet
+```
+
+Strict mode is off by default. Turn it on with `/plugin configure linkvet@linkvet` to also block a recognised install or clone when its check fails, times out, or cannot be screened. `block_on` chooses `high` (default) or `suspicious`. If `LINKVET_HOOK_MODE` or `LINKVET_HOOK_BLOCK` is already set, the stricter value wins. If `node` is not on your PATH, the hook cannot start and Claude Code runs the command unchecked, even in strict mode. Details are in [plugins/linkvet/README.md](plugins/linkvet/README.md), and the validation record is in [docs/claude-integration/](docs/claude-integration/).
+
 ## MCP
 
 Cursor, after the package is published:
@@ -221,9 +240,9 @@ The product name is [`brand.json`](brand.json) plus `package.json` `name` and `b
 
 Thanks to the people helping build LinkVet:
 
-- [Siddharth Srivastava](https://github.com/sidsri14) (@sidsri14) — install-script allowlist ([#6](https://github.com/jhrzic/linkvet/issues/6), PR [#19](https://github.com/jhrzic/linkvet/pull/19), in review)
-- [Zyad Haddad](https://github.com/Trighap52) (@Trighap52) — registry lookup cache ([#14](https://github.com/jhrzic/linkvet/issues/14), PR [#55](https://github.com/jhrzic/linkvet/pull/55), in review)
-- [Muneer Alam](https://github.com/Muneer320) (@Muneer320) — Cursor shell hooks ([#18](https://github.com/jhrzic/linkvet/issues/18), PR [#20](https://github.com/jhrzic/linkvet/pull/20), in review)
+- [Siddharth Srivastava](https://github.com/sidsri14) (@sidsri14) — install-script allowlist ([#6](https://github.com/jhrzic/linkvet/issues/6), PR [#19](https://github.com/jhrzic/linkvet/pull/19), merged with co-author credit in [#57](https://github.com/jhrzic/linkvet/pull/57))
+- [Zyad Haddad](https://github.com/Trighap52) (@Trighap52) — registry lookup cache ([#14](https://github.com/jhrzic/linkvet/issues/14), PR [#55](https://github.com/jhrzic/linkvet/pull/55), merged with co-author credit in [#58](https://github.com/jhrzic/linkvet/pull/58))
+- [Muneer Alam](https://github.com/Muneer320) (@Muneer320) — Cursor shell hooks ([#18](https://github.com/jhrzic/linkvet/issues/18), PR [#20](https://github.com/jhrzic/linkvet/pull/20), merged with co-author credit in [#59](https://github.com/jhrzic/linkvet/pull/59))
 
 New here? See [CONTRIBUTING.md](CONTRIBUTING.md) and [good first issues](https://github.com/jhrzic/linkvet/labels/good%20first%20issue).
 

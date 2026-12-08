@@ -1,0 +1,33 @@
+id: brand-new-package-install-script
+signal: brand-new-package-install-script
+description: Package is less than 7 days old and has an install script
+applies_to: [npm, pypi]
+weight: 20
+evidence: "Package is {{facts.ageDays}} days old and runs code during install."
+when:
+  all:
+    - fact: ageDays
+      op: lt
+      value: 7
+    - fact: hasInstallScript
+      op: eq
+      value: true
+tests:
+  - name: new package with a script
+    kind: npm
+    facts:
+      ageDays: 1
+      hasInstallScript: true
+    expect: match
+  - name: old native addon
+    kind: npm
+    facts:
+      ageDays: 400
+      hasInstallScript: true
+    expect: no_match
+  - name: new package without a script
+    kind: npm
+    facts:
+      ageDays: 1
+      hasInstallScript: false
+    expect: no_match

@@ -1,6 +1,6 @@
 {
   "name": "linkvet",
-  "version": "0.1.0-beta.1",
+  "version": "0.2.0-beta.1",
   "description": "Check a link before you clone, install, or trust it. Plain-English legit, suspicious, or BS, with evidence.",
   "license": "MIT",
   "type": "module",
@@ -35,7 +35,8 @@
     "test": "vitest run",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "build:plugin": "node scripts/build-plugin.mjs"
   },
   "keywords": [
     "security",
@@ -62,6 +63,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",

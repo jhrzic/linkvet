@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "linkvet",
+  "displayName": "LinkVet",
+  "version": "0.2.0-beta.1",
+  "description": "Checks git clone, npm/pnpm/yarn, pip and curl | bash targets before Claude Code runs them, and blocks high-risk ones. Adds a check_link MCP tool and a security inspection skill.",
+  "author": {
+    "name": "LinkVet contributors",
+    "url": "https://github.com/jhrzic/linkvet"
+  },
+  "homepage": "https://jhrzic.github.io/linkvet",
+  "repository": "https://github.com/jhrzic/linkvet",
+  "documentationUrl": "https://github.com/jhrzic/linkvet/tree/main/plugins/linkvet#readme",
+  "supportUrl": "https://github.com/jhrzic/linkvet/issues",
+  "license": "MIT",
+  "keywords": [
+    "security",
+    "supply-chain",
+    "typosquat",
+    "phishing",
+    "npm",
+    "pypi",
+    "github",
+    "pretooluse"
+  ],
+  "userConfig": {
+    "strict_mode": {
+      "type": "boolean",
+      "title": "Strict mode",
+      "description": "Off (advisory): block only installs and clones that LinkVet scores at the block level; allow when a check fails or cannot run. On (enforce): also block a recognised install or clone when the check fails, times out, or the command shape cannot be screened, and block a malformed hook payload.",
+      "default": false
+    },
+    "block_on": {
+      "type": "string",
+      "title": "Block level",
+      "description": "high blocks the highest-risk verdict, shown as BS (risk 60+). suspicious also blocks suspicious verdicts (risk 25+) and will block more real packages.",
+      "options": [
+        "high",
+        "suspicious"
+      ],
+      "default": "high"
+    },
+    "github_token": {
+      "type": "string",
+      "title": "GitHub token (optional)",
+      "description": "A GitHub token with no scopes raises GitHub's API rate limit and enables the stargazer sample. LinkVet sends it only to api.github.com. Leave empty to check without one. Tokens already in your environment are not used.",
+      "sensitive": true,
+      "required": false
+    }
+  }
+}

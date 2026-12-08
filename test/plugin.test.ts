@@ -1,0 +1,229 @@
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+// @ts-expect-error plain ESM script shipped inside the plugin, no type declarations
+import { AMBIENT_CREDENTIALS, cliArgs, failsClosed, hookArgs, pluginEnv, stricter, strictModeToMode } from "../plugins/linkvet/scripts/plugin-env.mjs";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+const readJson = (path: string) => JSON.parse(readFileSync(join(root, path), "utf8"));
+const entryScript = join(root, "plugins", "linkvet", "scripts", "linkvet.mjs");
+
+function runPluginHook(payload: unknown, env: Record<string, string> = {}, script = entryScript) {
+  const clean: Record<string, string | undefined> = { ...process.env };
+  for (const key of Object.keys(clean)) {
+    if (key.startsWith("CLAUDE_PLUGIN_OPTION_") || key.startsWith("LINKVET_HOOK_")) delete clean[key];
+  }
+  return spawnSync(process.execPath, [script, "hook"], {
+    input: typeof payload === "string" ? payload : JSON.stringify(payload),
+    env: { ...clean, LINKVET_CACHE_DIR: "", ...env },
+    encoding: "utf8",
+    timeout: 30_000,
+  });
+}
+
+describe("plugin manifests", () => {
+  it("keeps the plugin, marketplace and package versions and descriptions in step", () => {
+    const pkg = readJson("package.json");
+    const plugin = readJson("plugins/linkvet/.claude-plugin/plugin.json");
+    const market = readJson(".claude-plugin/marketplace.json");
+    const bundled = readJson("plugins/linkvet/server/package.json");
+    expect(plugin.name).toBe(pkg.name);
+    expect(plugin.version).toBe(pkg.version);
+    expect(bundled.version).toBe(pkg.version);
+    const entry = market.plugins.find((p: { name: string }) => p.name === plugin.name);
+    expect(entry.version).toBe(pkg.version);
+    expect(entry.description).toBe(plugin.description);
+    expect(entry.source).toBe("./plugins/linkvet");
+  });
+
+  it("ships the same rules as the package", () => {
+    const shipped = readFileSync(join(root, "plugins/linkvet/server/rules/discord-webhook.yaml"), "utf8");
+    expect(shipped).toBe(readFileSync(join(root, "rules/discord-webhook.yaml"), "utf8"));
+  });
+});
+
+describe("plugin hook settings", () => {
+  it("maps the strict_mode toggle to a hook mode", () => {
+    expect(strictModeToMode("true")).toBe("enforce");
+    expect(strictModeToMode("false")).toBe("advisory");
+    expect(strictModeToMode(undefined)).toBeUndefined();
+    expect(strictModeToMode("yes")).toBe("yes");
+    expect(strictModeToMode("TRUE")).toBe("enforce");
+  });
+
+  it("keeps the stricter of the plugin setting and the environment", () => {
+    const rank = { advisory: 0, enforce: 1 };
+    expect(stricter("advisory", "enforce", rank)).toBe("enforce");
+    expect(stricter("enforce", "advisory", rank)).toBe("enforce");
+    expect(stricter("advisory", undefined, rank)).toBe("advisory");
+    expect(stricter(undefined, "", rank)).toBeUndefined();
+    // An unknown value is passed through so LinkVet fails closed on it.
+    expect(stricter("advisory", "enforc", rank)).toBe("enforc");
+  });
+
+  it("builds linkvet hook arguments", () => {
+    expect(hookArgs({})).toEqual(["node", "linkvet", "hook"]);
+    expect(hookArgs({ CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true", CLAUDE_PLUGIN_OPTION_BLOCK_ON: "high" }))
+      .toEqual(["node", "linkvet", "hook", "--mode", "enforce", "--block", "high"]);
+    expect(hookArgs({ CLAUDE_PLUGIN_OPTION_STRICT_MODE: "false", LINKVET_HOOK_MODE: "enforce", CLAUDE_PLUGIN_OPTION_BLOCK_ON: "high", LINKVET_HOOK_BLOCK: "suspicious" }))
+      .toEqual(["node", "linkvet", "hook", "--mode", "enforce", "--block", "suspicious"]);
+  });
+});
+
+describe("plugin credentials", () => {
+  it("drops ambient credentials, disables intel and LLM lookups, and uses only the plugin's GitHub token", () => {
+    const env: Record<string, string> = Object.fromEntries(AMBIENT_CREDENTIALS.map((key: string) => [key, "ambient"]));
+    env.CLAUDE_PLUGIN_OPTION_GITHUB_TOKEN = "from-plugin";
+    pluginEnv(env);
+    for (const key of AMBIENT_CREDENTIALS) {
+      if (key !== "GITHUB_TOKEN") expect(env[key]).toBeUndefined();
+    }
+    expect(env.GITHUB_TOKEN).toBe("from-plugin");
+    expect(env.LINKVET_DISABLE_INTEL).toBe("1");
+  });
+
+  it("does not use an ambient GitHub token or an unsubstituted placeholder", () => {
+    const env: Record<string, string> = { GITHUB_TOKEN: "ambient", GH_TOKEN: "ambient", LINKVET_PLUGIN_GITHUB_TOKEN: "${user_config.github_token}" };
+    pluginEnv(env);
+    expect(env.GITHUB_TOKEN).toBeUndefined();
+    expect(env.GH_TOKEN).toBeUndefined();
+    expect(env.LINKVET_PLUGIN_GITHUB_TOKEN).toBeUndefined();
+  });
+
+  it("reads the .mcp.json token handoff only for the MCP server, never for the hook or check", () => {
+    for (const command of ["hook", "check"]) {
+      const env: Record<string, string> = { LINKVET_PLUGIN_GITHUB_TOKEN: "inherited" };
+      pluginEnv(env, command);
+      expect(env.GITHUB_TOKEN).toBeUndefined();
+      expect(env.LINKVET_PLUGIN_GITHUB_TOKEN).toBeUndefined();
+    }
+    const env: Record<string, string> = { LINKVET_PLUGIN_GITHUB_TOKEN: "from-setting" };
+    pluginEnv(env, "mcp");
+    expect(env.GITHUB_TOKEN).toBe("from-setting");
+  });
+
+  it("only runs the hook, mcp, and single-target check subcommands", () => {
+    expect(cliArgs("mcp", {})).toEqual(["node", "linkvet", "mcp"]);
+    expect(cliArgs("rules", {})).toBeUndefined();
+    expect(cliArgs("check", {}, ["npm install lodash"])).toEqual(["node", "linkvet", "--json", "--fail-on", "never", "--", "npm install lodash"]);
+    expect(cliArgs("check", {}, [])).toBeUndefined();
+    expect(cliArgs("check", {}, ["a", "b"])).toBeUndefined();
+    for (const word of ["mcp", "hook", "rules"]) expect(cliArgs("check", {}, [word])?.at(-1)).toBe(` ${word}`);
+  });
+});
+
+describe("plugin hook process (bundled runtime, no network)", () => {
+  it("allows a command that is not an install or clone", () => {
+    const result = runPluginHook({ tool_name: "Bash", tool_input: { command: "ls -la" } });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe("");
+  });
+
+  it("allows a malformed payload in advisory mode", () => {
+    const result = runPluginHook("{not json");
+    expect(result.status).toBe(0);
+  });
+
+  it("blocks a malformed payload in strict mode", () => {
+    const result = runPluginHook("{not json", { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" });
+    expect(result.status).toBe(2);
+  });
+
+  it("blocks when a setting is invalid instead of falling back to advisory", () => {
+    const result = runPluginHook({ tool_name: "Bash", tool_input: { command: "ls" } }, { LINKVET_HOOK_MODE: "enforc" });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("LINKVET_HOOK_MODE");
+  });
+
+  it("still runs when the plugin is reached through a symlink", () => {
+    // macOS /var is a symlink to /private/var, and dotfile setups symlink ~/.claude.
+    const dir = mkdtempSync(join(tmpdir(), "linkvet-plugin-link-"));
+    try {
+      const link = join(dir, "linkvet");
+      symlinkSync(join(root, "plugins", "linkvet"), link, "dir");
+      const result = runPluginHook({ tool_name: "Bash", tool_input: { command: "npm --prefix x install foo" } }, { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" }, join(link, "scripts", "linkvet.mjs"));
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain("could not be screened");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("blocks an install shape it cannot screen in strict mode", () => {
+    const result = runPluginHook({ tool_name: "Bash", tool_input: { command: "npm --prefix x install foo" } }, { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" });
+    expect(result.status).toBe(2);
+  });
+});
+
+describe("bundled CLI", () => {
+  it("runs when started through a symlink, as a global npm bin or npm link does", () => {
+    const dir = mkdtempSync(join(tmpdir(), "linkvet-bin-link-"));
+    try {
+      const bin = join(dir, "linkvet");
+      symlinkSync(join(root, "plugins", "linkvet", "server", "lib", "linkvet.mjs"), bin);
+      const result = spawnSync(process.execPath, [bin, "--version"], { encoding: "utf8" });
+      expect(result.status).toBe(0);
+      expect(result.stdout.trim()).toBe(readJson("package.json").version);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("plugin MCP server (bundled runtime)", () => {
+  it("stays up while the client is connected and lists check_link", async () => {
+    const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+    const { StdioClientTransport } = await import("@modelcontextprotocol/sdk/client/stdio.js");
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: [entryScript, "mcp"],
+    });
+    const client = new Client({ name: "linkvet-plugin-test", version: "0.0.0" });
+    try {
+      await client.connect(transport);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const { tools } = await client.listTools();
+      expect(tools.map((tool) => tool.name)).toContain("check_link");
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("exits once the client closes its stdin", async () => {
+    const { spawn } = await import("node:child_process");
+    const child = spawn(process.execPath, [entryScript, "mcp"], { stdio: ["pipe", "ignore", "ignore"] });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(child.exitCode).toBeNull();
+      const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
+      child.stdin.end();
+      const code = await Promise.race([exited, new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), 5000))]);
+      expect(code).not.toBe("timeout");
+    } finally {
+      if (child.exitCode === null) child.kill();
+    }
+  });
+});
+
+describe("plugin settings normalisation", () => {
+  it("ranks case and whitespace variants instead of passing them through", () => {
+    expect(stricter(" ENFORCE ", "advisory", { advisory: 0, enforce: 1 })).toBe("enforce");
+    expect(hookArgs({ CLAUDE_PLUGIN_OPTION_BLOCK_ON: "suspicious", LINKVET_HOOK_BLOCK: " HIGH " }))
+      .toEqual(["node", "linkvet", "hook", "--block", "suspicious"]);
+  });
+
+  it("knows when an internal failure must block", () => {
+    expect(failsClosed("hook", { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" })).toBe(true);
+    expect(failsClosed("hook", { LINKVET_HOOK_MODE: "enforc" })).toBe(true);
+    expect(failsClosed("hook", {})).toBe(false);
+    expect(failsClosed("mcp", { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" })).toBe(false);
+  });
+
+  it("stops option parsing before a check target that starts with a dash", () => {
+    expect(cliArgs("check", {}, ["--help"])).toEqual(["node", "linkvet", "--json", "--fail-on", "never", "--", "--help"]);
+  });
+});

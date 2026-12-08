@@ -1,0 +1,55 @@
+# Validation record
+
+Date: 8 December 2026. Branch `claude/project-thread-moc7j8`, stacked on PR #61 (`9eba31e`).
+
+## Summary
+
+| Area | Result | Where |
+| --- | --- | --- |
+| Unit, process and MCP tests | **Pass**, 189 of 189 (`npm test`), plus `npm run lint` and `npm run typecheck` | Cloud container, Node 22.23.5 |
+| `claude plugin validate plugins/linkvet --strict` | **Pass** on Claude Code 2.1.339 (cloud) after removing `network`. On 2.1.301 (Mac) it failed on the unknown `network` field before `c602929`; not re-run on the Mac since. | Cloud |
+| `claude plugin validate .` (marketplace) | **Pass** | Both |
+| Marketplace add + install, isolated config | **Pass**: local path (cloud) and `jhrzic/linkvet@claude/project-thread-moc7j8` (Mac) | Both |
+| Hook blocks a typosquat (`npm install lodahs`) | **Pass**: exit 2, `linkvet blocked a high-risk target (75/100): lodahs` | Both, live npm registry |
+| Hook allows legit and unrelated commands | **Pass**: `npm install lodash`, `pip install requests`, `git clone …/expressjs/express` (Mac), `ls -la` all exit 0 | Both |
+| Strict mode blocks an unscreenable install | **Pass**: `npm --prefix … install left-pad` exits 2 in enforce, 0 with a warning in advisory | Both |
+| Strict mode blocks on check failure | **Pass**: forced fetch failure blocks in enforce, allows with "could not check" in advisory. In the cloud a GitHub 401 did the same. | Both |
+| Invalid policy fails closed | **Pass**: `LINKVET_HOOK_MODE=enforc` exits 2 | Both |
+| Stricter of plugin setting and env wins | **Pass**: `CLAUDE_PLUGIN_OPTION_STRICT_MODE=false` + `LINKVET_HOOK_MODE=enforce` blocks | Both, plus unit tests |
+| Plugin setting can be saved | **Pass**: `claude plugin install linkvet@linkvet --config strict_mode=true` writes `pluginConfigs.linkvet@linkvet.options.strict_mode: true` | Mac |
+| MCP server `check_link` | **Pass**: `npm install electorn` → high 75; `https://githuib.com` → high 75 (lookalike 60 + cross-domain redirect) | Both |
+| Ambient credentials ignored | **Pass**: with `ANTHROPIC_API_KEY` set, the summary stays deterministic (no LLM call); unit tests cover every removed variable | Cloud |
+| **Real headless Claude Code session** (hook fired by Claude Code itself, MCP tool and skill found by the model) | **Pass: 10 of 11 as scored, 11 of 11 after a scoring fix.** Run by John on 8 December 2026 at 0cc0a75 (Mac mini, macOS Darwin 27.2.0 arm64, Claude Code 2.1.301, Node 26.14.0, `--model sonnet`): strict plugin and marketplace validation, marketplace install, advisory typosquat block (`npm install lodahs`), legit allow (`npm install lodash`), unrelated `ls -la` untouched, unscreenable install allowed in advisory and blocked with `strict_mode=true`, invalid `LINKVET_HOOK_MODE` blocks, and `check_link` on `githuib.com`. The script first scored `/linkvet:inspect` as a fail: the session loaded the skill and Claude called `check_link` with the skill's argument (`npm install electorn --dry-run`) and answered BS 75/100 naming `electron`, but `claude -p` does not echo an expanded slash-command body in stream-json, so the script's marker grep found nothing. The check was corrected in PR #65 and passes when re-applied to the same transcript; the `mcp-tool` transcript fails it as a control. | Done |
+
+## Defects found and fixed during validation
+
+1. **MCP server exited on connect** (`4da0c79`). `linkvet mcp` returned as soon as the transport connected and the CLI then called `process.exit(0)`. This was on `main`. Regression test in `test/plugin.test.ts`; it failed before the fix.
+2. **Fail-open through symlinks** (`c602929`). The CLI and the plugin entry point compared `import.meta.url` with `argv[1]`. Node resolves symlinks for the first and not the second, so a global npm bin, `npm link`, a symlinked `~/.claude`, or a macOS path under `/var` or `/tmp` exited 0 without checking anything. On the Mac, the plugin installed in a `CLAUDE_CONFIG_DIR` under `$TMPDIR` allowed `npm install lodahs`. This was on `main` too (`linkvet --version` through a symlink printed nothing). Fixed with real-path comparison in `src/cli.ts` and an unconditional plugin entry point. Regression tests for both.
+3. **Ambient credential use** (`4590954`). Inside Claude Code, the engine would have read `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GITHUB_TOKEN` and threat-intel keys from the environment, spending the user's key on summaries and sending tokens it was never given. The directory checklist holds plugins that do this. The plugin now removes them and takes only an optional sensitive `github_token`.
+
+## Observations, not fixed here
+
+- Offline, advisory mode allows `npm install lodahs` because the npm fetch fails before the name-only typosquat signal is scored. Strict mode blocks it. A name-only pre-check would close that gap in advisory mode; it is engine work for a separate PR.
+- For `https://githuib.com`, the report's `target.label` and summary name the redirect destination (`www.whileload.com`) rather than the input host.
+- Node 22's `fetch` ignores `HTTPS_PROXY`, so a proxy-based outage test does not work. The Mac run used a preload that makes `fetch` reject.
+- The disk cache (`~/.cache/linkvet`, four hours) can mask a network failure for a recently checked target.
+
+## How to finish the live-session check
+
+The script runs in a throwaway Claude Code config, which does not share your normal sign-in. In the terminal you will run it from:
+
+```bash
+claude setup-token                               # opens the browser, prints a token
+export CLAUDE_CODE_OAUTH_TOKEN=<the printed token>
+```
+
+Then review the script at the commit you want to test and run it from a checkout of that commit, not from a download of a moving branch:
+
+```bash
+git clone https://github.com/jhrzic/linkvet.git && cd linkvet
+git checkout <commit-sha>
+less docs/claude-integration/validate-live.sh
+bash docs/claude-integration/validate-live.sh <commit-sha>
+```
+
+It runs eight real headless sessions (typosquat block, legit allow, unrelated command, unscreenable install in advisory and strict mode, invalid policy, the `check_link` tool, and `/linkvet:inspect`), writes the transcripts and a PASS/FAIL summary to `~/linkvet-plugin-validation-<timestamp>/`, and only runs in an isolated `CLAUDE_CONFIG_DIR`; if that config cannot sign in it stops rather than use your normal config. The sessions run with `--permission-mode bypassPermissions`. Every package command in the prompts asks for `--dry-run`, but that relies on the model following the prompt, so run it on a machine where an accidental install is acceptable.

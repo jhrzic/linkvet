@@ -1,0 +1,19 @@
+id: many-redirects
+signal: many-redirects
+description: The link hops through four or more redirects
+applies_to: [url, install]
+weight: 15
+evidence: "The link followed {{facts.redirectCount}} redirects."
+when:
+  fact: redirectCount
+  op: gte
+  value: 4
+tests:
+  - name: four hops
+    facts:
+      redirectCount: 4
+    expect: match
+  - name: one hop
+    facts:
+      redirectCount: 1
+    expect: no_match

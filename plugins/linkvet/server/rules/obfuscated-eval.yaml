@@ -1,0 +1,19 @@
+id: obfuscated-eval
+signal: obfuscated-eval
+description: Code evaluates a decoded payload
+applies_to: [github, url, npm, pypi, install]
+weight: 55
+evidence: eval() of atob() or Buffer.from() hides what the program will run.
+when:
+  regex:
+    field: corpus
+    pattern: 'eval\s*\(\s*atob\s*\(|eval\s*\(\s*Buffer\.from\s*\('
+tests:
+  - name: eval atob
+    texts:
+      files: 'eval(atob("aaaa"))'
+    expect: match
+  - name: documented atob helper
+    texts:
+      readme: "Use atob if you need to decode a string. Do not eval it."
+    expect: no_match

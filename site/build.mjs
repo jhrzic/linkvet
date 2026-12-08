@@ -12,6 +12,7 @@ const repoName = String(brand.repository).split("/")[1];
 const html = readFileSync(path.join(here, "index.template.html"), "utf8")
   .replaceAll("__DISPLAY__", brand.displayName)
   .replaceAll("__NAME__", brand.name)
+  .replaceAll("__REPO_SLUG__", brand.repository)
   .replaceAll("__REPO__", `https://github.com/${brand.repository}`)
   .replaceAll("__SITE__", `https://${owner}.github.io/${repoName}`)
   .replaceAll("__BASE__", base);
