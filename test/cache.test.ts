@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -20,6 +20,28 @@ describe("lookup cache", () => {
 
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it("keeps the cache directory private even when it already exists", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => jsonResponse({ ok: true }));
+    const env = { LINKVET_CACHE_DIR: dir };
+    await fetchCachedJson(endpoint, testDeps({ env, fetch }), options);
+    const info = await stat(dir);
+    expect(info.mode & 0o777).toBe(0o700);
+  });
+
+  it("deletes expired cache entries when they are read", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>()
+      .mockImplementationOnce(async () => jsonResponse({ ok: true }))
+      .mockImplementationOnce(async () => jsonResponse({}, 404));
+    const env = { LINKVET_CACHE_DIR: dir };
+    await fetchCachedJson(endpoint, testDeps({ env, fetch }), options);
+    expect(await readdir(dir)).toHaveLength(1);
+
+    const now = () => new Date(NOW.getTime() + 4 * 60 * 60 * 1000 + 1);
+    await fetchCachedJson(endpoint, testDeps({ env, fetch, now }), options);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(await readdir(dir)).toEqual([]);
   });
 
   it("reuses disk entries across lookup instances and refreshes them after four hours", async () => {

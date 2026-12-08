@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
@@ -42,12 +42,14 @@ export async function fetchCachedJson(
     .update(JSON.stringify([url, options.headers.accept, maxBytes, options.redirect ?? "manual"]))
     .digest("hex");
   const path = join(dir, `${key}.json`);
+  await ensurePrivateCacheDir(dir);
   try {
     const entry = asRecord(parseJson(await readFile(path, "utf8")));
     const age = typeof entry?.savedAt === "number" ? deps.now().getTime() - entry.savedAt : NaN;
     if (age >= 0 && age < LOOKUP_TTL_MS && typeof entry?.text === "string" && isCacheableJson(entry.text, validate)) {
       return { status: 200, text: entry.text };
     }
+    await rm(path, { force: true });
   } catch {
     // Missing, unreadable, or corrupt entries fall back to the network.
   }
@@ -56,7 +58,7 @@ export async function fetchCachedJson(
   if (response.status === 200 && response.bytes.byteLength < maxBytes && isCacheableJson(response.text, validate)) {
     const temp = `${path}.${randomUUID()}.tmp`;
     try {
-      await mkdir(dir, { recursive: true, mode: 0o700 });
+      await ensurePrivateCacheDir(dir);
       await writeFile(temp, JSON.stringify({ savedAt: deps.now().getTime(), text: response.text }), {
         mode: 0o600,
         flag: "wx",
@@ -68,6 +70,11 @@ export async function fetchCachedJson(
     }
   }
   return response;
+}
+
+async function ensurePrivateCacheDir(dir: string): Promise<void> {
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  await chmod(dir, 0o700);
 }
 
 function isCacheableJson(text: string, validate: LookupOptions["validate"]): boolean {
