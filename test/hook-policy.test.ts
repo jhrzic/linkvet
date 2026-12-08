@@ -72,8 +72,10 @@ describe("hook policy helper", () => {
     expect(classifyCommand("$((".repeat(4000)).uncovered).toEqual([]);
     expect(classifyCommand(`${" ".repeat(4000)}npm test`).uncovered).toEqual([]);
     expect(classifyCommand("bash -c 'npm test'").uncovered).toEqual([]);
-    expect(classifyCommand("npm install lodash | tee log").uncovered).toEqual([]);
-    expect(classifyCommand("npm install lodash | tee log").targets).toEqual(["npm install lodash"]);
+    expect(classifyCommand("npm install lodash | tee log")).toEqual({
+      targets: ["npm install lodash"],
+      uncovered: [],
+    });
     expect(classifyCommand("echo x | npm i foo").uncovered).toEqual([]);
     expect(classifyCommand("echo x | npm i foo").targets).toEqual(["npm i foo"]);
     expect(classifyCommand('echo "message; npm install evil"').targets).toEqual([]);
@@ -387,10 +389,16 @@ describe("hook policy configuration", () => {
   });
 
   it("denies a payload with no command in enforce and allows it in advisory", async () => {
+    const claude = clients[0]!;
+    const cursor = clients[1]!;
     const advisory = await hook("{}", settings("advisory"));
-    expectAllow({ name: "Claude Code", cursor: false, payload: () => "", malformed: "" }, advisory);
+    expectAllow(claude, advisory);
     const enforce = await hook("{}", settings("enforce"));
-    expectDeny({ name: "Claude Code", cursor: false, payload: () => "", malformed: "" }, enforce, ["could not be read", "missing or not a string"]);
+    expectDeny(claude, enforce, ["could not be read", "missing or not a string"]);
+    const cursorAdvisory = await hook(JSON.stringify({ command: null, cwd: "/workspace" }), settings("advisory"));
+    expectAllow(cursor, cursorAdvisory);
+    const cursorEnforce = await hook(JSON.stringify({ command: null, cwd: "/workspace" }), settings("enforce"));
+    expectDeny(cursor, cursorEnforce, ["could not be read", "missing or not a string"]);
     const emptyCommand = await hook(JSON.stringify({ command: "" }), settings("enforce"));
     expect(emptyCommand.code).toBe(0);
     expect(emptyCommand.stdout).toBe('{"permission":"allow"}\n');
