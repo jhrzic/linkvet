@@ -108,10 +108,11 @@ export function classifyCommand(command: string): CommandCoverage {
  * stage. `curl | sh` stays covered because the extractor already returns it.
  *
  * `shellSegments` is quote-aware and keeps separators inside `$(...)`,
- * backticks, and parentheses. It splits `&` but not a single `|`. A later
- * pipe stage is unscreened only when the extractor did not already return
- * it, so a screened clone cannot hide a following install. Redirects such
- * as `2>&1` stay on their command.
+ * backticks, and parentheses. It splits `&` but not a single `|` or `|&`.
+ * A later pipe stage is unscreened only when the extractor did not already
+ * return it, so a screened clone cannot hide a following install. `|&` is
+ * one operator (bash's `2>&1 |`); the `&` is not part of the next command.
+ * Redirects such as `2>&1` stay on their command.
  */
 function segmentHasUncoveredInstall(segment: string): boolean {
   const extracted = extractTargetsFromShell(segment);
@@ -146,6 +147,7 @@ function pipeStages(segment: string): string[] {
     if (char === "|" && segment[i + 1] !== "|" && segment[i - 1] !== "|") {
       const stage = segment.slice(start, i).trim();
       if (stage) stages.push(stage);
+      if (segment[i + 1] === "&") i += 1;
       start = i + 1;
     }
   }
@@ -312,7 +314,8 @@ function pipeTargetsShell(segment: string): boolean {
   while (from < lower.length) {
     const pipe = lower.indexOf("|", from);
     if (pipe < 0) return false;
-    let index = skipSpaces(lower, pipe + 1);
+    const after = lower[pipe + 1] === "&" && lower[pipe - 1] !== "|" ? pipe + 2 : pipe + 1;
+    let index = skipSpaces(lower, after);
     if (isWordAt(lower, index, "sudo")) {
       const after = index + 4;
       if (after < lower.length && isSpace(lower[after]!)) index = skipSpaces(lower, after);
@@ -445,6 +448,7 @@ const PM_VALUE_OPTIONS = new Set([
   "--modules-dir",
   "--filter",
   "--loglevel",
+  "--workspace",
 ]);
 
 /** Git subcommand after global options. `git log --grep clone` is `log`, not `clone`. */
@@ -453,8 +457,9 @@ function gitInvocation(rest: string[]): { sub?: string; after: number } {
 }
 
 /** npm, pnpm, yarn, and bun accept options before `install` or `add`. */
-function pmInvocation(rest: string[]): { sub?: string; args: string[] } {
-  const found = invocationAfterOptions(rest, PM_VALUE_OPTIONS);
+function pmInvocation(base: string, rest: string[]): { sub?: string; args: string[] } {
+  const options = base === "npm" ? new Set([...PM_VALUE_OPTIONS, "-w"]) : PM_VALUE_OPTIONS;
+  const found = invocationAfterOptions(rest, options);
   return { sub: found.sub, args: rest.slice(found.after) };
 }
 
@@ -482,7 +487,7 @@ function directRemoteInstall(words: string[]): boolean {
   }
   if (base === "gh") return rest[0] === "repo" && rest[1] === "clone";
   if (base === "npm" || base === "pnpm" || base === "yarn" || base === "bun") {
-    const pm = pmInvocation(rest);
+    const pm = pmInvocation(base, rest);
     if (pm.sub === "dlx" && (base === "pnpm" || base === "yarn")) return packageArgs(pm.args).length > 0;
     if (!pm.sub || !["install", "i", "add"].includes(pm.sub)) return false;
     return packageArgs(pm.args).length > 0;

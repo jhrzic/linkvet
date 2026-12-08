@@ -195,8 +195,8 @@ const PIPED_SHELLS = new Set(["sh", "bash", "zsh"]);
 
 /**
  * True when curl or wget is piped to sh, bash, or zsh, including a path
- * (`/bin/sh`) and an optional sudo. Quoted text is ignored. Linear in the
- * command length.
+ * (`/bin/sh`), bash's `|&`, and an optional sudo. Quoted text is ignored.
+ * Linear in the command length.
  */
 export function commandPipesToShell(command: string): boolean {
   const lower = command.toLowerCase();
@@ -219,7 +219,8 @@ export function commandPipesToShell(command: string): boolean {
     }
     if (isShellWord(lower, i, "curl") || isShellWord(lower, i, "wget")) sawDownload = true;
     if (char === "|" && lower[i + 1] !== "|" && lower[i - 1] !== "|") {
-      const shell = shellBaseAfter(lower, i + 1);
+      const after = lower[i + 1] === "&" ? i + 2 : i + 1;
+      const shell = shellBaseAfter(lower, after);
       if (shell && PIPED_SHELLS.has(shell)) sawShell = true;
     }
   }
