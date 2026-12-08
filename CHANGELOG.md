@@ -3,6 +3,7 @@
 ## Unreleased
 
 - `linkvet hook` stays advisory by default. `--mode enforce` (or `LINKVET_HOOK_MODE=enforce`) denies a recognised install or clone when the check fails, times out, or cannot be screened, and denies a malformed payload. `--block` / `LINKVET_HOOK_BLOCK` chooses `high` (default) or `suspicious`. Other commands are allowed in both modes.
+- Enforce also denies an install the extractor does not yet return: one after a single pipe, a `(...)` or `$(...)` subshell, and `npm` / `pnpm` / `yarn` options placed before `install` or `add`. Advisory still allows those and warns. `git log --grep clone` is not treated as `git clone`. `git -C dir clone` is.
 
 ## 0.1.0-beta.1
 

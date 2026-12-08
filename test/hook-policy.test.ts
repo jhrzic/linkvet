@@ -73,6 +73,23 @@ describe("hook policy helper", () => {
     expect(classifyCommand(`${" ".repeat(4000)}npm test`).uncovered).toEqual([]);
     expect(classifyCommand("bash -c 'npm test'").uncovered).toEqual([]);
     expect(classifyCommand("npm install lodash | tee log").uncovered).toEqual([]);
+    expect(classifyCommand("echo x | npm i foo").uncovered).toEqual(["echo x | npm i foo"]);
+    expect(classifyCommand("(npm i foo)").uncovered).toEqual(["(npm i foo)"]);
+    expect(classifyCommand("$(npm i foo)").uncovered).toEqual(["$(npm i foo)"]);
+    expect(classifyCommand("npm --prefix x install foo").uncovered).toEqual(["npm --prefix x install foo"]);
+    expect(classifyCommand("pnpm --dir x add foo").uncovered).toEqual(["pnpm --dir x add foo"]);
+    expect(classifyCommand("yarn --cwd x add foo").uncovered).toEqual(["yarn --cwd x add foo"]);
+    expect(classifyCommand("npm --prefix x install").uncovered).toEqual([]);
+    expect(classifyCommand("(npm test)").uncovered).toEqual([]);
+    expect(classifyCommand('echo "(npm i foo)"').uncovered).toEqual([]);
+    expect(classifyCommand("git log --grep clone").uncovered).toEqual([]);
+    expect(classifyCommand("git log --grep=clone").uncovered).toEqual([]);
+    expect(classifyCommand("git --git-dir /tmp/r log --grep clone").uncovered).toEqual([]);
+    expect(classifyCommand("git -C dir status").uncovered).toEqual([]);
+    expect(classifyCommand("git -C dir clone").uncovered).toEqual(["git -C dir clone"]);
+    expect(classifyCommand("git -C dir clone https://github.com/acme/good-lib.git").uncovered).toEqual([
+      "git -C dir clone https://github.com/acme/good-lib.git",
+    ]);
     expect(classifyCommand("git clone https://github.com/acme/good-lib.git | bash -c 'npm install evil-pkg'").uncovered).toEqual([
       "git clone https://github.com/acme/good-lib.git | bash -c 'npm install evil-pkg'",
     ]);
@@ -208,6 +225,45 @@ describe.each(["advisory", "enforce"] as const)("hook %s mode", (mode) => {
         deps: testDeps({ fetch: combinedGithubFetch() }),
       });
       expectDeny(client, result, ["high-risk", "evil/free-photoshop"]);
+    });
+
+    it.each([
+      "echo x | npm i foo",
+      "(npm i foo)",
+      "$(npm i foo)",
+      "npm --prefix x install foo",
+      "pnpm --dir x add foo",
+      "yarn --cwd x add foo",
+    ])("install the extractor misses (%s)", async (command) => {
+      const result = await hook(client.payload(command), { ...settings(mode), deps: offlineDeps() });
+      if (mode === "advisory") {
+        expectAllow(client, result);
+        expect(result.stderr).toContain("could not be screened");
+      } else {
+        expectDeny(client, result, ["could not be screened", "enforce"]);
+      }
+    });
+
+    it("does not treat git log --grep clone as a clone", async () => {
+      const result = await hook(client.payload("git log --grep clone"), {
+        ...settings(mode),
+        deps: offlineDeps(),
+      });
+      expectAllow(client, result);
+      expect(result.stderr).not.toContain("could not be screened");
+    });
+
+    it("treats git clone after a global -C as a clone", async () => {
+      const result = await hook(client.payload("git -C /tmp clone https://github.com/acme/good-lib.git"), {
+        ...settings(mode),
+        deps: offlineDeps(),
+      });
+      if (mode === "advisory") {
+        expectAllow(client, result);
+        expect(result.stderr).toContain("could not be screened");
+      } else {
+        expectDeny(client, result, ["could not be screened", "enforce"]);
+      }
     });
 
     it("multiple commands allow a suspicious install beside a legit clone at the high threshold", async () => {

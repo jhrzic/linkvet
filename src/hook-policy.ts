@@ -106,13 +106,22 @@ export function classifyCommand(command: string): CommandCoverage {
 /**
  * A screened target in a pipeline must not hide another install in a later
  * stage. `curl | sh` stays covered because the extractor already returns it.
+ *
+ * `shellSegments` does not split a single `|` (a separate change does, and
+ * also splits `&`). Stages are inspected here so an install after a pipe is
+ * unscreened until that splitter returns the stage on its own. This function
+ * does not split `&`, so a redirect such as `2>&1` stays on its command.
  */
 function segmentHasUncoveredInstall(segment: string): boolean {
-  const extracted = extractTargetsFromShell(segment).length > 0;
+  const extracted = extractTargetsFromShell(segment);
+  if (extracted.length === 0 && hidesInstall(segment, 0)) return true;
   const stages = pipeStages(segment);
-  if (!extracted && hidesInstall(segment, 0)) return true;
   if (stages.length <= 1) return false;
-  return stages.some((stage) => extractTargetsFromShell(stage).length === 0 && hidesInstall(stage, 0));
+  return stages.some((stage) => {
+    const stageTargets = extractTargetsFromShell(stage);
+    if (stageTargets.length > 0) return extracted.length === 0;
+    return hidesInstall(stage, 0);
+  });
 }
 
 function pipeStages(segment: string): string[] {
@@ -276,6 +285,9 @@ function hidesInstall(segment: string, depth: number): boolean {
   for (const inner of substitutionBodies(segment)) {
     if (hidesInstall(inner, depth + 1)) return true;
   }
+  for (const inner of parenBodies(segment)) {
+    if (hidesInstall(inner, depth + 1)) return true;
+  }
   return directRemoteInstall(words);
 }
 
@@ -365,6 +377,44 @@ function substitutionBodies(segment: string): string[] {
   return [...wrappedBodies(segment, "$(", ")"), ...wrappedBodies(segment, "`", "`")];
 }
 
+/** Top-level `(...)` groups, excluding `$(...)`, which substitutionBodies owns. */
+function parenBodies(input: string): string[] {
+  const bodies: string[] = [];
+  let quote: "'" | '"' | null = null;
+  let depth = 0;
+  let start = -1;
+  for (let i = 0; i < input.length; i += 1) {
+    const char = input[i]!;
+    if (quote) {
+      if (char === quote) quote = null;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      continue;
+    }
+    if (char === "\\" && i + 1 < input.length) {
+      i += 1;
+      continue;
+    }
+    if (char === "(" && depth === 0 && input[i - 1] === "$") continue;
+    if (char === "(") {
+      if (depth === 0) start = i + 1;
+      depth += 1;
+      continue;
+    }
+    if (char === ")" && depth > 0) {
+      depth -= 1;
+      if (depth === 0 && start >= 0) {
+        const body = input.slice(start, i).trim();
+        if (body) bodies.push(body);
+        start = -1;
+      }
+    }
+  }
+  return bodies;
+}
+
 /** Linear scan. A quantified match of `$(...)` is polynomial on a long run of `$(`. */
 function wrappedBodies(input: string, open: string, close: string): string[] {
   const bodies: string[] = [];
@@ -382,19 +432,59 @@ function wrappedBodies(input: string, open: string, close: string): string[] {
   return bodies;
 }
 
+const GIT_VALUE_OPTIONS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"]);
+const PM_VALUE_OPTIONS = new Set([
+  "--prefix",
+  "--registry",
+  "--userconfig",
+  "--cache",
+  "--cwd",
+  "--dir",
+  "--global-dir",
+  "--modules-dir",
+  "--filter",
+  "--loglevel",
+]);
+
+/** Git subcommand after global options. `git log --grep clone` is `log`, not `clone`. */
+function gitInvocation(rest: string[]): { sub?: string; after: number } {
+  return invocationAfterOptions(rest, GIT_VALUE_OPTIONS);
+}
+
+/** npm, pnpm, yarn, and bun accept options before `install` or `add`. */
+function pmInvocation(rest: string[]): { sub?: string; args: string[] } {
+  const found = invocationAfterOptions(rest, PM_VALUE_OPTIONS);
+  return { sub: found.sub, args: rest.slice(found.after) };
+}
+
+function invocationAfterOptions(rest: string[], valueOptions: Set<string>): { sub?: string; after: number } {
+  let index = 0;
+  while (index < rest.length) {
+    const word = rest[index]!;
+    if (word === "--") return { sub: rest[index + 1], after: index + 2 };
+    if (!word.startsWith("-")) return { sub: word, after: index + 1 };
+    const name = word.split("=")[0] ?? word;
+    index += 1;
+    if (!word.includes("=") && valueOptions.has(name)) index += 1;
+  }
+  return { after: index };
+}
+
 function directRemoteInstall(words: string[]): boolean {
   const base = binBase(words[0] ?? "");
   const rest = words.slice(1);
   if (!base) return false;
   if (base === "git") {
-    if (rest.includes("clone")) return true;
-    return rest[0] === "submodule" && rest[1] === "add";
+    const git = gitInvocation(rest);
+    if (git.sub === "clone") return true;
+    return git.sub === "submodule" && rest[git.after] === "add";
   }
   if (base === "gh") return rest[0] === "repo" && rest[1] === "clone";
   if (base === "npm" || base === "pnpm" || base === "yarn" || base === "bun") {
-    if (rest[0] === "dlx" && (base === "pnpm" || base === "yarn")) return packageArgs(rest.slice(1)).length > 0;
-    if (!rest[0] || !["install", "i", "add"].includes(rest[0])) return false;
-    return packageArgs(rest.slice(1)).length > 0;
+    const pm = pmInvocation(rest);
+    if (pm.sub === "dlx" && (base === "pnpm" || base === "yarn")) return packageArgs(pm.args).length > 0;
+    if (!pm.sub || !["install", "i", "add"].includes(pm.sub)) return false;
+    return packageArgs(pm.args).length > 0;
   }
   if (base === "npx" || base === "pnpx" || base === "bunx" || base === "uvx") {
     return remotePackages(rest).length > 0;

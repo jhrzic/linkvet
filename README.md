@@ -182,7 +182,7 @@ An invalid mode or block value blocks the command, so a typo cannot silently fal
 
 For Cursor, merge [`examples/cursor-hooks.json`](examples/cursor-hooks.json) into `.cursor/hooks.json`. `beforeShellExecution` reads the top-level `command` field. An allow is `{"permission":"allow"}`. A deny is `{"permission":"deny","user_message":"...","agent_message":"..."}` and exit 2. `user_message` and `agent_message` are the same reason, so the person and the agent both see why it was blocked. [`examples/cursor-hooks.enforce.json`](examples/cursor-hooks.enforce.json) turns enforce on. Install LinkVet on your PATH first.
 
-Enforce mode is not a full shell parser. It fail-closes install and clone shapes it recognises but cannot screen, including `bash -c`, `python -m pip`, a path-prefixed binary, and package managers this version does not query (`brew`, `cargo`, `go install`). It does not block a sentence that merely mentions `npm install`.
+Enforce mode is not a full shell parser. It fail-closes install and clone shapes it recognises but cannot screen, including an install after a pipe (`echo x | npm i foo`), a subshell (`(npm i foo)` or `$(npm i foo)`), package-manager flags before the subcommand (`npm --prefix x install foo`), `bash -c`, `python -m pip`, a path-prefixed binary, and package managers this version does not query (`brew`, `cargo`, `go install`). `git clone` counts when `clone` is the subcommand, including global flags such as `git -C dir clone`. Another git command that only mentions the word, such as `git log --grep clone`, is left alone. A sentence that merely mentions `npm install` is left alone. Advisory still allows these unscreened commands and prints a warning.
 
 ## What LinkVet does not do
 
