@@ -12,7 +12,7 @@ LinkVet is a TypeScript CLI, library, and MCP server that checks a link (GitHub 
 npm ci
 npm run lint        # eslint
 npm run typecheck   # tsc --noEmit
-npm test            # vitest, no network; also runs every YAML rule's examples
+npm test            # vitest, no external network (SSRF tests use local sockets); runs every YAML rule's examples
 npm run build       # tsc -> dist/
 node dist/cli.js --help
 ```
@@ -23,11 +23,11 @@ CI (`.github/workflows/ci.yml`) runs lint, test, build, `--help`, `rules`, and t
 
 ## Layout
 
-- `src/cli.ts`: entry point. Subcommands: check (default), `mcp`, `hook`, `rules`.
+- `src/cli.ts`: entry point. With no subcommand it checks the link given; subcommands are `mcp`, `hook`, and `rules`.
 - `src/engine.ts`: `checkLink()` parses the target, dispatches to `src/checks/*`, applies rules, intel, and scoring.
 - `src/checks/`: `github.ts`, `url.ts`, `npm.ts`, `pypi.ts`, `social.ts`.
 - `src/score.ts`, `src/types.ts`, `src/report.ts`, `src/format.ts`: scoring, report schema, `--report` packet, terminal output.
-- `src/hook.ts` + `src/shell.ts`: Claude Code / Cursor PreToolUse shell hook and the shell-command target extractor.
+- `src/hook.ts` + `src/shell.ts`: Claude Code `PreToolUse` and Cursor `beforeShellExecution` shell hooks, plus the shell-command target extractor.
 - `src/ssrf.ts`, `src/pinned-fetch.ts`, `src/http.ts`: public-host checks and pinned outbound connections. Private, loopback, and link-local hosts must be refused before any fetch.
 - `rules/*.yaml`: community pattern rules (see CONTRIBUTING.md). Numeric or named evidence stays in code.
 - `bench/` and `docs/ACCURACY.md`: labeled benchmark sets and measured accuracy.
