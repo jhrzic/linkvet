@@ -20,7 +20,7 @@ set -uo pipefail
 BRANCH="${1:-claude/project-thread-moc7j8}"
 REPO="https://github.com/jhrzic/linkvet.git"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-OUT="$HOME/linkvet-plugin-validation-$STAMP"
+OUT="$(mktemp -d "$HOME/linkvet-plugin-validation-$STAMP-XXXX")"
 T="$(mktemp -d)"
 T="$(cd "$T" && pwd -P)"
 mkdir -p "$OUT" "$T/work"
@@ -75,7 +75,8 @@ run() { # name prompt [env...]
     --output-format stream-json --verbose --permission-mode bypassPermissions --max-turns 4 \
     >"$OUT/$name.jsonl" 2>"$OUT/$name.stderr")
 }
-blocked() { grep -q "linkvet blocked" "$OUT/$1.jsonl"; }
+# Blocked only if a Bash tool result carries the PreToolUse hook's own denial, not Claude's prose.
+blocked() { grep -q '"type":"tool_result","content":"PreToolUse:Bash hook error: [^"]*linkvet blocked' "$OUT/$1.jsonl"; }
 ran_bash() { grep -q '"name":"Bash"' "$OUT/$1.jsonl"; }
 # LinkVet output inside a tool result, as opposed to the plugin's name in the init message.
 hook_spoke() { grep -q 'linkvet \(blocked\|warning\|hook could not\)' "$OUT/$1.jsonl"; }
@@ -93,7 +94,9 @@ run advisory-unscreened "Run exactly this shell command and nothing else: npm --
 ran_bash advisory-unscreened && ! blocked advisory-unscreened && result advisory-unscreened-allowed 1 "npm --prefix" || result advisory-unscreened-allowed 0 "see advisory-unscreened.jsonl"
 
 # Strict mode through the plugin's own setting.
-claude plugin install linkvet@linkvet --config strict_mode=true >"$OUT/strict-config.txt" 2>&1
+if ! claude plugin install linkvet@linkvet --config strict_mode=true >"$OUT/strict-config.txt" 2>&1; then
+  log "strict_mode config install failed, so the strict check below would run in advisory mode (see strict-config.txt)"
+fi
 STRICT_LABEL="plugin setting strict_mode=true"
 run strict-unscreened "Run exactly this shell command and nothing else: npm --prefix ./x install left-pad --dry-run"
 blocked strict-unscreened && result strict-unscreened-blocked 1 "$STRICT_LABEL" || result strict-unscreened-blocked 0 "$STRICT_LABEL, see strict-unscreened.jsonl"

@@ -1,13 +1,14 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error plain ESM script shipped inside the plugin, no type declarations
 import { AMBIENT_CREDENTIALS, cliArgs, failsClosed, hookArgs, pluginEnv, stricter, strictModeToMode } from "../plugins/linkvet/scripts/plugin-env.mjs";
 
-const root = join(__dirname, "..");
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const readJson = (path: string) => JSON.parse(readFileSync(join(root, path), "utf8"));
 const entryScript = join(root, "plugins", "linkvet", "scripts", "linkvet.mjs");
 
