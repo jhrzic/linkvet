@@ -118,6 +118,18 @@ const BENIGN_INSTALL_COMMANDS: RegExp[] = [
  */
 const UNSAFE_IN_BENIGN = /:\/\/|\$\(|`|\$\{/;
 
+/** True for a shell pipe (`|`) but not logical-or (`||`). */
+function scriptIncludesPipe(script: string): boolean {
+  return script.replace(/\|\|/g, "").includes("|");
+}
+
+function splitInstallScript(script: string): string[] {
+  return script
+    .split(/&&|\|\||;|\n|&/)
+    .map((segment) => segment.trim())
+    .filter((segment) => segment.length > 0);
+}
+
 /** `sh -c '...'` and `bash -c "..."` only wrap the command; check what is inside. */
 function unwrapShell(segment: string): string {
   const match = /^(?:sh|bash|zsh)\s+-c\s+(?:"([\s\S]*)"|'([\s\S]*)')$/i.exec(segment.trim());
@@ -147,11 +159,8 @@ export function isBenignInstallScript(script: string): boolean {
   const unwrapped = unwrapShell(text);
   if (unwrapped !== text) return isBenignInstallScript(unwrapped);
 
-  if (text.includes("|")) return false;
-  const segments = text
-    .split(/&&|\|\||;|\n/)
-    .map((segment) => segment.trim())
-    .filter((segment) => segment.length > 0);
+  if (scriptIncludesPipe(text)) return false;
+  const segments = splitInstallScript(text);
   if (segments.length === 0) return false;
   return segments.every(isBenignSegment);
 }
@@ -171,7 +180,7 @@ export function networkScriptReason(script: string): string | null {
   // download half is not a tool we recognise. `||` is logical-or, not a pipe.
   // The interpreter may be path-qualified (`| /bin/sh`) or a Windows `.exe`.
   if (
-    /\|\s*(?:[A-Za-z]:)?[\\/]?(?:[\w.\-]+[\\/])*(?:env\s+)?(?:sh|bash|zsh|dash|node|python[0-9.]*|perl|ruby)(?:\.exe)?\b/i.test(
+    /\|\s*(?:[A-Za-z]:)?[\\/]?(?:[\w.\-]+[\\/])*(?:env\s+)?(?:busybox(?:\s+sh)?|sh|bash|zsh|dash|node|python[0-9.]*|perl|ruby|powershell|pwsh|cmd)(?:\.exe)?\b/i.test(
       script.replace(/\|\|/g, "  "),
     )
   ) {

