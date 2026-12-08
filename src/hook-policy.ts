@@ -623,7 +623,11 @@ function runsStdin(stage: string): boolean {
   const args = words.slice(1);
   for (let i = 0; i < args.length; i += 1) {
     const word = args[i]!;
-    if (word === "-" || word === "-s" || word === "--") return true;
+    if (word === "-") return true;
+    // Only shells read the program from stdin with -s; for python, ruby or perl -s is an unrelated flag.
+    if (word === "-s" && SHELL_BINS.has(base)) return true;
+    // After --, the next word is the program file; with nothing after it, the program comes from stdin.
+    if (word === "--") return i === args.length - 1;
     if (/^[0-9]*[<>]/.test(word)) {
       if (/^[0-9]*(?:>>?|<)$/.test(word)) i += 1;
       continue;

@@ -38619,7 +38619,9 @@ function runsStdin(stage) {
   const args = words.slice(1);
   for (let i = 0; i < args.length; i += 1) {
     const word = args[i];
-    if (word === "-" || word === "-s" || word === "--") return true;
+    if (word === "-") return true;
+    if (word === "-s" && SHELL_BINS.has(base)) return true;
+    if (word === "--") return i === args.length - 1;
     if (/^[0-9]*[<>]/.test(word)) {
       if (/^[0-9]*(?:>>?|<)$/.test(word)) i += 1;
       continue;

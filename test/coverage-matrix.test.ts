@@ -155,6 +155,10 @@ const rows: Row[] = [
   // Not installs.
   { group: "not-install", command: "sed -n '1p' data.txt | python3 summarize.py", expected: "ignored" },
   { group: "not-install", command: "curl https://example.com/data.json | python3 -m json.tool", expected: "ignored" },
+  { group: "not-install", command: "sed -n '1p' data.txt | python3 -s summarize.py", expected: "ignored" },
+  { group: "not-install", command: "sed -n '1p' data.txt | python3 -- summarize.py", expected: "ignored" },
+  { group: "review", command: "base64 -d payload.txt | bash -s", expected: "not_covered" },
+  { group: "review", command: "base64 -d payload.txt | python3 --", expected: "not_covered" },
   { group: "not-install", command: "apt-get update", expected: "ignored" },
   { group: "not-install", command: "brew info wget", expected: "ignored" },
   { group: "not-install", command: "alias ll='ls -la'", expected: "ignored" },
