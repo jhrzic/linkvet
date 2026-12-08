@@ -31,8 +31,13 @@ export function createMcpServer(deps: Partial<Deps> = {}): McpServer {
   return server;
 }
 
+/** Serves MCP over stdio and resolves only when the client disconnects, so the CLI does not exit while serving. */
 export async function startMcp(deps: Partial<Deps> = {}): Promise<void> {
   const server = createMcpServer(deps);
   const transport = new StdioServerTransport();
+  const closed = new Promise<void>((resolve) => {
+    server.server.onclose = () => resolve();
+  });
   await server.connect(transport);
+  await closed;
 }
