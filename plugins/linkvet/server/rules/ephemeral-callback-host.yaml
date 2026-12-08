@@ -1,0 +1,20 @@
+id: ephemeral-callback-host
+signal: ephemeral-callback-host
+description: Code calls an ephemeral tunnel or a raw paste site
+applies_to: [github, url, npm, pypi, install]
+weight: 35
+evidence: ngrok, localtunnel, trycloudflare, and raw pastebin URLs are often used as temporary payload hosts.
+when:
+  regex:
+    field: corpus
+    pattern: 'https?://\S+\.(ngrok\.io|ngrok-free\.app|loca\.lt|trycloudflare\.com)|https?://pastebin\.com/raw/'
+    flags: i
+tests:
+  - name: ngrok callback
+    texts:
+      files: 'fetch("https://abc123.ngrok.io/hook")'
+    expect: match
+  - name: ordinary https API
+    texts:
+      files: 'fetch("https://api.github.com/repos/acme/good")'
+    expect: no_match

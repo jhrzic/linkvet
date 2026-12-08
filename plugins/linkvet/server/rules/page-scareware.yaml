@@ -1,0 +1,20 @@
+id: page-scareware
+signal: page-scareware
+description: Page claims the device is infected or locked
+applies_to: [url, install, social]
+weight: 55
+evidence: Scareware pages push a fake cleanup download.
+when:
+  regex:
+    field: corpus
+    pattern: 'your (computer|pc|device|browser) (has been|is|was) (infected|compromised|locked|hacked)'
+    flags: i
+tests:
+  - name: infected warning
+    texts:
+      pageText: "Your computer has been infected. Call now."
+    expect: match
+  - name: security docs
+    texts:
+      pageText: "If a site says you are infected, close the tab."
+    expect: no_match
