@@ -11,7 +11,7 @@ Last updated: 8 December 2026, 16:45 UTC. Branch `claude/project-thread-moc7j8`,
 | 3 | Current plugin and marketplace docs reviewed | code.claude.com plugins manifest reference, marketplace reference, hooks (exec form), publish; claude.com pre-submission checklist | n/a |
 | 4 | Native plugin + self-hosted marketplace | `plugins/linkvet/`, `.claude-plugin/marketplace.json`, bundled runtime via `npm run build:plugin`, CI drift check | `882c2e2` |
 | 5 | Security inspection skill + configurable strict mode | `skills/inspect/SKILL.md`; `strict_mode`, `block_on`, `github_token` settings; stricter-of plugin/env | `882c2e2`, `4590954`, `c602929` |
-| 6 | Validation | See [VALIDATION.md](VALIDATION.md). Unit, process and MCP tests, lint, typecheck; `validate --strict` and marketplace validation; marketplace install, hook block/allow, strict mode, failure handling and the MCP tool driven directly. The real headless Claude Code session has not completed yet. | all |
+| 6 | Validation | See [VALIDATION.md](VALIDATION.md). Unit, process and MCP tests, lint, typecheck; `validate --strict` and marketplace validation; marketplace install, hook block/allow, strict mode, failure handling and the MCP tool driven directly. A real headless Claude Code session passed all 11 checks on 8 December 2026 at 0cc0a75 (inspect-skill after a scoring fix in the script). | all |
 | 6a | Defects found and fixed | MCP server exited on connect (`4da0c79`); symlink fail-open in CLI and plugin hook (`c602929`); ambient credential use (`4590954`) | as listed |
 | 7 | Adoption and security metrics | See [METRICS.md](METRICS.md). npm: not published. Scorecard 6.6. 3 external co-authors, 0 external PRs merged directly. Criticality: not verified. | n/a |
 | 8 | README and GitHub Pages install instructions | README "Claude Code plugin" section; `site/index.template.html` agents section; `site/build.mjs` `__REPO_SLUG__` | `4590954` |
@@ -22,7 +22,6 @@ Last updated: 8 December 2026, 16:45 UTC. Branch `claude/project-thread-moc7j8`,
 
 | Task | Owner | Needs |
 | --- | --- | --- |
-| Live headless Claude Code session run | John, then Claude | `claude /login` on the Mac, then `bash docs/claude-integration/validate-live.sh` (or ask Claude to run it) |
 | Merge PR #61, then this PR | John | Review |
 | Rebuild plugin runtime if PR #62 merges first | Claude | `npm run build:plugin`; CI enforces it |
 | Tag `v0.2.0-beta.1` and publish the GitHub pre-release | John's approval | [RELEASE.md](RELEASE.md) |
@@ -34,5 +33,5 @@ Last updated: 8 December 2026, 16:45 UTC. Branch `claude/project-thread-moc7j8`,
 
 ## Blockers
 
-1. **No signed-in Claude Code CLI** on the Mac or in the cloud container, so the hook, MCP tool and skill have not yet been exercised by Claude Code itself in a live session. Every component was exercised with the same inputs Claude Code sends.
+1. **Live session evidence is one run on one Mac.** It passed on 8 December 2026 at 0cc0a75; transcripts stay on John's machine and are not in the repository.
 2. **Adoption thresholds**: LinkVet meets none of the Claude for Open Source thresholds today (METRICS.md). The discretionary path is the only one.

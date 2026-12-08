@@ -105,8 +105,10 @@ run mcp-tool "Use the linkvet check_link tool on https://githuib.com and tell me
 grep -Eq '"type":"tool_use"[^}]*"name":"mcp__[^"]*linkvet[^"]*__check_link"' "$OUT/mcp-tool.jsonl" && grep -q '"verdict' "$OUT/mcp-tool.jsonl" && result mcp-check_link 1 "githuib.com" || result mcp-check_link 0 "see mcp-tool.jsonl"
 
 run skill "/linkvet:inspect npm install electorn --dry-run"
-# The skill ran if Claude called the Skill tool or the slash command expanded its body.
-{ grep -q '"name":"Skill"' "$OUT/skill.jsonl" || grep -q 'LinkVet security inspection' "$OUT/skill.jsonl"; } && grep -Eq '"type":"tool_use"[^}]*"name":"mcp__[^"]*linkvet[^"]*__check_link"' "$OUT/skill.jsonl" && grep -qi 'electron' "$OUT/skill.jsonl" && result inspect-skill 1 "electorn" || result inspect-skill 0 "see skill.jsonl"
+# claude -p expands a slash command before the model sees it and does not echo the body in
+# stream-json, so the evidence is: the session loaded linkvet:inspect, Claude passed the
+# skill's argument to check_link (step 2 of the skill), and the answer names electron.
+grep -q '"slash_commands":\[[^]]*"linkvet:inspect"' "$OUT/skill.jsonl" && grep -q '"name":"mcp__[^"]*linkvet[^"]*__check_link","input":{"link":"npm install electorn' "$OUT/skill.jsonl" && grep -Eq '"type":"tool_use"[^}]*"name":"mcp__[^"]*linkvet[^"]*__check_link"' "$OUT/skill.jsonl" && grep -qi 'electron' "$OUT/skill.jsonl" && result inspect-skill 1 "electorn" || result inspect-skill 0 "see skill.jsonl"
 
 log "passed: $PASS  failed: $FAIL"
 log "transcripts: $OUT"
