@@ -25,6 +25,9 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
+      # Separate step so its result is visible on its own; it fails, never skips, without root.
+      - name: Privileged tests (pinned connections, need root for ip addr add)
+        run: npm run test:privileged
       - run: npm run build
       - run: node dist/cli.js --help
       - run: node dist/cli.js rules

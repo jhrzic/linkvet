@@ -16,6 +16,7 @@ import {
   withStatus,
   type PolicyEffect,
 } from "./hook-policy.js";
+import { loadRuleSet, type Rule } from "./rules.js";
 
 export interface HookOptions {
   deps?: Partial<Deps>;
@@ -151,7 +152,18 @@ export async function runHook(stdin: string, options: HookOptions = {}): Promise
 
   const coverage = classifyCommand(payload.command);
   for (const segment of coverage.uncovered) note(uncoveredAction(policy, segment));
-  const outcomes = await screenTargets(coverage.targets, options.deps, deadline.deadlineMs);
+  if (coverage.targets.length === 0) return finish(reasons.length > 0 ? 2 : 0);
+  // Rules are read, validated and frozen once for every target of this call. A
+  // missing, unreadable, malformed or empty rule set is a scan failure for each
+  // target, so enforce mode blocks rather than screening without rules.
+  let rules: readonly Rule[];
+  try {
+    rules = loadRuleSet(defaultDeps(options.deps ?? {}).rulesDir);
+  } catch (error) {
+    for (const target of coverage.targets) note(failureAction(policy, target, `The rules could not be loaded: ${errorMessage(error)}`, false));
+    return finish(reasons.length > 0 ? 2 : 0);
+  }
+  const outcomes = await screenTargets(coverage.targets, options.deps, deadline.deadlineMs, rules);
   coverage.targets.forEach((target, index) => {
     const outcome = outcomes[index]!;
     if (outcome.ok) note(verdictAction(policy, outcome.report));
@@ -165,14 +177,23 @@ type ScreenOutcome = { ok: true; report: Awaited<ReturnType<typeof checkLink>> }
 /**
  * Checks every target against one shared deadline. Targets run a few at a
  * time, and each one races the same budget, so ten slow targets cannot use
- * ten budgets. Outbound requests are aborted when the budget runs out. A DNS
- * lookup or TLS probe still in flight cannot be cancelled from here; it is
- * abandoned, and the hook process exits once it has answered (the CLI and
- * the plugin entry point both exit explicitly). Any target still running is
- * reported as timed out. Results keep the order of `targets`.
+ * ten budgets. When the budget runs out, one abort signal cancels outbound
+ * requests and TLS probes (their sockets are destroyed) and rejects pending
+ * lookups. A dependency that ignores the signal still loses the race against
+ * the deadline. A system DNS lookup cannot be cancelled: its result is
+ * dropped, and the hook process exits once it has answered (the CLI and the
+ * plugin entry point both exit explicitly). Each result is recorded once, and
+ * the array is frozen before it is returned, so a late answer cannot change a
+ * settled verdict. Results keep the order of `targets`.
  */
-export async function screenTargets(targets: string[], deps: Partial<Deps> | undefined, deadlineMs: number): Promise<ScreenOutcome[]> {
+export async function screenTargets(
+  targets: string[],
+  deps: Partial<Deps> | undefined,
+  deadlineMs: number,
+  rules?: readonly Rule[],
+): Promise<readonly ScreenOutcome[]> {
   if (targets.length === 0) return [];
+  const ruleSet = rules ?? loadRuleSet(defaultDeps(deps ?? {}).rulesDir);
   const controller = new AbortController();
   // Every request of every target listens on this one signal.
   setMaxListeners(0, controller.signal);
@@ -183,6 +204,9 @@ export async function screenTargets(targets: string[], deps: Partial<Deps> | und
   expired.catch(() => undefined);
   const bounded = boundedDeps(defaultDeps(deps ?? {}), controller.signal, expired);
   const outcomes: ScreenOutcome[] = new Array<ScreenOutcome>(targets.length);
+  const record = (index: number, outcome: ScreenOutcome): void => {
+    if (outcomes[index] === undefined) outcomes[index] = outcome;
+  };
   let next = 0;
   const worker = async (): Promise<void> => {
     while (next < targets.length) {
@@ -190,12 +214,13 @@ export async function screenTargets(targets: string[], deps: Partial<Deps> | und
       next += 1;
       try {
         if (controller.signal.aborted) throw controller.signal.reason;
-        const report = await Promise.race([checkLink(targets[index]!, bounded), expired]);
-        outcomes[index] = { ok: true, report };
+        const report = await Promise.race([checkLink(targets[index]!, bounded, { rules: ruleSet }), expired]);
+        // A check that finishes in the same turn as the deadline still counts as timed out.
+        record(index, controller.signal.aborted ? { ok: false, error: controller.signal.reason } : { ok: true, report });
       } catch (error) {
         // Once the budget is gone, report the deadline rather than whatever the
         // aborted request happened to throw.
-        outcomes[index] = { ok: false, error: controller.signal.aborted ? controller.signal.reason : error };
+        record(index, { ok: false, error: controller.signal.aborted ? controller.signal.reason : error });
       }
     }
   };
@@ -203,16 +228,18 @@ export async function screenTargets(targets: string[], deps: Partial<Deps> | und
     await Promise.all(Array.from({ length: Math.min(SCREEN_CONCURRENCY, targets.length) }, worker));
   } finally {
     clearTimeout(timer);
+    // Release anything still listening (pending lookups, TLS probes) now that the verdict is settled.
+    if (!controller.signal.aborted) controller.abort(new HookDeadlineError(deadlineMs));
   }
-  return outcomes;
+  return Object.freeze(outcomes);
 }
 
 function boundedDeps(base: Deps, signal: AbortSignal, expired: Promise<never>): Deps {
   return {
     ...base,
     fetch: (input, init) => base.fetch(input, { ...init, signal: anySignal(init?.signal, signal) }),
-    resolveHost: (host) => Promise.race([base.resolveHost(host), expired]),
-    inspectTls: (host) => Promise.race([base.inspectTls(host), expired]),
+    resolveHost: (host) => Promise.race([base.resolveHost(host, signal), expired]),
+    inspectTls: (host) => Promise.race([base.inspectTls(host, signal), expired]),
   };
 }
 

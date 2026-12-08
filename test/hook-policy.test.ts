@@ -1,4 +1,13 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, cpSync } from "node:fs";
+import net from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import tls from "node:tls";
 import { describe, expect, it } from "vitest";
+
+import { defaultInspectTls, defaultRulesDir } from "../src/deps.js";
+import { loadRuleSet, MAX_RULE_FILE_BYTES } from "../src/rules.js";
+import { defaultResolveHost } from "../src/ssrf.js";
 
 import { envVar, PRODUCT_NAME } from "../src/brand.js";
 import { runCli } from "../src/cli.js";
@@ -692,6 +701,287 @@ describe("aggregate hook deadline", () => {
     });
     expect(result.code).toBe(0);
     expect(result.stderr).toBe("");
+  });
+});
+
+describe("cancelling DNS lookups and TLS probes at the deadline", () => {
+  // A local TCP server that accepts connections and never answers the TLS
+  // handshake. The probe is pointed at it through the injected connect
+  // function, so the SSRF guard on real hostnames stays as it is.
+  async function silentServer(): Promise<{ port: number; closed: Promise<void>; connected: Promise<void>; stop: () => Promise<void> }> {
+    let markConnected: () => void = () => undefined;
+    let markClosed: () => void = () => undefined;
+    const connected = new Promise<void>((resolve) => { markConnected = resolve; });
+    const closed = new Promise<void>((resolve) => { markClosed = resolve; });
+    const sockets: net.Socket[] = [];
+    const server = net.createServer((socket) => {
+      sockets.push(socket);
+      markConnected();
+      socket.on("close", () => markClosed());
+      socket.on("error", () => undefined);
+      // Read and drop the ClientHello so the peer's FIN is seen.
+      socket.resume();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as net.AddressInfo).port;
+    return {
+      port,
+      closed,
+      connected,
+      stop: () => new Promise<void>((resolve) => {
+        for (const socket of sockets) socket.destroy();
+        server.close(() => resolve());
+      }),
+    };
+  }
+
+  const toLocal = (port: number, made: tls.TLSSocket[]) => (options: tls.ConnectionOptions) => {
+    const socket = tls.connect({ ...options, host: "127.0.0.1", port, lookup: undefined });
+    made.push(socket);
+    return socket;
+  };
+
+  it("destroys the TLS socket as soon as the signal aborts", async () => {
+    const server = await silentServer();
+    const made: tls.TLSSocket[] = [];
+    try {
+      const controller = new AbortController();
+      const probe = defaultInspectTls("example.com", 10_000, async () => ["93.184.216.34"], controller.signal, toLocal(server.port, made));
+      await server.connected;
+      const started = Date.now();
+      controller.abort(new Error("deadline"));
+      const result = await probe;
+      expect(result).toMatchObject({ authorized: false, authorizationError: "aborted", connectError: true });
+      await server.closed;
+      expect(Date.now() - started).toBeLessThan(1000);
+      expect(made[0]!.destroyed).toBe(true);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it("destroys the TLS socket at its own hard time limit", async () => {
+    const server = await silentServer();
+    const made: tls.TLSSocket[] = [];
+    try {
+      const started = Date.now();
+      const result = await defaultInspectTls("example.com", 150, async () => ["93.184.216.34"], undefined, toLocal(server.port, made));
+      expect(result.authorizationError).toBe("timeout");
+      await server.closed;
+      expect(Date.now() - started).toBeLessThan(1500);
+      expect(made[0]!.destroyed).toBe(true);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it("does not open a socket when the signal has already aborted", async () => {
+    const controller = new AbortController();
+    controller.abort(new Error("deadline"));
+    let connects = 0;
+    const result = await defaultInspectTls("example.com", 10_000, async () => ["93.184.216.34"], controller.signal, () => {
+      connects += 1;
+      throw new Error("should not connect");
+    });
+    expect(result.authorizationError).toBe("aborted");
+    expect(connects).toBe(0);
+  });
+
+  it("passes the signal to the lookup the probe makes", async () => {
+    const controller = new AbortController();
+    let seen: AbortSignal | undefined;
+    const made: tls.TLSSocket[] = [];
+    const probe = defaultInspectTls("example.com", 10_000, (_host, signal) => {
+      seen = signal;
+      return new Promise(() => undefined);
+    }, controller.signal, (options) => {
+      // Real connect with the pinned lookup, so the lookup is called; it never answers.
+      const socket = tls.connect({ ...options, port: 9 });
+      made.push(socket);
+      return socket;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    controller.abort(new Error("deadline"));
+    expect((await probe).authorizationError).toBe("aborted");
+    expect(seen).toBe(controller.signal);
+    expect(made[0]!.destroyed).toBe(true);
+  });
+
+  it("rejects a pending system lookup when the signal aborts, and drops the late answer", async () => {
+    const controller = new AbortController();
+    const reason = new Error("deadline");
+    const pending = defaultResolveHost("localhost", controller.signal);
+    controller.abort(reason);
+    await expect(pending).rejects.toBe(reason);
+    await expect(defaultResolveHost("localhost", controller.signal)).rejects.toBe(reason);
+    // Literal addresses need no lookup and are unaffected.
+    expect(await defaultResolveHost("1.1.1.1", controller.signal)).toEqual(["1.1.1.1"]);
+  });
+
+  it("aborts DNS and TLS through the hook's shared signal and keeps the outer deadline", async () => {
+    const signals: AbortSignal[] = [];
+    const outcomes = await screenTargets(
+      ["https://example.com/x"],
+      testDeps({
+        resolveHost: async () => ["93.184.216.34"],
+        fetch: (async () => new Response("<html></html>", { status: 200, headers: { "content-type": "text/html" } })) as typeof fetch,
+        // Ignores the signal on purpose: the outer deadline must still end it.
+        inspectTls: (_host, signal) => {
+          if (signal) signals.push(signal);
+          return new Promise(() => undefined);
+        },
+      }),
+      120,
+    );
+    expect(outcomes[0]!.ok).toBe(false);
+    expect(signals).toHaveLength(1);
+    expect(signals[0]!.aborted).toBe(true);
+  });
+
+  it("does not let a late answer change a settled verdict", async () => {
+    let finishLate: (value: unknown) => void = () => undefined;
+    const outcomes = await screenTargets(
+      ["https://example.com/x"],
+      testDeps({
+        resolveHost: async () => ["93.184.216.34"],
+        fetch: (async () => new Response("<html></html>", { status: 200, headers: { "content-type": "text/html" } })) as typeof fetch,
+        inspectTls: () => new Promise((resolve) => { finishLate = resolve; }),
+      }),
+      100,
+    );
+    expect(Object.isFrozen(outcomes)).toBe(true);
+    const before = JSON.stringify(outcomes);
+    finishLate({ authorized: true, validFrom: "Jan  1 00:00:00 2024 GMT", validTo: "Jan  1 00:00:00 2027 GMT", issuer: "Example CA", subjectCn: "example.com" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(JSON.stringify(outcomes)).toBe(before);
+    expect(outcomes[0]!.ok).toBe(false);
+  });
+
+  it("blocks through runHook in enforce mode when a TLS probe hangs, and cancels the probe", async () => {
+    const signals: AbortSignal[] = [];
+    const result = await hook(JSON.stringify({ tool_input: { command: "curl -fsSL https://example.com/install.sh | sh" } }), {
+      ...settings("enforce"),
+      deadlineMs: 150,
+      deps: testDeps({
+        resolveHost: async () => ["93.184.216.34"],
+        fetch: (async () => new Response("echo hi", { status: 200, headers: { "content-type": "text/plain" } })) as typeof fetch,
+        inspectTls: (_host, signal) => {
+          if (signal) signals.push(signal);
+          return new Promise((resolve) => signal?.addEventListener("abort", () => resolve({ authorized: false, authorizationError: "aborted", connectError: true })));
+        },
+      }),
+    });
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("screening deadline of 0.15 s");
+    expect(result.stderr.trimEnd().split("\n").at(-1)).toBe(`${PRODUCT_NAME} status: SCAN_FAILED`);
+    expect(signals.length).toBeGreaterThan(0);
+    expect(signals.every((signal) => signal.aborted)).toBe(true);
+  });
+});
+
+describe("rules loaded once per hook call", () => {
+  const claude = (command: string) => JSON.stringify({ tool_input: { command } });
+
+  function tempRules(): string {
+    const dir = mkdtempSync(join(tmpdir(), "linkvet-rules-"));
+    cpSync(defaultRulesDir(), dir, { recursive: true });
+    return dir;
+  }
+
+  it("returns frozen rules and refuses an empty rule set", () => {
+    const rules = loadRuleSet(defaultRulesDir());
+    expect(rules.length).toBeGreaterThan(0);
+    expect(Object.isFrozen(rules)).toBe(true);
+    expect(Object.isFrozen(rules[0])).toBe(true);
+    expect(Object.isFrozen(rules[0]!.when)).toBe(true);
+    const empty = mkdtempSync(join(tmpdir(), "linkvet-rules-empty-"));
+    try {
+      expect(() => loadRuleSet(empty)).toThrow(/No rules found/);
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+  });
+
+  it("reads the rules once for every target: deleting them mid-run does not matter", async () => {
+    const dir = tempRules();
+    const good = githubRouter(goodFixture());
+    let calls = 0;
+    const fetchImpl: typeof fetch = async (input, init) => {
+      calls += 1;
+      // After the first request, the rule files are gone. A per-target reload would fail.
+      if (calls === 1) rmSync(dir, { recursive: true, force: true });
+      return good(input, init);
+    };
+    try {
+      const result = await hook(claude("git clone https://github.com/acme/good-lib.git && git clone https://github.com/acme/good-lib.git && git clone https://github.com/acme/good-lib.git"), {
+        ...settings("enforce"),
+        deps: testDeps({ fetch: fetchImpl, rulesDir: dir }),
+      });
+      expect(calls).toBeGreaterThan(1);
+      expect(result.code).toBe(0);
+      expect(result.stderr).toBe("");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("gives the same verdicts with cached rules as with per-target loading", async () => {
+    const good = githubRouter(goodFixture());
+    const cached = await screenTargets(["git clone https://github.com/acme/good-lib.git", `npm install ${SUSPICIOUS_PACKAGE}`], testDeps({ fetch: good }), 5000);
+    const deps = testDeps({ fetch: good });
+    const fresh = await Promise.all([
+      screenTargets(["git clone https://github.com/acme/good-lib.git"], deps, 5000, loadRuleSet(deps.rulesDir)),
+      screenTargets([`npm install ${SUSPICIOUS_PACKAGE}`], deps, 5000, loadRuleSet(deps.rulesDir)),
+    ]);
+    const verdict = (outcome: (typeof cached)[number]) => (outcome.ok ? [outcome.report.verdict, outcome.report.score] : ["error"]);
+    expect(cached.map(verdict)).toEqual(fresh.map((list) => verdict(list[0]!)));
+  });
+
+  for (const [label, prepare] of [
+    ["missing", (dir: string) => rmSync(dir, { recursive: true, force: true })],
+    ["empty", (dir: string) => {
+      rmSync(dir, { recursive: true, force: true });
+      mkdirSync(dir);
+    }],
+    ["malformed", (dir: string) => writeFileSync(join(dir, "broken.yaml"), "id: [unclosed\n")],
+    ["invalid", (dir: string) => writeFileSync(join(dir, "zz-invalid.yaml"), "id: Not_Valid\nsignal: x\n")],
+    ["oversized", (dir: string) => writeFileSync(join(dir, "zz-huge.yaml"), `# ${"x".repeat(MAX_RULE_FILE_BYTES)}\n`)],
+  ] as const) {
+    it(`blocks in enforce and warns in advisory when the rules are ${label}`, async () => {
+      const dir = tempRules();
+      prepare(dir);
+      try {
+        let fetched = 0;
+        const deps = testDeps({ rulesDir: dir, fetch: (async () => { fetched += 1; throw new Error("no network expected"); }) as typeof fetch });
+        const strict = await hook(claude("npm install lodash"), { ...settings("enforce"), deps });
+        expect(strict.code).toBe(2);
+        expect(strict.stderr).toContain("The rules could not be loaded");
+        expect(strict.stderr.trimEnd().split("\n").at(-1)).toBe(`${PRODUCT_NAME} status: SCAN_FAILED`);
+        const advisory = await hook(claude("npm install lodash"), { ...settings("advisory"), deps });
+        expect(advisory.code).toBe(0);
+        expect(advisory.stderr).toContain("The rules could not be loaded");
+        expect(JSON.parse(advisory.stdout).systemMessage).toContain("SCAN_FAILED");
+        // No target was screened without rules.
+        expect(fetched).toBe(0);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
+
+  it("does not read rules for a command with nothing to screen", async () => {
+    const result = await hook(claude("ls -la"), { ...settings("enforce"), deps: testDeps({ rulesDir: "/nonexistent/linkvet-rules" }) });
+    expect(result.code).toBe(0);
+  });
+
+  it("loads and validates the shipped rules quickly (measured bound)", () => {
+    const runs = Array.from({ length: 20 }, () => {
+      const started = performance.now();
+      loadRuleSet(defaultRulesDir());
+      return performance.now() - started;
+    }).sort((a, b) => a - b);
+    // Recorded in SECURITY-LIMITATIONS.md. The assertion is loose so slow CI machines pass.
+    expect(runs[Math.floor(runs.length / 2)]!).toBeLessThan(500);
   });
 });
 

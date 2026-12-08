@@ -14619,17 +14619,6 @@ function envVar(suffix) {
 import tls from "node:tls";
 import { fileURLToPath } from "node:url";
 
-// src/pinned-fetch.ts
-import http from "node:http";
-import https from "node:https";
-import { isIP as isIP2 } from "node:net";
-import { Readable } from "node:stream";
-import zlib from "node:zlib";
-
-// src/ssrf.ts
-import { lookup } from "node:dns/promises";
-import { BlockList, isIP } from "node:net";
-
 // src/errors.ts
 var CheckError = class extends Error {
   exitCode;
@@ -14646,7 +14635,16 @@ function errorMessage(err) {
   return String(err);
 }
 
+// src/pinned-fetch.ts
+import http from "node:http";
+import https from "node:https";
+import { isIP as isIP2 } from "node:net";
+import { Readable } from "node:stream";
+import zlib from "node:zlib";
+
 // src/ssrf.ts
+import { lookup } from "node:dns/promises";
+import { BlockList, isIP } from "node:net";
 var blocked = new BlockList();
 blocked.addSubnet("0.0.0.0", 8, "ipv4");
 blocked.addSubnet("10.0.0.0", 8, "ipv4");
@@ -14759,11 +14757,22 @@ function createPinnedLookup(resolveHost) {
   }
   return pinnedLookup;
 }
-async function defaultResolveHost(hostname3) {
+async function defaultResolveHost(hostname3, signal) {
   const host = normalizeHost(hostname3);
   if (isIP(host)) return [host];
-  const records = await lookup(host, { all: true, verbatim: true });
-  return records.map((record2) => record2.address);
+  if (!signal) return (await lookup(host, { all: true, verbatim: true })).map((record2) => record2.address);
+  if (signal.aborted) throw signal.reason;
+  let onAbort = () => void 0;
+  const aborted2 = new Promise((_, reject) => {
+    onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    const records = await Promise.race([lookup(host, { all: true, verbatim: true }), aborted2]);
+    return records.map((record2) => record2.address);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
 }
 async function publicHostStatus(hostname3, resolveHost) {
   const host = normalizeHost(hostname3);
@@ -14994,7 +15003,9 @@ function discard(message) {
 function defaultRulesDir() {
   return fileURLToPath(new URL("../rules", import.meta.url));
 }
-function defaultInspectTls(hostname3, timeoutMs, resolveHost = defaultResolveHost) {
+var ABORTED = { authorized: false, authorizationError: "aborted", connectError: true };
+function defaultInspectTls(hostname3, timeoutMs, resolveHost = defaultResolveHost, signal, connect = tls.connect) {
+  if (signal?.aborted) return Promise.resolve({ ...ABORTED });
   try {
     assertPublicLiteral(hostname3);
   } catch (err) {
@@ -15006,23 +15017,39 @@ function defaultInspectTls(hostname3, timeoutMs, resolveHost = defaultResolveHos
     });
   }
   const host = normalizeHost(hostname3);
-  const lookup2 = createPinnedLookup(resolveHost);
+  const lookup2 = createPinnedLookup((name) => resolveHost(name, signal));
   return new Promise((resolve2) => {
     let settled = false;
-    const done = (value) => {
+    let socket;
+    const cleanup = () => {
+      clearTimeout(hardTimer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const done = (value, destroy) => {
       if (settled) return;
       settled = true;
+      cleanup();
+      if (destroy) socket?.destroy();
       resolve2(value);
     };
-    const socket = tls.connect({
-      host,
-      port: 443,
-      servername: host,
-      lookup: lookup2,
-      rejectUnauthorized: false,
-      timeout: timeoutMs
-    });
+    const onAbort = () => done({ ...ABORTED }, true);
+    const hardTimer = setTimeout(() => done({ authorized: false, authorizationError: "timeout", connectError: true }, true), timeoutMs);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      socket = connect({
+        host,
+        port: 443,
+        servername: host,
+        lookup: lookup2,
+        rejectUnauthorized: false,
+        timeout: timeoutMs
+      });
+    } catch (err) {
+      done({ authorized: false, authorizationError: errorMessage(err), connectError: true }, false);
+      return;
+    }
     socket.once("secureConnect", () => {
+      if (settled || !socket) return;
       const cert = socket.getPeerCertificate();
       const issuer = cert.issuer?.O;
       const subjectCn = cert.subject?.CN;
@@ -15033,17 +15060,12 @@ function defaultInspectTls(hostname3, timeoutMs, resolveHost = defaultResolveHos
         validTo: cert.valid_to,
         issuer: typeof issuer === "string" ? issuer : void 0,
         subjectCn: typeof subjectCn === "string" ? subjectCn : void 0
-      });
+      }, false);
       socket.end();
+      socket.setTimeout(1e3, () => socket?.destroy());
     });
-    socket.once("error", (err) => {
-      socket.destroy();
-      done({ authorized: false, authorizationError: err.message, connectError: true });
-    });
-    socket.once("timeout", () => {
-      socket.destroy();
-      done({ authorized: false, authorizationError: "timeout", connectError: true });
-    });
+    socket.on("error", (err) => done({ authorized: false, authorizationError: err.message, connectError: true }, true));
+    socket.once("timeout", () => done({ authorized: false, authorizationError: "timeout", connectError: true }, true));
   });
 }
 function defaultDeps(overrides = {}) {
@@ -15054,7 +15076,7 @@ function defaultDeps(overrides = {}) {
     fetch: overrides.fetch ?? createPinnedFetch(resolveHost),
     now: overrides.now ?? (() => /* @__PURE__ */ new Date()),
     resolveHost,
-    inspectTls: overrides.inspectTls ?? ((host) => defaultInspectTls(host, timeoutMs, resolveHost)),
+    inspectTls: overrides.inspectTls ?? ((host, signal) => defaultInspectTls(host, timeoutMs, resolveHost, signal)),
     env,
     rulesDir: overrides.rulesDir ?? (env[envVar("RULES_DIR")] || defaultRulesDir()),
     timeoutMs
@@ -37541,6 +37563,20 @@ function normalizeContext(input2) {
     primaryUrl: input2.primaryUrl
   };
 }
+var MAX_RULE_FILES = 500;
+var MAX_RULE_FILE_BYTES = 256 * 1024;
+function loadRuleSet(dir) {
+  const rules = loadRules(dir);
+  if (rules.length === 0) throw new CheckError(`No rules found in ${dir}`, 2, "bad-rules");
+  return Object.freeze(rules.map((rule) => deepFreeze(rule)));
+}
+function deepFreeze(value) {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) deepFreeze(child);
+  }
+  return value;
+}
 function loadRules(dir) {
   let names;
   try {
@@ -37548,6 +37584,9 @@ function loadRules(dir) {
       throw new CheckError(`Rules path is not a directory: ${dir}`, 2, "bad-rules");
     }
     names = readdirSync(dir).filter((name) => name.endsWith(".yaml") || name.endsWith(".yml")).sort();
+    if (names.length > MAX_RULE_FILES) {
+      throw new CheckError(`Too many rule files in ${dir}: ${names.length} (limit ${MAX_RULE_FILES})`, 2, "bad-rules");
+    }
   } catch (err) {
     if (err instanceof CheckError) throw err;
     throw new CheckError(`Could not read rules from ${dir}: ${errorMessage(err)}`, 2, "bad-rules");
@@ -37558,6 +37597,8 @@ function loadRules(dir) {
     const file3 = path.join(dir, name);
     let raw;
     try {
+      const size = statSync(file3).size;
+      if (size > MAX_RULE_FILE_BYTES) throw new Error(`file is ${size} bytes (limit ${MAX_RULE_FILE_BYTES})`);
       raw = (0, import_yaml.parse)(readFileSync(file3, "utf8"), { maxAliasCount: 0, schema: "core" });
     } catch (err) {
       throw new CheckError(`Could not parse ${name}: ${errorMessage(err)}`, 2, "bad-rules");
@@ -37705,9 +37746,9 @@ var SCHEMA_VERSION = 1;
 // src/engine.ts
 var MAX_SPECS = 8;
 var MAX_LINKS = 3;
-async function checkLink(input2, overrides = {}) {
+async function checkLink(input2, overrides = {}, options = {}) {
   const deps = defaultDeps(overrides);
-  const rules = loadRules(deps.rulesDir);
+  const rules = options.rules ?? loadRules(deps.rulesDir);
   const report = await inspect(input2, deps, rules, 0);
   return applySummary(report, deps);
 }
@@ -39097,7 +39138,15 @@ async function runHook(stdin, options = {}) {
   }
   const coverage = classifyCommand(payload.command);
   for (const segment of coverage.uncovered) note(uncoveredAction(policy, segment));
-  const outcomes = await screenTargets(coverage.targets, options.deps, deadline.deadlineMs);
+  if (coverage.targets.length === 0) return finish(reasons.length > 0 ? 2 : 0);
+  let rules;
+  try {
+    rules = loadRuleSet(defaultDeps(options.deps ?? {}).rulesDir);
+  } catch (error62) {
+    for (const target of coverage.targets) note(failureAction(policy, target, `The rules could not be loaded: ${errorMessage(error62)}`, false));
+    return finish(reasons.length > 0 ? 2 : 0);
+  }
+  const outcomes = await screenTargets(coverage.targets, options.deps, deadline.deadlineMs, rules);
   coverage.targets.forEach((target, index) => {
     const outcome = outcomes[index];
     if (outcome.ok) note(verdictAction(policy, outcome.report));
@@ -39105,8 +39154,9 @@ async function runHook(stdin, options = {}) {
   });
   return finish(reasons.length > 0 ? 2 : 0);
 }
-async function screenTargets(targets, deps, deadlineMs) {
+async function screenTargets(targets, deps, deadlineMs, rules) {
   if (targets.length === 0) return [];
+  const ruleSet = rules ?? loadRuleSet(defaultDeps(deps ?? {}).rulesDir);
   const controller = new AbortController();
   setMaxListeners(0, controller.signal);
   const timer = setTimeout(() => controller.abort(new HookDeadlineError(deadlineMs)), deadlineMs);
@@ -39116,6 +39166,9 @@ async function screenTargets(targets, deps, deadlineMs) {
   expired.catch(() => void 0);
   const bounded = boundedDeps(defaultDeps(deps ?? {}), controller.signal, expired);
   const outcomes = new Array(targets.length);
+  const record2 = (index, outcome) => {
+    if (outcomes[index] === void 0) outcomes[index] = outcome;
+  };
   let next = 0;
   const worker = async () => {
     while (next < targets.length) {
@@ -39123,10 +39176,10 @@ async function screenTargets(targets, deps, deadlineMs) {
       next += 1;
       try {
         if (controller.signal.aborted) throw controller.signal.reason;
-        const report = await Promise.race([checkLink(targets[index], bounded), expired]);
-        outcomes[index] = { ok: true, report };
+        const report = await Promise.race([checkLink(targets[index], bounded, { rules: ruleSet }), expired]);
+        record2(index, controller.signal.aborted ? { ok: false, error: controller.signal.reason } : { ok: true, report });
       } catch (error62) {
-        outcomes[index] = { ok: false, error: controller.signal.aborted ? controller.signal.reason : error62 };
+        record2(index, { ok: false, error: controller.signal.aborted ? controller.signal.reason : error62 });
       }
     }
   };
@@ -39134,15 +39187,16 @@ async function screenTargets(targets, deps, deadlineMs) {
     await Promise.all(Array.from({ length: Math.min(SCREEN_CONCURRENCY, targets.length) }, worker));
   } finally {
     clearTimeout(timer);
+    if (!controller.signal.aborted) controller.abort(new HookDeadlineError(deadlineMs));
   }
-  return outcomes;
+  return Object.freeze(outcomes);
 }
 function boundedDeps(base, signal, expired) {
   return {
     ...base,
     fetch: (input2, init) => base.fetch(input2, { ...init, signal: anySignal(init?.signal, signal) }),
-    resolveHost: (host) => Promise.race([base.resolveHost(host), expired]),
-    inspectTls: (host) => Promise.race([base.inspectTls(host), expired])
+    resolveHost: (host) => Promise.race([base.resolveHost(host, signal), expired]),
+    inspectTls: (host) => Promise.race([base.inspectTls(host, signal), expired])
   };
 }
 function anySignal(first, second) {

@@ -12,12 +12,12 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const readJson = (path: string) => JSON.parse(readFileSync(join(root, path), "utf8"));
 const entryScript = join(root, "plugins", "linkvet", "scripts", "linkvet.mjs");
 
-function runPluginHook(payload: unknown, env: Record<string, string> = {}, script = entryScript) {
+function runPluginHook(payload: unknown, env: Record<string, string> = {}, script = entryScript, nodeArgs: string[] = []) {
   const clean: Record<string, string | undefined> = { ...process.env };
   for (const key of Object.keys(clean)) {
     if (key.startsWith("CLAUDE_PLUGIN_OPTION_") || key.startsWith("LINKVET_HOOK_")) delete clean[key];
   }
-  return spawnSync(process.execPath, [script, "hook"], {
+  return spawnSync(process.execPath, [...nodeArgs, script, "hook"], {
     input: typeof payload === "string" ? payload : JSON.stringify(payload),
     env: { ...clean, LINKVET_CACHE_DIR: "", ...env },
     encoding: "utf8",
@@ -38,6 +38,9 @@ describe("plugin manifests", () => {
     expect(entry.version).toBe(pkg.version);
     expect(entry.description).toBe(plugin.description);
     expect(entry.source).toBe("./plugins/linkvet");
+    // The release notes and the README sample name the same version.
+    expect(readFileSync(join(root, "docs/claude-integration/RELEASE.md"), "utf8").split("\n")[0]).toContain(`v${pkg.version}`);
+    expect(readFileSync(join(root, "README.md"), "utf8")).toContain(`"version": "${pkg.version}"`);
   });
 
   it("ships the same rules as the package", () => {
@@ -168,6 +171,59 @@ describe("plugin hook process (bundled runtime, no network)", () => {
     const result = runPluginHook({ tool_name: "Bash", tool_input: { command: "npm --prefix x install foo" } }, { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" });
     expect(result.status).toBe(2);
   });
+});
+
+describe("plugin hook process: rules and cancellation (bundled runtime, no network)", () => {
+  const hangDns = join(root, "test", "fixtures", "hang-dns.mjs");
+  const install = { tool_name: "Bash", tool_input: { command: "npm install lodash" } };
+
+  it("audit_only reports an unsupported install without blocking or asking, and cannot weaken strict", () => {
+    const brew = { tool_name: "Bash", tool_input: { command: "brew install --dry-run cowsay" } };
+    const audit = runPluginHook(brew, { CLAUDE_PLUGIN_OPTION_AUDIT_ONLY: "true" });
+    expect(audit.status).toBe(0);
+    const out = JSON.parse(audit.stdout);
+    expect(out.systemMessage).toContain("ran unscanned");
+    expect(out.systemMessage).toContain("status: NOT_COVERED");
+    expect(out.hookSpecificOutput).toBeUndefined();
+    for (const env of [
+      { CLAUDE_PLUGIN_OPTION_AUDIT_ONLY: "true", CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" },
+      { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true", LINKVET_HOOK_MODE: "audit" },
+      { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true", LINKVET_HOOK_MODE: "advisory" },
+    ]) {
+      const strict = runPluginHook(brew, env);
+      expect(strict.status).toBe(2);
+      expect(strict.stderr).toContain("does not mean it is malicious");
+    }
+  });
+
+  it("blocks in strict mode when the rules cannot be loaded, and warns in advisory", () => {
+    const missing = join(tmpdir(), "linkvet-no-rules-here");
+    const strict = runPluginHook(install, { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true", LINKVET_RULES_DIR: missing });
+    expect(strict.status).toBe(2);
+    expect(strict.stderr).toContain("The rules could not be loaded");
+    expect(strict.stderr).toContain("status: SCAN_FAILED");
+    const advisory = runPluginHook(install, { LINKVET_RULES_DIR: missing });
+    expect(advisory.status).toBe(0);
+    expect(JSON.parse(advisory.stdout).systemMessage).toContain("The rules could not be loaded");
+  });
+
+  for (const [label, env, code] of [
+    ["strict blocks", { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" }, 2],
+    ["advisory allows with a warning", {}, 0],
+  ] as const) {
+    it(`${label} at the deadline while a DNS lookup that cannot be cancelled is still pending`, () => {
+      const started = Date.now();
+      const result = runPluginHook(install, { ...env, LINKVET_HOOK_DEADLINE_MS: "300" }, entryScript, ["--import", hangDns]);
+      const elapsed = Date.now() - started;
+      expect(result.stderr).toContain("hang-dns: lookup started");
+      expect(result.status).toBe(code);
+      // Node start-up plus the 0.3 s budget; the hung lookup does not keep the process alive.
+      expect(elapsed).toBeLessThan(5000);
+      const text = code === 2 ? result.stderr : JSON.parse(result.stdout).systemMessage as string;
+      expect(text).toContain("screening deadline of 0.3 s");
+      expect(text).toContain("status: SCAN_FAILED");
+    });
+  }
 });
 
 describe("plugin hook timeouts and runtime guard", () => {

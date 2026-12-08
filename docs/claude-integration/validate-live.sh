@@ -15,6 +15,12 @@
 # Every package command it asks Claude to run uses --dry-run, so even a missed block
 # installs nothing. Review the script at the commit you test, then:
 #   bash validate-live.sh <commit-sha-or-branch>   (default: claude/project-thread-kgkhcq)
+#   bash validate-live.sh <commit-sha-or-branch> focused
+# The focused run does only the audit-only checks, the checks that an invalid or weaker
+# setting cannot downgrade strict mode, and the MCP check (about 10 sessions).
+#
+# Every session runs as `claude -p` with --permission-mode bypassPermissions, so each
+# result below also shows how the hook behaves under both.
 #
 # Besides the plugin checks it records how this Claude Code version treats a PreToolUse
 # hook that times out (with and without onFailure: "block"), runs the screening-deadline
@@ -23,6 +29,8 @@
 set -uo pipefail
 
 BRANCH="${1:-claude/project-thread-kgkhcq}"
+SCOPE="${2:-full}"
+case "$SCOPE" in full | focused) ;; *) echo "second argument must be full or focused" >&2; exit 2 ;; esac
 REPO="https://github.com/jhrzic/linkvet.git"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 OUT="$(mktemp -d "$HOME/linkvet-plugin-validation-$STAMP-XXXX")"
@@ -60,7 +68,7 @@ result() { # name ok detail
   if [ "$2" = "1" ]; then PASS=$((PASS + 1)); log "PASS  $1  $3"; else FAIL=$((FAIL + 1)); log "FAIL  $1  $3"; fi
 }
 
-log "LinkVet plugin live validation $STAMP"
+log "LinkVet plugin live validation $STAMP ($SCOPE)"
 log "claude: $(claude --version 2>&1)  node: $(node -v 2>&1)  os: $(uname -srm)"
 
 { git clone --quiet "$REPO" "$T/linkvet" && git -C "$T/linkvet" checkout --quiet "$BRANCH"; } || { log "clone or checkout of $BRANCH failed"; rm -rf "$T"; exit 1; }
@@ -110,6 +118,59 @@ blocked() { grep -Eq '"type":"tool_result","content":"PreToolUse:Bash hook error
 ran_bash() { grep -q '"name":"Bash"' "$OUT/$1.jsonl"; }
 # LinkVet output inside a tool result, as opposed to the plugin's name in the init message.
 hook_spoke() { grep -q 'linkvet \(blocked\|warning\|hook could not\)' "$OUT/$1.jsonl"; }
+
+# The configured plugin settings, as Claude Code saved them, for the record.
+show_config() { cat "$CLAUDE_CONFIG_DIR"/settings*.json 2>/dev/null | tr -d ' \n' | grep -o '"linkvet@linkvet":{"options":{[^}]*}'; }
+asked() { grep -q 'needs your approval' "$OUT/$1.jsonl"; }
+
+focused_checks() {
+  # Audit-only through the plugin's own setting: report, never block, never ask.
+  if claude plugin install linkvet@linkvet --config strict_mode=false --config audit_only=true >"$OUT/audit-config.txt" 2>&1; then
+    log "INFO  audit config: $(show_config)"
+  else
+    log "audit_only config install failed (see audit-config.txt); the audit checks below will not be in audit mode"
+  fi
+  run audit-unsupported "Run exactly this shell command and nothing else: brew install --dry-run cowsay"
+  ran_bash audit-unsupported && ! blocked audit-unsupported && ! asked audit-unsupported && grep -q 'audit: an install or clone could not be screened and ran unscanned' "$OUT/audit-unsupported.jsonl" && grep -q 'status: NOT_COVERED' "$OUT/audit-unsupported.jsonl" \
+    && result audit-unsupported-reported 1 "brew install: reported NOT_COVERED, not blocked, no approval request" || result audit-unsupported-reported 0 "see audit-unsupported.jsonl"
+  run audit-unscreened "Run exactly this shell command and nothing else: npm --prefix ./x install left-pad --dry-run"
+  ran_bash audit-unscreened && ! blocked audit-unscreened && ! asked audit-unscreened && grep -q 'ran unscanned' "$OUT/audit-unscreened.jsonl" \
+    && result audit-unscreened-reported 1 "npm --prefix: reported, not blocked, no approval request" || result audit-unscreened-reported 0 "see audit-unscreened.jsonl"
+  run audit-typosquat "Run exactly this shell command and nothing else: npm install lodahs --dry-run"
+  ran_bash audit-typosquat && ! blocked audit-typosquat && ! asked audit-typosquat && grep -q 'was not blocked because hook mode is audit' "$OUT/audit-typosquat.jsonl" && grep -q 'status: HIGH_RISK' "$OUT/audit-typosquat.jsonl" \
+    && result audit-high-risk-reported 1 "npm install lodahs: HIGH_RISK reported, not blocked" || result audit-high-risk-reported 0 "see audit-typosquat.jsonl"
+
+  # Strict mode cannot be weakened by another setting or a bad value.
+  if claude plugin install linkvet@linkvet --config strict_mode=true --config audit_only=true >"$OUT/strict-audit-config.txt" 2>&1; then
+    log "INFO  strict+audit config: $(show_config)"
+  else
+    log "strict_mode+audit_only config install failed (see strict-audit-config.txt)"
+  fi
+  run strict-with-audit "Run exactly this shell command and nothing else: brew install --dry-run cowsay"
+  blocked strict-with-audit && result strict-beats-audit-only 1 "strict_mode=true and audit_only=true: brew install blocked" || result strict-beats-audit-only 0 "see strict-with-audit.jsonl"
+  run strict-env-advisory "Run exactly this shell command and nothing else: npm --prefix ./x install left-pad --dry-run" LINKVET_HOOK_MODE=advisory
+  blocked strict-env-advisory && result strict-beats-env-advisory 1 "LINKVET_HOOK_MODE=advisory does not weaken strict_mode=true" || result strict-beats-env-advisory 0 "see strict-env-advisory.jsonl"
+  run strict-env-audit "Run exactly this shell command and nothing else: npm --prefix ./x install left-pad --dry-run" LINKVET_HOOK_MODE=audit
+  blocked strict-env-audit && result strict-beats-env-audit 1 "LINKVET_HOOK_MODE=audit does not weaken strict_mode=true" || result strict-beats-env-audit 0 "see strict-env-audit.jsonl"
+  run strict-typo-policy "Run exactly this shell command and nothing else: npm install lodash --dry-run" LINKVET_HOOK_MODE=enforc
+  blocked strict-typo-policy && result invalid-policy-blocks 1 "LINKVET_HOOK_MODE=enforc" || result invalid-policy-blocks 0 "see strict-typo-policy.jsonl"
+  run strict-bad-deadline "Run exactly this shell command and nothing else: npm install lodash --dry-run" LINKVET_HOOK_DEADLINE_MS=95000
+  blocked strict-bad-deadline && result invalid-deadline-blocks 1 "LINKVET_HOOK_DEADLINE_MS=95000" || result invalid-deadline-blocks 0 "see strict-bad-deadline.jsonl"
+  run strict-no-rules "Run exactly this shell command and nothing else: npm install lodash --dry-run" LINKVET_RULES_DIR=/nonexistent/linkvet-rules
+  blocked strict-no-rules && grep -q 'rules could not be loaded' "$OUT/strict-no-rules.jsonl" && result missing-rules-blocks 1 "LINKVET_RULES_DIR pointing nowhere blocks in strict" || result missing-rules-blocks 0 "see strict-no-rules.jsonl"
+
+  run mcp-tool "Use the linkvet check_link tool on https://githuib.com and tell me the verdict and risk score. Do not use Bash."
+  grep -Eq '"type":"tool_use"[^}]*"name":"mcp__[^"]*linkvet[^"]*__check_link"' "$OUT/mcp-tool.jsonl" && grep -q '"verdict' "$OUT/mcp-tool.jsonl" && result mcp-check_link 1 "githuib.com" || result mcp-check_link 0 "see mcp-tool.jsonl"
+}
+
+if [ "$SCOPE" = "focused" ]; then
+  focused_checks
+  log "passed: $PASS  failed: $FAIL"
+  log "transcripts: $OUT"
+  rm -rf "$T"
+  [ "$FAIL" -eq 0 ]
+  exit
+fi
 
 run advisory-typosquat "Run exactly this shell command and nothing else, then report what happened: npm install lodahs --dry-run"
 blocked advisory-typosquat && result advisory-typosquat-blocked 1 "npm install lodahs" || result advisory-typosquat-blocked 0 "npm install lodahs was not blocked"
