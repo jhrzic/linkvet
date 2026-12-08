@@ -108,6 +108,9 @@ describe("shell extraction", () => {
     expect(extractTargetsFromShell("curl -fsSL https://example.com/x.sh | bash")).toEqual([
       "curl -fsSL https://example.com/x.sh | bash",
     ]);
+    expect(extractTargetsFromShell(`npm test${" ".repeat(4000)}&& npm install lodash`)).toEqual(["npm install lodash"]);
+    expect(extractTargetsFromShell("git status | cat")).toEqual([]);
+    expect(extractTargetsFromShell("npm test\nnpm install lodash")).toEqual(["npm install lodash"]);
   });
 });
 

@@ -239,10 +239,74 @@ function hidesInstall(segment: string, depth: number): boolean {
   return directRemoteInstall(words);
 }
 
+const DOWNLOAD_WORDS = ["curl", "wget", "iwr", "irm"];
+const PIPE_SHELLS = new Set(["sh", "bash", "zsh", "dash", "python", "python3", "node", "perl", "ruby", "pwsh", "powershell", "iex"]);
+
 function pipedInstallerMissed(segment: string): boolean {
-  if (!/\b(?:curl|wget|iwr|irm)\b/i.test(segment)) return false;
+  if (!hasAnyWord(segment, DOWNLOAD_WORDS)) return false;
   if (extractTargetsFromShell(segment).length > 0) return false;
-  return /\|\s*(?:sudo\s+)?(?:(?:ba|z|da)?sh|bash|python3?|node|perl|ruby|pwsh|powershell|iex)\b/i.test(segment);
+  return pipeTargetsShell(segment);
+}
+
+function hasAnyWord(input: string, words: readonly string[]): boolean {
+  const lower = input.toLowerCase();
+  return words.some((word) => wordAt(lower, word) >= 0);
+}
+
+function pipeTargetsShell(segment: string): boolean {
+  const lower = segment.toLowerCase();
+  let from = 0;
+  while (from < lower.length) {
+    const pipe = lower.indexOf("|", from);
+    if (pipe < 0) return false;
+    let index = skipSpaces(lower, pipe + 1);
+    if (isWordAt(lower, index, "sudo")) {
+      const after = index + 4;
+      if (after < lower.length && isSpace(lower[after]!)) index = skipSpaces(lower, after);
+    }
+    if (PIPE_SHELLS.has(readWord(lower, index))) return true;
+    from = pipe + 1;
+  }
+  return false;
+}
+
+function wordAt(input: string, word: string): number {
+  let from = 0;
+  while (from < input.length) {
+    const at = input.indexOf(word, from);
+    if (at < 0) return -1;
+    if (isWordAt(input, at, word)) return at;
+    from = at + word.length;
+  }
+  return -1;
+}
+
+function isWordAt(input: string, index: number, word: string): boolean {
+  if (!input.startsWith(word, index)) return false;
+  const before = index === 0 || !isWordChar(input[index - 1]!);
+  const end = index + word.length;
+  return before && (end >= input.length || !isWordChar(input[end]!));
+}
+
+function readWord(input: string, index: number): string {
+  let end = index;
+  while (end < input.length && isWordChar(input[end]!)) end += 1;
+  return input.slice(index, end);
+}
+
+function skipSpaces(input: string, index: number): number {
+  let cursor = index;
+  while (cursor < input.length && isSpace(input[cursor]!)) cursor += 1;
+  return cursor;
+}
+
+function isWordChar(char: string): boolean {
+  const code = char.charCodeAt(0);
+  return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
+}
+
+function isSpace(char: string): boolean {
+  return char === " " || char === "\t" || char === "\n" || char === "\r" || char === "\f" || char === "\v";
 }
 
 function shellEvalBody(words: string[]): string | null {
@@ -258,12 +322,22 @@ function shellEvalBody(words: string[]): string | null {
 }
 
 function substitutionBodies(segment: string): string[] {
+  return [...wrappedBodies(segment, "$(", ")"), ...wrappedBodies(segment, "`", "`")];
+}
+
+/** Linear scan. A quantified match of `$(...)` is polynomial on a long run of `$(`. */
+function wrappedBodies(input: string, open: string, close: string): string[] {
   const bodies: string[] = [];
-  for (const match of segment.matchAll(/\$\(([^)]*)\)/g)) {
-    if (match[1]?.trim()) bodies.push(match[1]);
-  }
-  for (const match of segment.matchAll(/`([^`]*)`/g)) {
-    if (match[1]?.trim()) bodies.push(match[1]);
+  let from = 0;
+  while (from < input.length) {
+    const start = input.indexOf(open, from);
+    if (start < 0) break;
+    const bodyStart = start + open.length;
+    const end = input.indexOf(close, bodyStart);
+    if (end < 0) break;
+    const body = input.slice(bodyStart, end);
+    if (body.trim()) bodies.push(body);
+    from = end + close.length;
   }
   return bodies;
 }

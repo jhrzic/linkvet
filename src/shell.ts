@@ -3,7 +3,29 @@ import { packageArgs, shellWords } from "./parse.js";
 
 /** Split a shell command on `&&`, `||`, `;`, and newlines. Pipes stay in one segment. */
 export function shellSegments(command: string): string[] {
-  return command.split(/\s*(?:&&|\|\||;)\s*|\n/).map((segment) => segment.trim()).filter(Boolean);
+  const segments: string[] = [];
+  let start = 0;
+  for (let i = 0; i < command.length; i += 1) {
+    const char = command[i];
+    const next = command[i + 1];
+    if ((char === "&" && next === "&") || (char === "|" && next === "|")) {
+      pushSegment(segments, command.slice(start, i));
+      start = i + 2;
+      i += 1;
+      continue;
+    }
+    if (char === ";" || char === "\n") {
+      pushSegment(segments, command.slice(start, i));
+      start = i + 1;
+    }
+  }
+  pushSegment(segments, command.slice(start));
+  return segments;
+}
+
+function pushSegment(segments: string[], raw: string): void {
+  const trimmed = raw.trim();
+  if (trimmed) segments.push(trimmed);
 }
 
 /** Pull clone, install, and piped-shell targets out of a shell command. Returns strings `parseTarget` understands. */
