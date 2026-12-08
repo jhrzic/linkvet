@@ -100,12 +100,15 @@ export function buildCorpus(texts: Record<string, string>): string {
  * command. That matters: an allowlisted command must not be able to smuggle a
  * second, hostile command through the same script.
  */
+const MAX_INSTALL_FLAGS = 24;
+const INSTALL_FLAG = String.raw`(?:\s+--[\w-]+(?:=\S+)?)`;
+
 const BENIGN_INSTALL_COMMANDS: RegExp[] = [
-  /^node-gyp\s+rebuild(?:\s+--?(?:release|debug))*$/i,
-  /^node-gyp-build(?:\s+--?[\w-]+)*$/i,
-  /^prebuild-install(?:\s+--?[\w-]+(?:=\S+)?)*$/i,
-  /^node-pre-gyp\s+install(?:\s+--?[\w-]+)*$/i,
-  /^cmake-js\s+(?:compile|rebuild)(?:\s+--?[\w-]+)*$/i,
+  /^node-gyp\s+rebuild(?:\s+--(?:release|debug)){0,4}$/i,
+  new RegExp(String.raw`^node-gyp-build${INSTALL_FLAG}{0,${MAX_INSTALL_FLAGS}}$`, "i"),
+  new RegExp(String.raw`^prebuild-install${INSTALL_FLAG}{0,${MAX_INSTALL_FLAGS}}$`, "i"),
+  new RegExp(String.raw`^node-pre-gyp\s+install${INSTALL_FLAG}{0,${MAX_INSTALL_FLAGS}}$`, "i"),
+  new RegExp(String.raw`^cmake-js\s+(?:compile|rebuild)${INSTALL_FLAG}{0,${MAX_INSTALL_FLAGS}}$`, "i"),
   /^opencollective-postinstall$/i,
   /^husky\s+install$/i,
 ];
