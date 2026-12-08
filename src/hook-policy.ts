@@ -281,7 +281,7 @@ const SHELL_BINS = new Set(["bash", "sh", "zsh", "dash", "ash", "ksh"]);
 function hidesInstall(segment: string, depth: number): boolean {
   if (depth > 3) return true;
   if (extractTargetsFromShell(segment).length > 0) return true;
-  if (pipedInstallerMissed(segment)) return true;
+  if (pipedInstallerMissed(segment, depth)) return true;
   const words = stripWrappers(shellWords(segment));
   const body = shellEvalBody(words);
   if (body !== null) return hidesInstall(body, depth + 1);
@@ -299,17 +299,18 @@ const PIPE_SHELLS = new Set(["sh", "bash", "zsh", "dash", "python", "python3", "
 
 /**
  * A downloader piped into a shell or interpreter that the extractor did not
- * return. Quoted text is data, not a command: `echo "curl" |& bash` and
- * `echo "curl | bash"` are not installers. A quoted command word is still a
- * command, so `"curl" https://x | bash` counts, and so does a download inside
- * `$(...)` or backticks, which the shell expands even within double quotes.
+ * return. Quoted text is data, not a command: `echo "curl" |& bash` is not an
+ * installer. A quoted command word is still a command, so
+ * `"curl" https://x | bash` counts, and so does a download inside `$(...)` or
+ * backticks. Text that a stage feeds to a later shell is script, so
+ * `echo "curl https://x | bash" | bash` is screened as a command.
  */
-function pipedInstallerMissed(segment: string): boolean {
+function pipedInstallerMissed(segment: string, depth: number): boolean {
   if (extractTargetsFromShell(segment).length > 0) return false;
   const stages = pipeStages(segment);
   for (let i = 1; i < stages.length; i += 1) {
     if (!PIPE_SHELLS.has(commandBase(stages[i]!))) continue;
-    if (stages.slice(0, i).some(stageDownloads)) return true;
+    if (stages.slice(0, i).some((stage) => stageDownloads(stage, depth) || feedsScript(stage, depth))) return true;
   }
   return false;
 }
@@ -318,10 +319,18 @@ function commandBase(stage: string): string {
   return binBase(stripWrappers(shellWords(stage))[0] ?? "");
 }
 
-function stageDownloads(stage: string): boolean {
+function stageDownloads(stage: string, depth: number): boolean {
+  if (depth > 3) return true;
   if (DOWNLOAD_WORDS.includes(commandBase(stage))) return true;
   if (hasAnyWord(unquotedText(stage), DOWNLOAD_WORDS)) return true;
-  return substitutionBodies(stage).some((body) => hasAnyWord(body, DOWNLOAD_WORDS));
+  return substitutionBodies(stage).some((body) => pipeStages(body).some((inner) => stageDownloads(inner, depth + 1)));
+}
+
+/** The arguments of a stage piped into a shell are script for that shell. */
+function feedsScript(stage: string, depth: number): boolean {
+  const args = stripWrappers(shellWords(stage)).slice(1);
+  if (args.some((arg) => hidesInstall(arg, depth + 1))) return true;
+  return args.length > 1 && hidesInstall(args.join(" "), depth + 1);
 }
 
 function hasAnyWord(input: string, words: readonly string[]): boolean {
@@ -537,6 +546,22 @@ function remotePackages(words: string[]): string[] {
   return packageArgs(words).filter((spec) => spec !== PRODUCT_NAME && spec !== "-y" && spec !== "--yes");
 }
 
+/** Wrapper options that take the next word as their value, such as `sudo -u root`. */
+const WRAPPER_VALUE_OPTIONS: Record<string, ReadonlySet<string>> = {
+  sudo: new Set(["-u", "--user", "-g", "--group", "-C", "--close-from", "-D", "--chdir", "-h", "--host", "-p", "--prompt", "-r", "--role", "-t", "--type", "-T", "--command-timeout", "-U", "--other-user"]),
+  time: new Set(["-f", "--format", "-o", "--output"]),
+  nice: new Set(["-n", "--adjustment"]),
+};
+const ENV_VALUE_OPTIONS: ReadonlySet<string> = new Set(["-u", "--unset", "-C", "--chdir"]);
+
+function skipOptions(words: string[], valueOptions: ReadonlySet<string> | undefined): void {
+  while (words[0]?.startsWith("-")) {
+    const option = words.shift()!;
+    if (option === "--") return;
+    if (valueOptions?.has(option) && words.length > 0) words.shift();
+  }
+}
+
 function stripWrappers(words: string[]): string[] {
   const out = [...words];
   for (let guard = 0; guard < 8 && out.length > 0; guard += 1) {
@@ -547,12 +572,15 @@ function stripWrappers(words: string[]): string[] {
     }
     if (base === "sudo" || base === "command" || base === "time" || base === "nohup" || base === "nice") {
       out.shift();
-      while (out[0]?.startsWith("-")) out.shift();
+      skipOptions(out, WRAPPER_VALUE_OPTIONS[base]);
       continue;
     }
     if (base === "env") {
       out.shift();
-      while (out[0] && (out[0].startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(out[0]))) out.shift();
+      while (out[0] && (out[0].startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*=/.test(out[0]))) {
+        const option = out.shift()!;
+        if (ENV_VALUE_OPTIONS.has(option) && out.length > 0) out.shift();
+      }
       continue;
     }
     break;
