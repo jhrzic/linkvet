@@ -118,7 +118,8 @@ function readPayload(stdin: string): PayloadRead {
     if (claudeValues.some((value) => value === "") || record.command === "") {
       return { cursor: record.command === "" && !claudeValues.some((value) => value === ""), command: "", malformed: null };
     }
-    return { cursor: cursorShaped, command: "", malformed: "command" };
+    // A nested "command" key is not a Cursor payload. Only a top-level field counts.
+    return { cursor: false, command: "", malformed: "command" };
   } catch {
     return { cursor: cursorShaped, command: "", malformed: "json" };
   }

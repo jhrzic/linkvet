@@ -107,10 +107,11 @@ export function classifyCommand(command: string): CommandCoverage {
  * A screened target in a pipeline must not hide another install in a later
  * stage. `curl | sh` stays covered because the extractor already returns it.
  *
- * `shellSegments` does not split a single `|` (a separate change does, and
- * also splits `&`). Stages are inspected here so an install after a pipe is
- * unscreened until that splitter returns the stage on its own. This function
- * does not split `&`, so a redirect such as `2>&1` stays on its command.
+ * `shellSegments` is quote-aware and keeps separators inside `$(...)`,
+ * backticks, and parentheses. It splits `&` but not a single `|`. A later
+ * pipe stage is unscreened only when the extractor did not already return
+ * it, so a screened clone cannot hide a following install. Redirects such
+ * as `2>&1` stay on their command.
  */
 function segmentHasUncoveredInstall(segment: string): boolean {
   const extracted = extractTargetsFromShell(segment);

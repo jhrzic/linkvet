@@ -186,16 +186,91 @@ function stripUserinfo(url: URL): URL {
 }
 
 function pipedInstallerUrls(command: string): string[] | null {
-  if (!/\b(curl|wget)\b/i.test(command)) return null;
-  if (!/\|\s*(?:ba|z)?sh\b/i.test(command)) return null;
+  if (!commandPipesToShell(command)) return null;
   const urls = [...command.matchAll(/https?:\/\/[^\s'")]+/gi)].map((match) => match[0].replace(/[),.;]+$/, ""));
   return urls;
+}
+
+const PIPED_SHELLS = new Set(["sh", "bash", "zsh"]);
+
+/**
+ * True when curl or wget is piped to sh, bash, or zsh, including a path
+ * (`/bin/sh`) and an optional sudo. Quoted text is ignored. Linear in the
+ * command length.
+ */
+export function commandPipesToShell(command: string): boolean {
+  const lower = command.toLowerCase();
+  let quote: "'" | '"' | null = null;
+  let sawDownload = false;
+  let sawShell = false;
+  for (let i = 0; i < lower.length; i += 1) {
+    const char = lower[i]!;
+    if (quote) {
+      if (char === quote) quote = null;
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      continue;
+    }
+    if (char === "\\" && i + 1 < lower.length) {
+      i += 1;
+      continue;
+    }
+    if (isShellWord(lower, i, "curl") || isShellWord(lower, i, "wget")) sawDownload = true;
+    if (char === "|" && lower[i + 1] !== "|" && lower[i - 1] !== "|") {
+      const shell = shellBaseAfter(lower, i + 1);
+      if (shell && PIPED_SHELLS.has(shell)) sawShell = true;
+    }
+  }
+  return sawDownload && sawShell;
+}
+
+function shellBaseAfter(input: string, index: number): string | null {
+  let cursor = index;
+  while (cursor < input.length && isScanSpace(input[cursor]!)) cursor += 1;
+  if (isShellWord(input, cursor, "sudo")) {
+    const after = cursor + 4;
+    if (after >= input.length || isScanSpace(input[after]!)) {
+      cursor = after;
+      while (cursor < input.length && isScanSpace(input[cursor]!)) cursor += 1;
+    }
+  }
+  if (cursor >= input.length || isScanSpace(input[cursor]!)) return null;
+  let end = cursor;
+  while (end < input.length && !isScanSpace(input[end]!)) end += 1;
+  const token = input.slice(cursor, end);
+  const slash = token.lastIndexOf("/");
+  const base = slash >= 0 ? token.slice(slash + 1) : token;
+  return base || null;
+}
+
+function isShellWord(input: string, index: number, word: string): boolean {
+  if (!input.startsWith(word, index)) return false;
+  const before = index === 0 || !isScanWord(input[index - 1]!);
+  const end = index + word.length;
+  return before && (end >= input.length || !isScanWord(input[end]!));
+}
+
+function isScanWord(char: string): boolean {
+  const code = char.charCodeAt(0);
+  return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
+}
+
+function isScanSpace(char: string): boolean {
+  return char === " " || char === "\t" || char === "\n" || char === "\r" || char === "\f" || char === "\v";
 }
 
 export function shellWords(input: string): string[] {
   const words: string[] = [];
   let current = "";
+  let quoted = false;
   let quote: "'" | '"' | null = null;
+  const flush = (): void => {
+    if (current) words.push(current);
+    current = "";
+    quoted = false;
+  };
   for (let i = 0; i < input.length; i += 1) {
     const char = input[i]!;
     if (quote) {
@@ -205,22 +280,75 @@ export function shellWords(input: string): string[] {
     }
     if (char === "'" || char === '"') {
       quote = char;
+      quoted = true;
       continue;
     }
     if (char === "\\" && i + 1 < input.length) {
       current += input[i + 1];
+      quoted = true;
       i += 1;
       continue;
     }
     if (/\s/.test(char)) {
-      if (current) words.push(current);
+      flush();
+      continue;
+    }
+    const operator = readShellOperator(input, i, current, quoted);
+    if (operator) {
+      if (!operator.absorbCurrent && current) words.push(current);
       current = "";
+      quoted = false;
+      words.push(operator.text);
+      i += operator.length - 1;
       continue;
     }
     current += char;
   }
-  if (current) words.push(current);
+  flush();
   return words;
+}
+
+function readShellOperator(
+  input: string,
+  index: number,
+  current: string,
+  quoted: boolean,
+): { text: string; length: number; absorbCurrent: boolean } | null {
+  const rest = input.slice(index);
+  const fd = !quoted && /^[0-9]+$/.test(current) ? current : "";
+  if (rest.startsWith("&>")) {
+    const match = /^&>>?/.exec(rest);
+    if (match) return { text: match[0], length: match[0].length, absorbCurrent: false };
+  }
+  if (rest[0] === ">") {
+    const match = /^>>?&[0-9-]+|^>>?/.exec(rest);
+    if (match) return { text: `${fd}${match[0]}`, length: match[0].length, absorbCurrent: fd.length > 0 };
+  }
+  if (rest[0] === "<") {
+    const match = /^<<<|^<<|^<&[0-9-]+|^<>|^</.exec(rest);
+    if (match) return { text: `${fd}${match[0]}`, length: match[0].length, absorbCurrent: fd.length > 0 };
+  }
+  if (rest.startsWith("&&") || rest.startsWith("||") || rest.startsWith("|&")) {
+    return { text: rest.slice(0, 2), length: 2, absorbCurrent: false };
+  }
+  const control = rest[0];
+  if (control === "|" || control === "&" || control === ";") {
+    return { text: control, length: 1, absorbCurrent: false };
+  }
+  return null;
+}
+
+function isCommandSeparator(word: string): boolean {
+  return /^(?:&&|\|\||\|&|[|&;])$/.test(word);
+}
+
+function isRedirect(word: string): boolean {
+  return /^(?:&>>?|[0-9]*>>?&[0-9-]+|[0-9]*>>?|[0-9]*<<<|[0-9]*<<|[0-9]*<>|[0-9]*<&[0-9-]+|[0-9]*<)$/.test(word);
+}
+
+/** `2>&1` and `<&0` already include the destination. `>` and `2>` take the next word. */
+function redirectIncludesTarget(word: string): boolean {
+  return /^(?:[0-9]*>>?&[0-9-]+|[0-9]*<&[0-9-]+)$/.test(word);
 }
 
 const FLAG_WITH_VALUE = new Set([
@@ -246,13 +374,30 @@ export function packageArgs(words: string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < words.length; i += 1) {
     const word = words[i]!;
+    if (isCommandSeparator(word)) break;
+    if (isRedirect(word)) {
+      if (!redirectIncludesTarget(word)) i += 1;
+      continue;
+    }
     if (word === "--") {
-      out.push(...words.slice(i + 1).filter(isPackageToken));
+      for (let j = i + 1; j < words.length; j += 1) {
+        const rest = words[j]!;
+        if (isCommandSeparator(rest)) break;
+        if (isRedirect(rest)) {
+          if (!redirectIncludesTarget(rest)) j += 1;
+          continue;
+        }
+        if (isPackageToken(rest)) out.push(rest);
+      }
       break;
     }
     if (word.startsWith("-")) {
       const name = word.split("=")[0] ?? word;
-      if (FLAG_WITH_VALUE.has(name) && !word.includes("=")) i += 1;
+      if (FLAG_WITH_VALUE.has(name) && !word.includes("=")) {
+        const value = words[i + 1];
+        if (value === undefined || isCommandSeparator(value) || isRedirect(value)) break;
+        i += 1;
+      }
       continue;
     }
     if (isPackageToken(word)) out.push(word);
