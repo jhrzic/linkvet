@@ -22,9 +22,13 @@ describe("CLI", () => {
 
     const good = await capture(["node", PRODUCT_NAME, "--json", "https://github.com/acme/good-lib"], githubDeps());
     expect(good.code).toBe(0);
-    const report = JSON.parse(good.stdout) as { verdict: string; risk: number };
+    const report = JSON.parse(good.stdout) as { verdict: string; risk: number; verdictLabel: string };
     expect(report.verdict).toBe("legit");
+    expect(report.verdictLabel).toBe("Legit");
     expect(report.risk).toBeLessThan(25);
+
+    const formatted = await capture(["node", PRODUCT_NAME, "https://github.com/acme/good-lib"], githubDeps());
+    expect(formatted.stdout).toMatch(/Verdict\s+No risk signals found \(risk 0\/100\)/);
   });
 
   it("exits 1 for a high-risk fixture and writes an evidence packet", async () => {
