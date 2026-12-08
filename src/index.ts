@@ -11,4 +11,4 @@ export { detectLookalike } from "./brands.js";
 export { isPrivateAddress } from "./ssrf.js";
 export { DISPLAY_NAME, PRODUCT_NAME, REPO_URL, SITE_URL } from "./brand.js";
 export { VERSION } from "./version.js";
-export type { Report, EvidenceItem, Verdict, TargetKind, SocialProvider, SocialMetadata } from "./public-types.js";
+export type { Report, EvidenceItem, Verdict, TargetKind, Conclusion, Coverage, PayloadInspection, SkippedCheck, SocialProvider, SocialMetadata } from "./public-types.js";

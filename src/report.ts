@@ -13,8 +13,9 @@ export function renderEvidencePacket(report: Report): string {
 - Input: ${report.input}
 - Target: ${report.target.label}
 - URL: ${report.target.url ?? "(none)"}
-- Verdict: ${report.verdictLabel}
-- Risk: ${report.risk}/100
+- Score verdict: ${report.verdictLabel} (${report.risk}/100)
+- Conclusion: ${report.conclusion}
+- Coverage: ${report.coverage.complete ? "complete" : "incomplete"} · payload ${report.coverage.payloadInspection}
 
 This packet was generated locally. ${PRODUCT_NAME} did not submit it to a registrar, host, Google Safe Browsing, or a platform.
 
@@ -33,6 +34,14 @@ ${item.detail}
 ${item.url ? `Link: ${item.url}` : ""}
 `).join("\n")}
 
+## Coverage
+
+- Checked at: ${report.coverage.checkedAt}
+- Attempted: ${report.coverage.attempted.join(", ") || "(none)"}
+- Completed: ${report.coverage.completed.join(", ") || "(none)"}
+- Skipped:
+${report.coverage.skipped.map((item) => `- ${item.id}${item.required ? "" : " (optional)"}: ${item.reason}`).join("\n") || "- (none)"}
+
 ## Notes
 
 ${report.notes.map((note) => `- ${note}`).join("\n") || "- (none)"}
@@ -43,12 +52,13 @@ ${report.limitations.map((note) => `- ${note}`).join("\n")}
 
 ## Draft abuse report
 
-I am reporting the URL below because a static check flagged it. I have not asked ${PRODUCT_NAME} to submit this report. Please review the evidence and act if it violates your policies.
+${draftIntro(report)}
 
 - URL: ${report.target.url ?? report.input}
 - First observed by this reporter: ${report.checkedAt}
 - Reporter tool: ${PRODUCT_NAME} ${report.version} (${REPO_URL})
-- Verdict: ${report.verdictLabel} (${report.risk}/100)
+- Score verdict: ${report.verdictLabel} (${report.risk}/100)
+- Conclusion: ${report.conclusion}${report.conclusion === "inconclusive" ? " (coverage was incomplete; this is not a clean result)" : ""}
 - Strongest signals:
 ${signals.map((signal) => `  - ${signal.id}: ${signal.detail}`).join("\n") || "  - (none)"}
 
@@ -62,6 +72,17 @@ Send this packet yourself, if you choose to:
 
 See the sibling JSON file.
 `;
+}
+
+function draftIntro(report: Report): string {
+  const held = `I have not asked ${PRODUCT_NAME} to submit this report.`;
+  if (report.conclusion === "block" || report.conclusion === "caution") {
+    return `I am reporting the URL below because a static check flagged it. ${held} Please review the evidence and act if it violates your policies.`;
+  }
+  if (report.conclusion === "inconclusive") {
+    return `This packet is not an abuse report. The check was inconclusive, so it did not clear the URL. ${held}`;
+  }
+  return `This packet is not an abuse report. The check did not flag the URL. ${held}`;
 }
 
 export function writeEvidencePacket(report: Report, directory: string): { markdownPath: string; jsonPath: string } {

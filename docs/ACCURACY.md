@@ -2,6 +2,8 @@
 
 v0.1 beta, measured 3 December 2026. LinkVet is a static heuristic. These numbers are from one labeled set, with no VirusTotal, Web Risk, URLScan, or LLM key set. A low score is not a guarantee.
 
+The figures use the score verdict (suspicious or high). They do not use `conclusion`. An incomplete check with no signals stays in the legit score band and is not counted as a flag.
+
 ## Headline
 
 The number that matters is the **held-out test split**. Rules were tuned on the train split only. Test false positives were written down and left in place.

@@ -1,13 +1,21 @@
 import { envVar, PRODUCT_NAME } from "./brand.js";
+import type { CoverageFragment, SkippedCheck } from "./coverage.js";
 import type { Deps } from "./deps.js";
 import { fetchLimited, parseJson } from "./http.js";
 import { asArray, asBool, asNumber, asRecord, asString } from "./text.js";
 import type { EvidenceItem } from "./types.js";
 
-export async function lookupIntel(url: string, deps: Deps): Promise<{ evidence: EvidenceItem[]; notes: string[] }> {
+type IntelStep = { ok: true } | { ok: false; reason: string };
+
+export async function lookupIntel(url: string, deps: Deps): Promise<{ evidence: EvidenceItem[]; notes: string[]; coverage: CoverageFragment }> {
   const disableIntel = envVar("DISABLE_INTEL");
   if (deps.env[disableIntel] === "1") {
-    return { evidence: [], notes: [`Threat-intel lookups disabled (${disableIntel}=1).`] };
+    const reason = `Threat-intel lookups disabled (${disableIntel}=1).`;
+    return {
+      evidence: [],
+      notes: [reason],
+      coverage: { attempted: ["intel"], completed: [], skipped: [{ id: "intel", reason, required: false }] },
+    };
   }
   const virusTotal = deps.env.VIRUSTOTAL_API_KEY || deps.env.VT_API_KEY;
   const urlscan = deps.env.URLSCAN_API_KEY;
@@ -16,34 +24,52 @@ export async function lookupIntel(url: string, deps: Deps): Promise<{ evidence: 
     return {
       evidence: [],
       notes: ["Threat-intel lookups skipped (set VIRUSTOTAL_API_KEY, URLSCAN_API_KEY, and/or GOOGLE_WEB_RISK_API_KEY)."],
+      coverage: { attempted: [], completed: [], skipped: [] },
     };
   }
   const evidence: EvidenceItem[] = [];
   const notes: string[] = [];
-  if (virusTotal) await virusTotalLookup(url, virusTotal, deps, evidence, notes);
-  else notes.push("VirusTotal skipped (no VIRUSTOTAL_API_KEY).");
-  if (webRisk) await webRiskLookup(url, webRisk, deps, evidence, notes);
-  else notes.push("Google Web Risk skipped (no GOOGLE_WEB_RISK_API_KEY).");
-  if (urlscan) await urlscanLookup(url, urlscan, deps, evidence, notes);
-  else notes.push("URLScan skipped (no URLSCAN_API_KEY).");
-  return { evidence, notes };
+  const attempted: string[] = [];
+  const completed: string[] = [];
+  const skipped: SkippedCheck[] = [];
+  const track = async (id: string, key: string | undefined, missing: string, run: () => Promise<IntelStep>): Promise<void> => {
+    attempted.push(id);
+    if (!key) {
+      notes.push(missing);
+      skipped.push({ id, reason: missing, required: false });
+      return;
+    }
+    const step = await run();
+    if (step.ok) completed.push(id);
+    else skipped.push({ id, reason: step.reason, required: true });
+  };
+  await track("intel.virustotal", virusTotal, "VirusTotal skipped (no VIRUSTOTAL_API_KEY).", () => virusTotalLookup(url, virusTotal ?? "", deps, evidence, notes));
+  await track("intel.webrisk", webRisk, "Google Web Risk skipped (no GOOGLE_WEB_RISK_API_KEY).", () => webRiskLookup(url, webRisk ?? "", deps, evidence, notes));
+  await track("intel.urlscan", urlscan, "URLScan skipped (no URLSCAN_API_KEY).", () => urlscanLookup(url, urlscan ?? "", deps, evidence, notes));
+  return { evidence, notes, coverage: { attempted, completed, skipped } };
 }
 
-async function virusTotalLookup(url: string, key: string, deps: Deps, evidence: EvidenceItem[], notes: string[]): Promise<void> {
+async function virusTotalLookup(url: string, key: string, deps: Deps, evidence: EvidenceItem[], notes: string[]): Promise<IntelStep> {
   const id = Buffer.from(url, "utf8").toString("base64url");
   try {
     const response = await fetchLimited(`https://www.virustotal.com/api/v3/urls/${id}`, deps, { headers: { "x-apikey": key, accept: "application/json" } });
     if (response.status === 404) {
       notes.push("VirusTotal has no report for this URL.");
-      return;
+      return { ok: true };
     }
     if (response.status !== 200) {
-      notes.push(`VirusTotal lookup failed (HTTP ${response.status}).`);
-      return;
+      const reason = `VirusTotal lookup failed (HTTP ${response.status}).`;
+      notes.push(reason);
+      return { ok: false, reason };
     }
     const stats = asRecord(asRecord(asRecord(parseJson(response.text))?.data)?.attributes)?.last_analysis_stats;
     const record = asRecord(stats);
-    const malicious = asNumber(record?.malicious) ?? 0;
+    if (!record) {
+      const reason = "VirusTotal returned no last_analysis_stats.";
+      notes.push(reason);
+      return { ok: false, reason };
+    }
+    const malicious = asNumber(record.malicious) ?? 0;
     const suspicious = asNumber(record?.suspicious) ?? 0;
     const link = `https://www.virustotal.com/gui/url/${id}`;
     if (malicious >= 5) {
@@ -62,12 +88,15 @@ async function virusTotalLookup(url: string, key: string, deps: Deps, evidence: 
         source: "intel",
       });
     }
+    return { ok: true };
   } catch (err) {
-    notes.push(`VirusTotal lookup failed: ${err instanceof Error ? err.message : String(err)}`);
+    const reason = `VirusTotal lookup failed: ${err instanceof Error ? err.message : String(err)}`;
+    notes.push(reason);
+    return { ok: false, reason };
   }
 }
 
-async function webRiskLookup(url: string, key: string, deps: Deps, evidence: EvidenceItem[], notes: string[]): Promise<void> {
+async function webRiskLookup(url: string, key: string, deps: Deps, evidence: EvidenceItem[], notes: string[]): Promise<IntelStep> {
   const endpoint = new URL("https://webrisk.googleapis.com/v1/uris:search");
   endpoint.searchParams.set("uri", url);
   endpoint.searchParams.append("threatTypes", "MALWARE");
@@ -77,8 +106,9 @@ async function webRiskLookup(url: string, key: string, deps: Deps, evidence: Evi
   try {
     const response = await fetchLimited(endpoint.toString(), deps, { headers: { accept: "application/json" } });
     if (response.status !== 200) {
-      notes.push(`Google Web Risk lookup failed (HTTP ${response.status}).`);
-      return;
+      const reason = `Google Web Risk lookup failed (HTTP ${response.status}).`;
+      notes.push(reason);
+      return { ok: false, reason };
     }
     const threat = asRecord(asRecord(parseJson(response.text))?.threat);
     const types = asArray(threat?.threatTypes).map((item) => asString(item)).filter((item): item is string => Boolean(item));
@@ -94,18 +124,22 @@ async function webRiskLookup(url: string, key: string, deps: Deps, evidence: Evi
         source: "intel",
       });
     }
+    return { ok: true };
   } catch (err) {
-    notes.push(`Google Web Risk lookup failed: ${err instanceof Error ? err.message : String(err)}`);
+    const reason = `Google Web Risk lookup failed: ${err instanceof Error ? err.message : String(err)}`;
+    notes.push(reason);
+    return { ok: false, reason };
   }
 }
 
-async function urlscanLookup(url: string, key: string, deps: Deps, evidence: EvidenceItem[], notes: string[]): Promise<void> {
+async function urlscanLookup(url: string, key: string, deps: Deps, evidence: EvidenceItem[], notes: string[]): Promise<IntelStep> {
   const endpoint = `https://urlscan.io/api/v1/search/?q=${encodeURIComponent(`page.url:"${url}"`)}&size=5`;
   try {
     const response = await fetchLimited(endpoint, deps, { headers: { "api-key": key, accept: "application/json" } });
     if (response.status !== 200) {
-      notes.push(`URLScan lookup failed (HTTP ${response.status}). ${PRODUCT_NAME} does not submit new scans.`);
-      return;
+      const reason = `URLScan lookup failed (HTTP ${response.status}). ${PRODUCT_NAME} does not submit new scans.`;
+      notes.push(reason);
+      return { ok: false, reason };
     }
     const results = asArray(asRecord(parseJson(response.text))?.results);
     const malicious = results.find((item) => {
@@ -128,8 +162,11 @@ async function urlscanLookup(url: string, key: string, deps: Deps, evidence: Evi
         source: "intel",
       });
     }
+    return { ok: true };
   } catch (err) {
-    notes.push(`URLScan lookup failed: ${err instanceof Error ? err.message : String(err)}`);
+    const reason = `URLScan lookup failed: ${err instanceof Error ? err.message : String(err)}`;
+    notes.push(reason);
+    return { ok: false, reason };
   }
 }
 

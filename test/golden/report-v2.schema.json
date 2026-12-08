@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 2,
+  "compatibility": "verdict and verdictLabel stay the score band from schema 1. conclusion and coverage are new in schema 2. Exit codes and the hook still read verdict, not conclusion.",
+  "verdict": ["legit", "suspicious", "high"],
+  "verdictLabel": ["Legit", "Suspicious", "BS"],
+  "conclusion": ["pass", "caution", "block", "inconclusive"],
+  "payloadInspection": ["NONE", "METADATA_ONLY", "PARTIAL", "INSPECTED"],
+  "summarySource": ["deterministic", "llm"],
+  "reportKeys": [
+    "checkedAt",
+    "conclusion",
+    "coverage",
+    "evidence",
+    "exitCode",
+    "facts",
+    "input",
+    "limitations",
+    "notes",
+    "risk",
+    "schemaVersion",
+    "signals",
+    "summary",
+    "summarySource",
+    "target",
+    "tool",
+    "verdict",
+    "verdictLabel",
+    "version"
+  ],
+  "optionalReportKeys": ["components"],
+  "coverageKeys": [
+    "attempted",
+    "checkedAt",
+    "complete",
+    "completed",
+    "payloadInspection",
+    "schema",
+    "skipped"
+  ],
+  "skippedKeys": ["id", "reason", "required"],
+  "coverageSchema": "linkvet.coverage.v1"
+}

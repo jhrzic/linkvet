@@ -1,6 +1,7 @@
 import { PRODUCT_NAME } from "../brand.js";
 import type { Deps } from "../deps.js";
 import { detectLookalike, isOfficialHost, isPunycode, sharedHostSuffix } from "../brands.js";
+import { fragment, type CoverageFragment, type PayloadInspection, type SkippedCheck } from "../coverage.js";
 import { fetchCachedJson, fetchLimited } from "../http.js";
 import { publicHostStatus } from "../ssrf.js";
 import { ageDays, asArray, asRecord, asString, htmlToText, looksBinary } from "../text.js";
@@ -16,6 +17,9 @@ export async function inspectUrl(rawUrl: string, deps: Deps): Promise<CheckParti
   const limitations = [
     "URL scan fetches the page and public registration data. It does not run JavaScript from the page.",
   ];
+  const attempted = ["url.static"];
+  const completed = ["url.static"];
+  const skipped: SkippedCheck[] = [];
 
   if (isIpHost(url.hostname)) {
     evidence.push({
@@ -59,11 +63,16 @@ export async function inspectUrl(rawUrl: string, deps: Deps): Promise<CheckParti
 
   const registrable = registrableDomain(url.hostname);
   if (!isIpHost(url.hostname)) {
-    await addDomainAge(registrable, url, deps, evidence, facts, notes);
+    attempted.push("url.rdap");
+    const rdap = await addDomainAge(registrable, url, deps, evidence, facts, notes);
+    if (rdap.ok) completed.push("url.rdap");
+    else skipped.push({ id: "url.rdap", reason: rdap.reason, required: true });
   }
 
+  attempted.push("url.dns");
   const hostStatus = await publicHostStatus(url.hostname, deps.resolveHost);
   if (!hostStatus.ok && hostStatus.privateHost) {
+    completed.push("url.dns");
     const direct = isDirectPrivateName(url.hostname);
     evidence.push({
       id: "url.private-host",
@@ -74,22 +83,35 @@ export async function inspectUrl(rawUrl: string, deps: Deps): Promise<CheckParti
       weight: direct ? 90 : 20,
       source: "builtin",
     });
-    return partial(url, evidence, notes, limitations, facts, "");
+    attempted.push("url.fetch");
+    skipped.push({ id: "url.fetch", reason: "Refused to fetch a non-public host.", required: true });
+    return finish(url, evidence, notes, limitations, facts, "", attempted, completed, skipped, "NONE");
   }
   if (!hostStatus.ok) {
     notes.push(hostStatus.reason);
-    return partial(url, evidence, notes, limitations, facts, "");
+    skipped.push({ id: "url.dns", reason: hostStatus.reason, required: true });
+    attempted.push("url.fetch");
+    skipped.push({ id: "url.fetch", reason: "Page was not fetched because the host did not resolve to a public address.", required: true });
+    if (url.protocol === "https:") {
+      attempted.push("url.tls");
+      skipped.push({ id: "url.tls", reason: "TLS was not inspected because the host did not resolve to a public address.", required: true });
+    }
+    return finish(url, evidence, notes, limitations, facts, "", attempted, completed, skipped, "NONE");
   }
+  completed.push("url.dns");
 
   let finalUrl = url.toString();
   let body = "";
   let redirectCount = 0;
+  let payload: PayloadInspection = "NONE";
+  attempted.push("url.fetch");
   try {
     const fetched = await follow(url.toString(), deps, [url.toString()]);
     finalUrl = fetched.finalUrl;
     body = fetched.body;
     redirectCount = fetched.hops.length - 1;
     notes.push(...fetched.notes);
+    completed.push("url.fetch");
     if (fetched.blocked) {
       evidence.push({
         id: "url.private-host",
@@ -100,6 +122,20 @@ export async function inspectUrl(rawUrl: string, deps: Deps): Promise<CheckParti
         weight: 90,
         source: "builtin",
       });
+      attempted.push("url.body");
+      skipped.push({ id: "url.body", reason: "Redirect target is not public, so the page body was not read.", required: true });
+    } else if (body.length > 0 && fetched.truncated) {
+      payload = "PARTIAL";
+      attempted.push("url.body");
+      skipped.push({ id: "url.body", reason: "The response was longer than the fetch cap, so only the first part of the page was read.", required: true });
+    } else if (body.length > 0) {
+      payload = "INSPECTED";
+    } else {
+      const reason = fetched.status >= 400
+        ? `Final response was HTTP ${fetched.status} and had no readable page text.`
+        : "The response had no readable page text.";
+      attempted.push("url.body");
+      skipped.push({ id: "url.body", reason, required: true });
     }
     facts.redirectCount = redirectCount;
     facts.https = new URL(finalUrl).protocol === "https:";
@@ -119,31 +155,51 @@ export async function inspectUrl(rawUrl: string, deps: Deps): Promise<CheckParti
       });
     }
     if (new URL(finalUrl).protocol === "https:" && !fetched.blocked) {
-      await addTls(new URL(finalUrl).hostname, deps, evidence, facts, notes);
+      attempted.push("url.tls");
+      const tls = await addTls(new URL(finalUrl).hostname, deps, evidence, facts, notes);
+      if (tls.ok) completed.push("url.tls");
+      else skipped.push({ id: "url.tls", reason: tls.reason, required: true });
     }
     if (fetched.status >= 400) notes.push(`Final response was HTTP ${fetched.status}.`);
   } catch (err) {
-    notes.push(`Page fetch failed: ${err instanceof Error ? err.message : String(err)}`);
+    const reason = `Page fetch failed: ${err instanceof Error ? err.message : String(err)}`;
+    notes.push(reason);
+    skipped.push({ id: "url.fetch", reason, required: true });
+    if (url.protocol === "https:") {
+      attempted.push("url.tls");
+      skipped.push({ id: "url.tls", reason: "TLS was not inspected because the page fetch failed.", required: true });
+    }
   }
 
   const pageText = htmlToText(body).slice(0, 100_000);
-  return partial(new URL(finalUrl), evidence, notes, limitations, facts, pageText, url.toString());
+  return finish(new URL(finalUrl), evidence, notes, limitations, facts, pageText, attempted, completed, skipped, payload, url.toString());
 }
 
-function partial(
+function finish(
   url: URL,
   evidence: EvidenceItem[],
   notes: string[],
   limitations: string[],
   facts: Record<string, Scalar>,
   pageText: string,
+  attempted: string[],
+  completed: string[],
+  skipped: SkippedCheck[],
+  payloadInspection: PayloadInspection,
   original?: string,
 ): CheckPartial {
+  const coverage: CoverageFragment = fragment({
+    attempted,
+    completed,
+    skipped,
+    payloadInspection,
+  });
   return {
     target: { kind: "url", label: url.hostname, url: url.toString() },
     evidence,
     notes,
     limitations,
+    coverage,
     context: {
       kind: "url",
       facts,
@@ -156,6 +212,8 @@ function partial(
   };
 }
 
+type StepResult = { ok: true } | { ok: false; reason: string };
+
 async function addDomainAge(
   registrable: string,
   url: URL,
@@ -163,7 +221,7 @@ async function addDomainAge(
   evidence: EvidenceItem[],
   facts: Record<string, Scalar>,
   notes: string[],
-): Promise<void> {
+): Promise<StepResult> {
   try {
     const response = await fetchCachedJson(`https://rdap.org/domain/${encodeURIComponent(registrable)}`, deps, {
       headers: { accept: "application/rdap+json, application/json" },
@@ -179,11 +237,12 @@ async function addDomainAge(
         weight: 25,
         source: "builtin",
       });
-      return;
+      return { ok: true };
     }
     if (response.status !== 200) {
-      notes.push(`RDAP lookup for ${registrable} returned HTTP ${response.status}. Domain age is unknown.`);
-      return;
+      const reason = `RDAP lookup for ${registrable} returned HTTP ${response.status}. Domain age is unknown.`;
+      notes.push(reason);
+      return { ok: false, reason };
     }
     const json = asRecord(JSON.parse(response.text) as unknown);
     const events = asArray(json?.events).map((event) => asRecord(event));
@@ -191,8 +250,9 @@ async function addDomainAge(
     const when = asString(registration?.eventDate);
     const days = ageDays(when, deps.now());
     if (days === undefined || !when) {
-      notes.push(`RDAP had no registration date for ${registrable}.`);
-      return;
+      const reason = `RDAP had no registration date for ${registrable}.`;
+      notes.push(reason);
+      return { ok: false, reason };
     }
     facts.domainAgeDays = days;
     if (days < 7) {
@@ -209,8 +269,11 @@ async function addDomainAge(
         source: "builtin",
       });
     }
+    return { ok: true };
   } catch (err) {
-    notes.push(`RDAP lookup failed for ${registrable}: ${err instanceof Error ? err.message : String(err)}`);
+    const reason = `RDAP lookup failed for ${registrable}: ${err instanceof Error ? err.message : String(err)}`;
+    notes.push(reason);
+    return { ok: false, reason };
   }
 }
 
@@ -232,11 +295,12 @@ async function addTls(
   evidence: EvidenceItem[],
   facts: Record<string, Scalar>,
   notes: string[],
-): Promise<void> {
+): Promise<StepResult> {
   const inspection = await deps.inspectTls(hostname);
   if (inspection.connectError) {
-    notes.push(`TLS connection to ${hostname} failed: ${inspection.authorizationError ?? "unknown error"}.`);
-    return;
+    const reason = `TLS connection to ${hostname} failed: ${inspection.authorizationError ?? "unknown error"}.`;
+    notes.push(reason);
+    return { ok: false, reason };
   }
   if (!inspection.authorized) {
     evidence.push({
@@ -249,7 +313,7 @@ async function addTls(
       source: "builtin",
     });
     facts.tlsValid = false;
-    return;
+    return { ok: true };
   }
   facts.tlsValid = true;
   const certAge = ageDays(inspection.validFrom, deps.now());
@@ -274,6 +338,7 @@ async function addTls(
     url: `https://${hostname}`,
     source: "builtin",
   });
+  return { ok: true };
 }
 
 interface FollowResult {
@@ -283,6 +348,7 @@ interface FollowResult {
   hops: string[];
   notes: string[];
   blocked?: string;
+  truncated?: boolean;
 }
 
 async function follow(url: string, deps: Deps, hops: string[]): Promise<FollowResult> {
@@ -311,7 +377,7 @@ async function follow(url: string, deps: Deps, hops: string[]): Promise<FollowRe
     const next = new URL(meta, url).toString();
     if (!hops.includes(next)) return follow(next, deps, [...hops, next]);
   }
-  return { finalUrl: url, status: response.status, body, hops, notes: [] };
+  return { finalUrl: url, status: response.status, body, hops, notes: [], truncated: response.truncated };
 }
 
 function registrableDomain(hostname: string): string {

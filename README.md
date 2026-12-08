@@ -57,7 +57,7 @@ linkvet --report https://example.com
 | 3 | Target not found |
 | 4 | Network or upstream failure. This is not a clean bill of health |
 
-`--fail-on` is `high` by default. `suspicious` fails on suspicious and BS. `never` always exits 0 when the check finishes.
+`--fail-on` is `high` by default, so an inconclusive check still exits 0. `suspicious` fails on suspicious and BS. `inconclusive` exits 1 unless `conclusion` is `pass`, which lets CI reject an unfinished scan. `never` always exits 0 when the check finishes. The JSON `exitCode` field stays tied to the score verdict. The hook does not read this flag.
 
 `--report` writes a markdown and JSON packet under `linkvet-reports/`. LinkVet does not send that packet anywhere.
 
@@ -85,32 +85,60 @@ disable caching. Delete the cache directory to clear all entries.
 
 ## Scoring
 
-Weights are added and capped at 100.
+Weights are added and capped at 100. The score and the coverage status are separate. A low score is not a clean result when a required check was skipped or a payload was not read. An optional skip, such as stargazers with no `GITHUB_TOKEN`, stays visible and can still be a pass.
 
-| Score | JSON `verdict` | On screen |
-| --- | --- | --- |
-| 0 | `legit` | No risk signals found (risk 0/100) |
-| 1–24 | `legit` | Legit (risk …/100) |
-| 25–59 | `suspicious` | Suspicious (risk …/100) |
-| 60–100 | `high` | BS (risk …/100) |
+| Score | JSON `verdict` | Conclusion when coverage is complete | On screen |
+| --- | --- | --- | --- |
+| 0 | `legit` | `pass` | No risk signals found (risk 0/100) |
+| 1–24 | `legit` | `pass` | Legit (risk …/100) |
+| 25–59 | `suspicious` | `caution` | Suspicious (risk …/100) |
+| 60–100 | `high` | `block` | BS (risk …/100) |
 
-Info rows are shown and do not add weight. The signal list is in [docs/signals.md](docs/signals.md). Pattern rules live in [`rules/`](rules/) and are the way to add a new phrase. See [CONTRIBUTING.md](CONTRIBUTING.md).
+If coverage is incomplete and the score is still in the legit band, `conclusion` is `inconclusive`. The screen says `Inconclusive (coverage incomplete, risk …/100)`. It does not say the target looks legit. A suspicious or high score stays `caution` or `block` and the report still notes the gap.
+
+`verdict` and `verdictLabel` stay the score band from schema 1. Schema version is 2, which adds `conclusion` and `coverage`. Readers that select the verdict fields and ignore unknown fields, or that accept a new schema version, keep working. A reader that requires `schemaVersion === 1` has to be updated. `conclusion` is the field to act on. The default exit code follows `verdict`, so an inconclusive check can still exit 0. `--fail-on inconclusive` exits 1 unless `conclusion` is `pass`. The hook still blocks only `verdict: "high"`.
+
+Coverage lists the checks attempted, completed, and skipped (with a reason and whether the gap is required), a timestamp, and `payloadInspection`:
+
+| Payload | Meaning |
+| --- | --- |
+| `INSPECTED` | The planned page or file sample was read |
+| `PARTIAL` | Some of that body was read and a planned read did not finish (for example a truncated GitHub tree) |
+| `METADATA_ONLY` | Registry or public metadata only. npm tarballs and PyPI wheels are not downloaded |
+| `NONE` | No metadata body and no page or file body was read |
+
+A package check is `METADATA_ONLY`, so a quiet package name is `inconclusive`, not a pass. Details are in [docs/report.md](docs/report.md). Info rows are shown and do not add weight. The signal list is in [docs/signals.md](docs/signals.md). Pattern rules live in [`rules/`](rules/) and are the way to add a new phrase. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Field shape when the planned reads finish. This is the object layout, not a fresh live run of sindresorhus/is.
 
 ```json
 {
+  "schemaVersion": 2,
   "tool": "linkvet",
   "version": "0.1.0-beta.1",
   "input": "https://github.com/sindresorhus/is",
   "verdict": "legit",
   "verdictLabel": "Legit",
+  "conclusion": "pass",
   "risk": 0,
-  "summary": "sindresorhus/is looks legit (0/100). No risk signals fired. This is a heuristic, not a guarantee."
+  "summary": "sindresorhus/is: no risk signals found (0/100). This is a heuristic, not a guarantee.",
+  "coverage": {
+    "schema": "linkvet.coverage.v1",
+    "checkedAt": "2026-06-01T00:00:00.000Z",
+    "attempted": ["github.contributors", "github.files", "github.owner", "github.readme", "github.releases", "github.repo", "github.stargazers", "github.tree"],
+    "completed": ["github.contributors", "github.files", "github.owner", "github.readme", "github.releases", "github.repo", "github.stargazers", "github.tree"],
+    "skipped": [],
+    "complete": true,
+    "payloadInspection": "INSPECTED"
+  }
 }
 ```
 
 ## Live results from 3 December 2026
 
 These are real `linkvet` runs, not the unit fixtures, except the last row.
+
+These transcripts use the 3 December summary wording (`looks legit`). A current build says `No risk signals found (risk 0/100)` only when the score is 0 and coverage is complete. A finished check that still scored 1–24 says `Legit (risk …/100)`. An incomplete check says `Inconclusive (coverage incomplete, risk …/100)`. A truncated GitHub tree, a host that did not resolve, and a package whose tarball was not inspected are incomplete.
 
 | Target | Verdict | Score |
 | --- | --- | --- |

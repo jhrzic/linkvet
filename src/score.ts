@@ -1,3 +1,4 @@
+import type { Conclusion } from "./coverage.js";
 import type { EvidenceItem, Verdict } from "./types.js";
 
 export const SUSPICIOUS_AT = 25;
@@ -28,12 +29,22 @@ export function deterministicSummary(input: {
   label: string;
   risk: number;
   verdict: Verdict;
+  conclusion: Conclusion;
+  coverageComplete: boolean;
   signals: EvidenceItem[];
 }): string {
-  const label = verdictLabel(input.verdict);
-  if (input.signals.length === 0) {
-    return `${input.label} looks ${label.toLowerCase()} (${input.risk}/100). No risk signals fired. This is a heuristic, not a guarantee.`;
+  const caveat = "This is a heuristic, not a guarantee.";
+  if (input.conclusion === "inconclusive") {
+    if (input.signals.length === 0) {
+      return `${input.label}: no risk signals found (${input.risk}/100), but the check is inconclusive because coverage was incomplete. ${caveat}`;
+    }
+    const top = input.signals[0];
+    return `${input.label}: inconclusive (${input.risk}/100). ${input.signals.length} risk signal(s); strongest is ${top?.id} (${top?.weight}): ${top?.detail} Coverage was incomplete, so this is not a clean result. ${caveat}`;
   }
+  if (input.signals.length === 0) {
+    return `${input.label}: no risk signals found (${input.risk}/100). ${caveat}`;
+  }
+  const band = input.verdict === "high" ? "BS" : input.verdict === "suspicious" ? "Suspicious" : "Low risk";
   const top = input.signals[0];
   const advice =
     input.verdict === "high"
@@ -41,5 +52,6 @@ export function deterministicSummary(input: {
       : input.verdict === "suspicious"
         ? "Review the evidence before trusting it."
         : "No strong risk signals.";
-  return `${input.label} scored ${input.risk}/100 (${label}). ${input.signals.length} risk signal(s); strongest is ${top?.id} (${top?.weight}): ${top?.detail} ${advice}`;
+  const gap = input.coverageComplete ? "" : " Coverage was incomplete.";
+  return `${input.label} scored ${input.risk}/100 (${band}). ${input.signals.length} risk signal(s); strongest is ${top?.id} (${top?.weight}): ${top?.detail} ${advice}${gap} ${caveat}`;
 }

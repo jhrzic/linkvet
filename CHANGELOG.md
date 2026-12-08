@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reports at schema version 2 add `conclusion` (`pass`, `caution`, `block`, `inconclusive`) and a `coverage` object. `verdict` and `verdictLabel` stay the score band. An incomplete check no longer reads as a clean "looks legit" result. The shell hook still blocks only `verdict: "high"`. `--fail-on inconclusive` is opt-in; the default exit code is unchanged.
 - The Cursor hook returns `{"permission":"allow"}` when `command` is present but not text (for example a number, `null`, or an object). The command is left unscanned, and Cursor still receives a permission object.
 - A redirect and its target file are not package names. `npm install some-pkg > log 2>&1` checks `some-pkg` only, and `tee` in `npm install some-pkg | tee log` is not a package. A package after the redirect is still checked, so `npm install lodash 2>/dev/null express` checks both. A quoted name such as `"left|right"` is unchanged. `shellWords` splits unquoted operators into their own words, and an unquoted file-descriptor prefix stays with the redirect (`2>&1`).
 - A Cursor permission object is sent only when `command` is a top-level field. A nested `"command"` key does not make the payload a Cursor hook.

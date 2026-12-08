@@ -354,7 +354,7 @@ function maliciousRepo(): GithubFixture {
 
 function minimalReport(): Report {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     tool: PRODUCT_NAME,
     version: "0.1.0",
     input: "https://example.com",
@@ -362,14 +362,24 @@ function minimalReport(): Report {
     target: { kind: "url", label: "example.com", url: "https://example.com" },
     verdict: "legit",
     verdictLabel: "Legit",
+    conclusion: "pass",
     risk: 0,
     exitCode: 0,
-    summary: "example.com looks legit (0/100).",
+    summary: "example.com: no risk signals found (0/100). This is a heuristic, not a guarantee.",
     summarySource: "deterministic",
     evidence: [],
     signals: [],
     facts: {},
     notes: [],
     limitations: [],
+    coverage: {
+      schema: "linkvet.coverage.v1",
+      checkedAt: "2026-06-01T00:00:00.000Z",
+      attempted: ["url.static", "url.fetch"],
+      completed: ["url.static", "url.fetch"],
+      skipped: [],
+      payloadInspection: "INSPECTED",
+      complete: true,
+    },
   };
 }
