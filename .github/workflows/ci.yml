@@ -31,7 +31,12 @@ jobs:
       - name: Plugin runtime matches source
         run: |
           npm run build:plugin
-          git diff --exit-code -- plugins/linkvet/server
+          if ! git diff --quiet -- plugins/linkvet/server; then
+            git diff --text --stat -- plugins/linkvet/server
+            git diff --text -U1 -- plugins/linkvet/server | head -n 120
+            echo "::error::plugins/linkvet/server is out of date. Run npm run build:plugin and commit the result."
+            exit 1
+          fi
           test -z "$(git status --porcelain -- plugins/linkvet/server)"
       - run: node plugins/linkvet/server/lib/linkvet.mjs --version
       - run: node site/build.mjs
