@@ -1,7 +1,7 @@
 import { PRODUCT_NAME } from "../brand.js";
 import type { Deps } from "../deps.js";
 import { detectLookalike, isOfficialHost, isPunycode, sharedHostSuffix } from "../brands.js";
-import { fragment, type CoverageFragment, type SkippedCheck } from "../coverage.js";
+import { fragment, type CoverageFragment, type PayloadInspection, type SkippedCheck } from "../coverage.js";
 import { fetchCachedJson, fetchLimited } from "../http.js";
 import { publicHostStatus } from "../ssrf.js";
 import { ageDays, asArray, asRecord, asString, htmlToText, looksBinary } from "../text.js";
@@ -90,11 +90,12 @@ export async function inspectUrl(rawUrl: string, deps: Deps): Promise<CheckParti
   if (!hostStatus.ok) {
     notes.push(hostStatus.reason);
     skipped.push({ id: "url.dns", reason: hostStatus.reason, required: true });
-    attempted.push("url.fetch", "url.tls");
-    skipped.push(
-      { id: "url.fetch", reason: "Page was not fetched because the host did not resolve to a public address.", required: true },
-      { id: "url.tls", reason: "TLS was not inspected because the host did not resolve to a public address.", required: true },
-    );
+    attempted.push("url.fetch");
+    skipped.push({ id: "url.fetch", reason: "Page was not fetched because the host did not resolve to a public address.", required: true });
+    if (url.protocol === "https:") {
+      attempted.push("url.tls");
+      skipped.push({ id: "url.tls", reason: "TLS was not inspected because the host did not resolve to a public address.", required: true });
+    }
     return finish(url, evidence, notes, limitations, facts, "", attempted, completed, skipped, "NONE");
   }
   completed.push("url.dns");
@@ -102,7 +103,7 @@ export async function inspectUrl(rawUrl: string, deps: Deps): Promise<CheckParti
   let finalUrl = url.toString();
   let body = "";
   let redirectCount = 0;
-  let payload: "NONE" | "INSPECTED" = "NONE";
+  let payload: PayloadInspection = "NONE";
   attempted.push("url.fetch");
   try {
     const fetched = await follow(url.toString(), deps, [url.toString()]);
@@ -123,6 +124,10 @@ export async function inspectUrl(rawUrl: string, deps: Deps): Promise<CheckParti
       });
       attempted.push("url.body");
       skipped.push({ id: "url.body", reason: "Redirect target is not public, so the page body was not read.", required: true });
+    } else if (body.length > 0 && fetched.truncated) {
+      payload = "PARTIAL";
+      attempted.push("url.body");
+      skipped.push({ id: "url.body", reason: "The response was longer than the fetch cap, so only the first part of the page was read.", required: true });
     } else if (body.length > 0) {
       payload = "INSPECTED";
     } else {
@@ -180,7 +185,7 @@ function finish(
   attempted: string[],
   completed: string[],
   skipped: SkippedCheck[],
-  payloadInspection: "NONE" | "INSPECTED",
+  payloadInspection: PayloadInspection,
   original?: string,
 ): CheckPartial {
   const coverage: CoverageFragment = fragment({
@@ -343,6 +348,7 @@ interface FollowResult {
   hops: string[];
   notes: string[];
   blocked?: string;
+  truncated?: boolean;
 }
 
 async function follow(url: string, deps: Deps, hops: string[]): Promise<FollowResult> {
@@ -371,7 +377,7 @@ async function follow(url: string, deps: Deps, hops: string[]): Promise<FollowRe
     const next = new URL(meta, url).toString();
     if (!hops.includes(next)) return follow(next, deps, [...hops, next]);
   }
-  return { finalUrl: url, status: response.status, body, hops, notes: [] };
+  return { finalUrl: url, status: response.status, body, hops, notes: [], truncated: response.truncated };
 }
 
 function registrableDomain(hostname: string): string {

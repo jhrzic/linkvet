@@ -4,7 +4,7 @@ import { inspectNpm } from "./checks/npm.js";
 import { inspectPypi } from "./checks/pypi.js";
 import { lookupSocial } from "./checks/social.js";
 import { inspectUrl } from "./checks/url.js";
-import { conclude, fragment, fragmentFromCoverage, incompleteCoverageNote, mergeCoverage, type CoverageFragment } from "./coverage.js";
+import { conclude, fragment, fragmentFromCoverage, INCOMPLETE_COVERAGE_NOTE_PREFIX, incompleteCoverageNote, mergeCoverage, type CoverageFragment } from "./coverage.js";
 import type { Deps } from "./deps.js";
 import { defaultDeps } from "./deps.js";
 import { CheckError } from "./errors.js";
@@ -37,9 +37,11 @@ async function applySummary(report: Report, deps: Deps): Promise<Report> {
   const llm = await maybeSummarize(report, deps);
   if (!llm) return report;
   const failed = llm.text === report.summary;
+  const gap = incompleteCoverageNote(report.coverage);
+  const summary = !failed && gap && !llm.text.includes(INCOMPLETE_COVERAGE_NOTE_PREFIX) ? `${llm.text} ${gap}` : llm.text;
   return {
     ...report,
-    summary: llm.text,
+    summary,
     summarySource: failed ? "deterministic" : "llm",
     notes: unique([...report.notes, llm.note]),
   };
@@ -142,10 +144,17 @@ async function inspectInstall(
     return finalize(input, partial, rules, deps, false);
   }
   const reports: Report[] = [];
-  for (const url of urls.slice(0, MAX_LINKS)) reports.push(await inspect(url, deps, rules, depth + 1));
+  const chosenUrls = urls.slice(0, MAX_LINKS);
+  for (const url of chosenUrls) reports.push(await inspect(url, deps, rules, depth + 1));
+  const omitted = urls.length - chosenUrls.length;
+  const extra = omitted > 0 ? [fragment({
+    attempted: ["install.urls"],
+    skipped: [{ id: "install.urls", reason: `Checked the first ${MAX_LINKS} installer URLs of ${urls.length}.`, required: true }],
+    payloadInspection: "NONE",
+  })] : [];
   return mergeReports(input, reports, { kind: "install", label: "piped installer", url: urls[0] }, [pipe], [], [
     "The script was downloaded as text for static checks. It was not passed to a shell.",
-  ]);
+  ], extra);
 }
 
 function batchFragment(total: number, chosen: number): CoverageFragment[] {
@@ -207,8 +216,16 @@ async function inspectSocial(
       throw err;
     }
   }
-  if (children.length === 0) return own;
-  return mergeReports(input, [own, ...children], own.target, [], [], metadata.limitations);
+  const extra: CoverageFragment[] = [];
+  if (metadata.childLinks.length > MAX_LINKS) {
+    extra.push(fragment({
+      attempted: ["social.links"],
+      skipped: [{ id: "social.links", reason: `Checked the first ${MAX_LINKS} links of ${metadata.childLinks.length}.`, required: true }],
+      payloadInspection: "METADATA_ONLY",
+    }));
+  }
+  if (children.length === 0 && extra.length === 0) return own;
+  return mergeReports(input, [own, ...children], own.target, [], [], metadata.limitations, extra);
 }
 
 async function finalize(input: string, partial: CheckPartial, rules: Rule[], deps: Deps, intel: boolean): Promise<Report> {
@@ -247,7 +264,7 @@ function mergeReports(
     target,
     [...reports.flatMap((report) => report.evidence), ...extra],
     worst?.facts ?? {},
-    [...reports.flatMap((report) => report.notes.filter((note) => !note.startsWith("Coverage was incomplete."))), ...notes],
+    [...reports.flatMap((report) => report.notes.filter((note) => !note.startsWith(INCOMPLETE_COVERAGE_NOTE_PREFIX))), ...notes],
     [...reports.flatMap((report) => report.limitations), ...limitations],
     { now: () => new Date(reports[0]?.checkedAt ?? Date.now()) },
     [...reports.map((report) => fragmentFromCoverage(report.coverage)), ...extraCoverage],

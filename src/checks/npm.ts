@@ -34,6 +34,7 @@ export async function inspectNpm(specName: string, version: string | undefined, 
   const versionCount = versions ? Object.keys(versions).length : 0;
   const resolvedVersion = version ?? asString(asRecord(json["dist-tags"])?.latest);
   let chosen = (resolvedVersion && asRecord(versions?.[resolvedVersion])) || null;
+  let registryGap: string | undefined;
   if (resolvedVersion && !chosen) {
     chosen = await fetchNpmVersion(encoded, resolvedVersion, deps);
     if (!chosen) {
@@ -50,6 +51,7 @@ export async function inspectNpm(specName: string, version: string | undefined, 
         }
       }
     }
+    if (!chosen) registryGap = `Version ${resolvedVersion} was not in the registry metadata and the version document could not be loaded.`;
   }
   const latest = resolvedVersion;
   if (chosen && !asRecord(chosen.scripts) && !asRecord(json.time) && resolvedVersion) {
@@ -58,14 +60,20 @@ export async function inspectNpm(specName: string, version: string | undefined, 
       chosen = { ...chosen, ...versionDoc };
       if (!asString(json.readme) && asString(versionDoc.readme)) json.readme = versionDoc.readme;
       if (!asString(json.description) && asString(versionDoc.description)) json.description = versionDoc.description;
+    } else {
+      registryGap ??= `The version document for ${resolvedVersion} could not be loaded, so install scripts may be missing.`;
     }
   }
   if (!asString(asRecord(json.time)?.created)) {
     const full = await fetchNpmDocument(url, deps);
-    const fullTime = asRecord(full?.time);
-    if (asString(fullTime?.created)) json.time = fullTime;
-    if (json.maintainers === undefined || (asArray(json.maintainers).length === 0 && asArray(full?.maintainers).length > 0)) {
-      if (full && full.maintainers !== undefined) json.maintainers = asArray(full.maintainers);
+    if (!full) {
+      registryGap ??= "The full registry document could not be loaded, so publish time may be missing.";
+    } else {
+      const fullTime = asRecord(full.time);
+      if (asString(fullTime?.created)) json.time = fullTime;
+      if (json.maintainers === undefined || (asArray(json.maintainers).length === 0 && asArray(full.maintainers).length > 0)) {
+        if (full.maintainers !== undefined) json.maintainers = asArray(full.maintainers);
+      }
     }
   }
   const time = asRecord(json.time);
@@ -175,11 +183,7 @@ export async function inspectNpm(specName: string, version: string | undefined, 
     limitations: [
       "npm check uses registry metadata (scripts, readme, maintainers, publish time). The tarball is not downloaded or executed.",
     ],
-    coverage: metadataOnlyCoverage(
-      "npm.registry",
-      "npm.tarball",
-      "npm tarball is not downloaded or executed. Registry metadata only.",
-    ),
+    coverage: npmCoverage(registryGap),
     context: {
       kind: "npm",
       facts,
@@ -191,6 +195,18 @@ export async function inspectNpm(specName: string, version: string | undefined, 
       },
     },
   };
+}
+
+function npmCoverage(registryGap: string | undefined) {
+  const coverage = metadataOnlyCoverage(
+    "npm.registry",
+    "npm.tarball",
+    "npm tarball is not downloaded or executed. Registry metadata only.",
+  );
+  if (registryGap) {
+    coverage.skipped.push({ id: "npm.registry", reason: registryGap, required: true });
+  }
+  return coverage;
 }
 
 function tryParse(text: string): Record<string, unknown> | null {

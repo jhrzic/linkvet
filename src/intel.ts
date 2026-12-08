@@ -64,7 +64,12 @@ async function virusTotalLookup(url: string, key: string, deps: Deps, evidence: 
     }
     const stats = asRecord(asRecord(asRecord(parseJson(response.text))?.data)?.attributes)?.last_analysis_stats;
     const record = asRecord(stats);
-    const malicious = asNumber(record?.malicious) ?? 0;
+    if (!record) {
+      const reason = "VirusTotal returned no last_analysis_stats.";
+      notes.push(reason);
+      return { ok: false, reason };
+    }
+    const malicious = asNumber(record.malicious) ?? 0;
     const suspicious = asNumber(record?.suspicious) ?? 0;
     const link = `https://www.virustotal.com/gui/url/${id}`;
     if (malicious >= 5) {

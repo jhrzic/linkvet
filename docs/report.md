@@ -1,6 +1,6 @@
 # Report schema
 
-Schema version **2**. Version 1 had the score only. Version 2 adds `conclusion` and `coverage`. `verdict` and `verdictLabel` are the same three score bands as version 1.
+Schema version **2**. Version 1 already contained the score and report fields. Version 2 adds `conclusion` and `coverage`. `verdict` and `verdictLabel` are the same three score bands as version 1.
 
 | Field | Values | What it answers |
 | --- | --- | --- |
@@ -12,7 +12,7 @@ Schema version **2**. Version 1 had the score only. Version 2 adds `conclusion` 
 
 `conclusion` is `block` for a high score and `caution` for a suspicious score, including when some checks were skipped. It is `pass` only when the score is in the legit band and coverage is complete. Otherwise it is `inconclusive`.
 
-The summary says "no risk signals found" when nothing fired. It does not say the target "looks legit". When coverage is incomplete, the summary and a note both say so.
+The summary says "no risk signals found" when nothing fired. It does not say the target "looks legit". When coverage is incomplete, the deterministic summary says so. A caution or block result may still use an LLM sentence; the coverage note is appended so the gap stays in the summary. An inconclusive result keeps the deterministic summary and does not call the model.
 
 ## Coverage
 
@@ -29,7 +29,7 @@ The summary says "no risk signals found" when nothing fired. It does not say the
 
 Package checks record `METADATA_ONLY` and skip `npm.tarball` or `pypi.artifact`. The registry metadata can still produce a high score. A quiet package is `inconclusive`, not `pass`, because the tarball or wheel was not read.
 
-A URL whose host does not resolve, or whose page fetch fails, is `NONE` and `inconclusive` when no score signal fired. A GitHub tree that is truncated or missing is `PARTIAL` and `inconclusive` on a legit-band score.
+A URL whose host does not resolve, or whose page fetch fails, is `NONE` and `inconclusive` when no score signal fired. A truncated GitHub tree is `PARTIAL`. A missing tree where no file or README body was read is `METADATA_ONLY`. Either one is `inconclusive` on a legit-band score. A page cut off at the fetch cap is `PARTIAL`.
 
 Threat-intel lookups with no API key are not a required gap. A configured intel lookup that fails is required.
 
@@ -52,10 +52,15 @@ Threat-intel lookups with no API key are not a required gap. A configured intel 
   "summary": "totally-unknown-site.example.com: no risk signals found (0/100), but the check is inconclusive because coverage was incomplete. This is a heuristic, not a guarantee.",
   "coverage": {
     "schema": "linkvet.coverage.v1",
+    "checkedAt": "2026-06-01T00:00:00.000Z",
+    "attempted": ["url.dns", "url.fetch", "url.rdap", "url.static", "url.tls"],
+    "completed": ["url.dns", "url.static"],
     "complete": false,
     "payloadInspection": "NONE",
     "skipped": [
-      { "id": "url.fetch", "reason": "Page fetch failed: network down", "required": true }
+      { "id": "url.fetch", "reason": "Page fetch failed: network down", "required": true },
+      { "id": "url.rdap", "reason": "RDAP lookup failed for example.com: network down", "required": true },
+      { "id": "url.tls", "reason": "TLS was not inspected because the page fetch failed.", "required": true }
     ]
   }
 }

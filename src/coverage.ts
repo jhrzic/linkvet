@@ -134,11 +134,14 @@ export function conclude(verdict: Verdict, coverage: Pick<Coverage, "complete">)
   return "pass";
 }
 
+/** Shared with report merging so a reworded note still strips the child copies. */
+export const INCOMPLETE_COVERAGE_NOTE_PREFIX = "Coverage was incomplete.";
+
 export function incompleteCoverageNote(coverage: Coverage): string | null {
   if (coverage.complete) return null;
   const required = coverage.skipped.filter((item) => item.required);
   const skipped = required.length > 0 ? ` Skipped: ${required.map((item) => `${item.id}: ${item.reason}`).join(" ")}` : "";
-  return `Coverage was incomplete. Payload inspection is ${coverage.payloadInspection}.${skipped} This is not a clean result.`;
+  return `${INCOMPLETE_COVERAGE_NOTE_PREFIX} Payload inspection is ${coverage.payloadInspection}.${skipped} This is not a clean result.`;
 }
 
 function leastInspection(values: PayloadInspection[]): PayloadInspection {

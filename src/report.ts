@@ -52,7 +52,7 @@ ${report.limitations.map((note) => `- ${note}`).join("\n")}
 
 ## Draft abuse report
 
-I am reporting the URL below because a static check flagged it. I have not asked ${PRODUCT_NAME} to submit this report. Please review the evidence and act if it violates your policies.
+${draftIntro(report)}
 
 - URL: ${report.target.url ?? report.input}
 - First observed by this reporter: ${report.checkedAt}
@@ -72,6 +72,17 @@ Send this packet yourself, if you choose to:
 
 See the sibling JSON file.
 `;
+}
+
+function draftIntro(report: Report): string {
+  const held = `I have not asked ${PRODUCT_NAME} to submit this report.`;
+  if (report.conclusion === "block" || report.conclusion === "caution") {
+    return `I am reporting the URL below because a static check flagged it. ${held} Please review the evidence and act if it violates your policies.`;
+  }
+  if (report.conclusion === "inconclusive") {
+    return `This packet is not an abuse report. The check was inconclusive, so it did not clear the URL. ${held}`;
+  }
+  return `This packet is not an abuse report. The check did not flag the URL. ${held}`;
 }
 
 export function writeEvidencePacket(report: Report, directory: string): { markdownPath: string; jsonPath: string } {

@@ -359,7 +359,7 @@ function githubCoverage(input: {
   }
   const filesReady = completed.includes("github.tree") && completed.includes("github.files");
   const readSomething = input.downloaded > 0 || input.readme.length > 0;
-  const payloadInspection = filesReady ? "INSPECTED" : readSomething ? "PARTIAL" : "METADATA_ONLY";
+  const payloadInspection = filesReady && readSomething ? "INSPECTED" : readSomething ? "PARTIAL" : "METADATA_ONLY";
   return fragment({ attempted, completed, skipped, payloadInspection });
 }
 

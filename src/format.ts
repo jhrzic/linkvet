@@ -50,7 +50,8 @@ export function formatReport(report: Report, color: boolean): string {
   if (report.components && report.components.length > 1) {
     lines.push("", paint("Components", "1"));
     for (const component of report.components) {
-      lines.push(`  - ${component.label}: ${component.verdict} (${component.risk}/100, ${component.conclusion})`);
+      const label = component.conclusion === "inconclusive" ? "coverage incomplete" : component.verdict;
+      lines.push(`  - ${component.label}: ${label} (${component.risk}/100, ${component.conclusion})`);
     }
   }
   if (report.notes.length > 0) {
@@ -66,7 +67,7 @@ function coverageLines(report: Report): string[] {
   if (!coverage) return [];
   const state = coverage.complete ? "complete" : "incomplete";
   const lines = [`${pad("Coverage")} ${state} · payload ${coverage.payloadInspection}`];
-  const gaps = coverage.skipped.filter((item) => item.required || !coverage.complete);
+  const gaps = coverage.skipped;
   for (const item of gaps) {
     const marker = item.required ? "" : " (optional)";
     lines.push(`           - ${item.id}${marker}: ${item.reason}`);

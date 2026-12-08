@@ -27,6 +27,7 @@
     "verdictLabel",
     "version"
   ],
+  "optionalReportKeys": ["components"],
   "coverageKeys": [
     "attempted",
     "checkedAt",

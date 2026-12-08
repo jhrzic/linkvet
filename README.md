@@ -85,7 +85,7 @@ disable caching. Delete the cache directory to clear all entries.
 
 ## Scoring
 
-Weights are added and capped at 100. The score and the coverage status are separate. A low score is not a clean result when a check was skipped or a payload was not read.
+Weights are added and capped at 100. The score and the coverage status are separate. A low score is not a clean result when a required check was skipped or a payload was not read. An optional skip, such as stargazers with no `GITHUB_TOKEN`, stays visible and can still be a pass.
 
 | Score | JSON `verdict` | Conclusion when coverage is complete | On screen |
 | --- | --- | --- | --- |
@@ -96,7 +96,7 @@ Weights are added and capped at 100. The score and the coverage status are separ
 
 If coverage is incomplete and the score is still in the legit band, `conclusion` is `inconclusive`. The screen says `Inconclusive (coverage incomplete, risk …/100)`. It does not say the target looks legit. A suspicious or high score stays `caution` or `block` and the report still notes the gap.
 
-`verdict` and `verdictLabel` are the score band. They are unchanged from schema 1 so existing JSON consumers and the shell hook keep working. `conclusion` is the field to act on. Schema version is 2. The exit code follows `--fail-on` and `verdict`, not `conclusion`, so an inconclusive check can still exit 0. The hook still blocks only `verdict: "high"`.
+`verdict` and `verdictLabel` stay the score band from schema 1. Schema version is 2, which adds `conclusion` and `coverage`. Readers that select the verdict fields and ignore unknown fields, or that accept a new schema version, keep working. A reader that requires `schemaVersion === 1` has to be updated. `conclusion` is the field to act on. The exit code follows `--fail-on` and `verdict`, not `conclusion`, so an inconclusive check can still exit 0. The hook still blocks only `verdict: "high"`.
 
 Coverage lists the checks attempted, completed, and skipped (with a reason and whether the gap is required), a timestamp, and `payloadInspection`:
 
@@ -109,7 +109,7 @@ Coverage lists the checks attempted, completed, and skipped (with a reason and w
 
 A package check is `METADATA_ONLY`, so a quiet package name is `inconclusive`, not a pass. Details are in [docs/report.md](docs/report.md). Info rows are shown and do not add weight. The signal list is in [docs/signals.md](docs/signals.md). Pattern rules live in [`rules/`](rules/) and are the way to add a new phrase. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Field shape when the planned reads finish:
+Field shape when the planned reads finish. This is the object layout, not a fresh live run of sindresorhus/is.
 
 ```json
 {
@@ -124,6 +124,10 @@ Field shape when the planned reads finish:
   "summary": "sindresorhus/is: no risk signals found (0/100). This is a heuristic, not a guarantee.",
   "coverage": {
     "schema": "linkvet.coverage.v1",
+    "checkedAt": "2026-06-01T00:00:00.000Z",
+    "attempted": ["github.contributors", "github.files", "github.owner", "github.readme", "github.releases", "github.repo", "github.stargazers", "github.tree"],
+    "completed": ["github.contributors", "github.files", "github.owner", "github.readme", "github.releases", "github.repo", "github.stargazers", "github.tree"],
+    "skipped": [],
     "complete": true,
     "payloadInspection": "INSPECTED"
   }
@@ -134,7 +138,7 @@ Field shape when the planned reads finish:
 
 These are real `linkvet` runs, not the unit fixtures, except the last row.
 
-These transcripts use the 3 December summary wording (`looks legit`). Current builds say `no risk signals found` when coverage is complete, and `inconclusive` when it is not. A truncated GitHub tree, a host that did not resolve, and a package whose tarball was not inspected are incomplete.
+These transcripts use the 3 December summary wording (`looks legit`). A current build says `No risk signals found (risk 0/100)` only when the score is 0 and coverage is complete. A finished check that still scored 1–24 says `Legit (risk …/100)`. An incomplete check says `Inconclusive (coverage incomplete, risk …/100)`. A truncated GitHub tree, a host that did not resolve, and a package whose tarball was not inspected are incomplete.
 
 | Target | Verdict | Score |
 | --- | --- | --- |

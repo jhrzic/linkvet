@@ -13,6 +13,8 @@ export interface LimitedResponse {
   bytes: Uint8Array;
   text: string;
   url: string;
+  /** True when the body was longer than maxBytes. */
+  truncated: boolean;
 }
 
 const MAX_BODY = 200_000;
@@ -111,39 +113,58 @@ export async function fetchLimited(
     redirect: rest.redirect ?? "manual",
     signal: rest.signal ?? AbortSignal.timeout(deps.timeoutMs),
   });
-  const bytes = await readLimited(response, maxBytes);
+  const { bytes, truncated } = await readLimited(response, maxBytes);
   return {
     status: response.status,
     headers: response.headers,
     bytes,
     text: bytesToText(bytes),
     url,
+    truncated,
   };
 }
 
-async function readLimited(response: Response, max: number): Promise<Uint8Array> {
+async function readLimited(response: Response, max: number): Promise<{ bytes: Uint8Array; truncated: boolean }> {
   const reader = response.body?.getReader();
-  if (!reader) return new Uint8Array();
+  if (!reader) {
+    const declared = contentLength(response);
+    return { bytes: new Uint8Array(), truncated: declared !== undefined && declared > 0 };
+  }
   const chunks: Uint8Array[] = [];
   let total = 0;
+  let truncated = false;
   while (total < max) {
     const { done, value } = await reader.read();
     if (done || !value) break;
+    if (value.byteLength + total > max) truncated = true;
     const slice = value.byteLength + total > max ? value.slice(0, max - total) : value;
     chunks.push(slice);
     total += slice.byteLength;
     if (total >= max) {
+      if (!truncated) {
+        const extra = await reader.read().catch(() => ({ done: true as const, value: undefined }));
+        truncated = extra.done !== true && (extra.value?.byteLength ?? 0) > 0;
+      }
       await reader.cancel().catch(() => undefined);
       break;
     }
   }
+  const declared = contentLength(response);
+  if (declared !== undefined && declared > total) truncated = true;
   const out = new Uint8Array(total);
   let offset = 0;
   for (const chunk of chunks) {
     out.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return out;
+  return { bytes: out, truncated };
+}
+
+function contentLength(response: Response): number | undefined {
+  const raw = response.headers.get("content-length");
+  if (!raw) return undefined;
+  const value = Number(raw);
+  return Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
 export function parseJson(text: string): unknown {

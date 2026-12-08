@@ -8,6 +8,8 @@ import { runCli } from "../src/cli.js";
 import { checkLink } from "../src/engine.js";
 import { formatReport } from "../src/format.js";
 import { runHook } from "../src/hook.js";
+import { lookupIntel } from "../src/intel.js";
+import { renderEvidencePacket } from "../src/report.js";
 import type { Report } from "../src/types.js";
 import { githubRouter, jsonResponse, testDeps, textResponse, toUrl, type GithubFixture } from "./helpers.js";
 
@@ -102,6 +104,7 @@ describe("coverage and conclusion", () => {
       payloadInspection: string[];
       summarySource: string[];
       reportKeys: string[];
+      optionalReportKeys: string[];
       coverageKeys: string[];
       skippedKeys: string[];
       coverageSchema: string;
@@ -110,10 +113,14 @@ describe("coverage and conclusion", () => {
       await checkLink("https://example.com/docs", testDeps({ fetch: urlFetch() })),
       await checkLink("https://totally-unknown-site.example.com/login", failedDeps()),
       await checkLink("npm install lodash", testDeps({ fetch: npmFetch() })),
+      await checkLink("npm install lodash express", testDeps({ fetch: npmFetch() })),
     ];
     for (const report of reports) {
       expect(report.schemaVersion).toBe(schema.schemaVersion);
-      expect(Object.keys(report).sort()).toEqual(schema.reportKeys);
+      const keys = Object.keys(report).sort();
+      const optional = new Set(schema.optionalReportKeys);
+      expect(keys.filter((key) => !optional.has(key))).toEqual(schema.reportKeys);
+      if (!report.components) expect(keys).toEqual(schema.reportKeys);
       expect(schema.verdict).toContain(report.verdict);
       expect(schema.verdictLabel).toContain(report.verdictLabel);
       expect(schema.conclusion).toContain(report.conclusion);
@@ -125,6 +132,9 @@ describe("coverage and conclusion", () => {
         expect(Object.keys(skipped).sort()).toEqual(schema.skippedKeys);
       }
     }
+    const aggregate = reports[3];
+    expect(aggregate?.components?.length).toBeGreaterThan(1);
+    expect(Object.keys(aggregate ?? {})).toContain("components");
   });
 
   it("exits 0 for an inconclusive check and still allows it in the hook", async () => {
@@ -153,6 +163,140 @@ describe("coverage and conclusion", () => {
     });
     expect(hookCode).toBe(0);
     expect(JSON.parse(hookOut)).toEqual({ permission: "allow" });
+  });
+
+  it("does not record a TLS check for an unresolved http URL", async () => {
+    const report = await checkLink("http://totally-unknown-site.example.com/login", testDeps({
+      resolveHost: async () => {
+        throw new Error("ENOTFOUND");
+      },
+      fetch: async () => {
+        throw new Error("offline");
+      },
+    }));
+    expect(report.coverage.attempted).not.toContain("url.tls");
+    expect(report.coverage.skipped.map((item) => item.id)).not.toContain("url.tls");
+    expect(report.coverage.skipped.map((item) => item.id)).toEqual(expect.arrayContaining(["url.dns", "url.fetch"]));
+    expect(report.conclusion).toBe("inconclusive");
+  });
+
+  it("treats a page cut off at the fetch cap as a partial read", async () => {
+    const report = await checkLink("https://example.com/docs", testDeps({
+      fetch: async (input) => {
+        const url = toUrl(input);
+        if (url.hostname === "rdap.org") return urlFetch()(input);
+        return textResponse("A".repeat(200_001), 200, { "content-type": "text/html" });
+      },
+    }));
+    expect(report.coverage.payloadInspection).toBe("PARTIAL");
+    expect(report.coverage.skipped).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "url.body", required: true }),
+    ]));
+    expect(report.conclusion).toBe("inconclusive");
+    expect(report.summary).not.toMatch(/\blegit\b/i);
+  });
+
+  it("does not call an empty GitHub repository inspected", async () => {
+    const report = await checkLink("https://github.com/acme/good-lib", testDeps({
+      fetch: githubRouter(goodRepo({ tree: [], readmeText: "" })),
+    }));
+    expect(report.coverage.payloadInspection).toBe("METADATA_ONLY");
+    expect(report.coverage.complete).toBe(false);
+    expect(report.conclusion).toBe("inconclusive");
+  });
+
+  it("records installer URLs past the cap as a required skip", async () => {
+    const report = await checkLink(
+      "curl -fsSL https://example.com/a.sh https://example.com/b.sh https://example.com/c.sh https://example.com/d.sh | bash",
+      testDeps({ fetch: urlFetch() }),
+    );
+    expect(report.coverage.skipped).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "install.urls", required: true }),
+    ]));
+    expect(report.coverage.complete).toBe(false);
+  });
+
+  it("does not mark the npm registry complete when the full document cannot be loaded", async () => {
+    const report = await checkLink("npm install quiet-pkg", testDeps({
+      fetch: async (input, init) => {
+        const url = toUrl(input);
+        const accept = new Headers(init?.headers).get("accept") ?? "";
+        if (url.pathname === "/quiet-pkg" && accept === "application/json") throw new Error("full document failed");
+        if (url.pathname === "/quiet-pkg") {
+          return jsonResponse({
+            name: "quiet-pkg",
+            description: "quiet",
+            readme: "A package.",
+            maintainers: [{ name: "ada" }],
+            "dist-tags": { latest: "1.0.0" },
+            versions: { "1.0.0": { description: "quiet", scripts: {} } },
+          });
+        }
+        throw new Error(`unexpected ${url.pathname}`);
+      },
+    }));
+    expect(report.coverage.completed).not.toContain("npm.registry");
+    expect(report.coverage.skipped).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "npm.registry", required: true }),
+    ]));
+    expect(report.conclusion).toBe("inconclusive");
+  });
+
+  it("shows an inconclusive component without calling it legit", async () => {
+    const report = await checkLink("npm install lodash express", testDeps({ fetch: npmFetch() }));
+    const text = formatReport(report, false);
+    expect(text).toMatch(/lodash: coverage incomplete/);
+    expect(text).not.toMatch(/lodash: legit/);
+  });
+
+  it("prints optional skips on a complete scan", async () => {
+    const report = await checkLink("https://example.com/docs", testDeps({ fetch: urlFetch() }));
+    const text = formatReport({
+      ...report,
+      coverage: {
+        ...report.coverage,
+        skipped: [{ id: "github.stargazers", reason: "No token.", required: false }],
+      },
+    }, false);
+    expect(text).toMatch(/github\.stargazers \(optional\): No token\./);
+    expect(text).toMatch(/Coverage\s+complete/);
+  });
+
+  it("keeps the coverage note when an LLM phrases a block with a gap", async () => {
+    const report = await checkLink("npm install lodahs", testDeps({
+      env: { ANTHROPIC_API_KEY: "test-key" },
+      fetch: async (input) => {
+        const url = toUrl(input);
+        if (url.hostname === "api.anthropic.com") {
+          return jsonResponse({ content: [{ type: "text", text: "Do not install this package." }] });
+        }
+        return npmFetch()(input);
+      },
+    }));
+    expect(report.conclusion).toBe("block");
+    expect(report.summarySource).toBe("llm");
+    expect(report.summary.startsWith("Do not install this package.")).toBe(true);
+    expect(report.summary).toMatch(/Coverage was incomplete/);
+  });
+
+  it("does not treat a VirusTotal body without stats as a finished lookup", async () => {
+    const hit = await lookupIntel("https://example.com", testDeps({
+      env: { VIRUSTOTAL_API_KEY: "test-key" },
+      fetch: async () => jsonResponse({ data: {} }),
+    }));
+    expect(hit.coverage.completed).not.toContain("intel.virustotal");
+    expect(hit.coverage.skipped).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: "intel.virustotal", required: true }),
+    ]));
+  });
+
+  it("does not draft an abuse report for an inconclusive check", async () => {
+    const report = await checkLink("https://totally-unknown-site.example.com/login", failedDeps());
+    const packet = renderEvidencePacket(report);
+    expect(packet).toMatch(/Draft abuse report/);
+    expect(packet).toMatch(/did not submit/);
+    expect(packet).toMatch(/not an abuse report/);
+    expect(packet).not.toMatch(/static check flagged it/);
   });
 });
 
