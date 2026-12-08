@@ -102,10 +102,10 @@ export function buildCorpus(texts: Record<string, string>): string {
  */
 const BENIGN_INSTALL_COMMANDS: RegExp[] = [
   /^node-gyp\s+rebuild(?:\s+--?(?:release|debug))*$/i,
-  /^node-gyp-build(?:\s+--?[\w-]+)*$/i,
-  /^prebuild-install(?:\s+--?[\w-]+(?:=\S+)?)*$/i,
-  /^node-pre-gyp\s+install(?:\s+--?[\w-]+)*$/i,
-  /^cmake-js\s+(?:compile|rebuild)(?:\s+--?[\w-]+)*$/i,
+  /^node-gyp-build(?:\s+--?\w[\w-]*)*$/i,
+  /^prebuild-install(?:\s+--?\w[\w-]*(?:=\S+)?)*$/i,
+  /^node-pre-gyp\s+install(?:\s+--?\w[\w-]*)*$/i,
+  /^cmake-js\s+(?:compile|rebuild)(?:\s+--?\w[\w-]*)*$/i,
   /^opencollective-postinstall$/i,
   /^husky\s+install$/i,
 ];
