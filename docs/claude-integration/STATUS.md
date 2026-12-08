@@ -20,14 +20,14 @@ Last updated: 8 December 2026, 22:45 UTC. Plugin merged in PR #65 (`e808ab6`). P
 | P0-1 | Aggregate hook deadline | One 60 s budget shared by all targets (`LINKVET_HOOK_DEADLINE_MS`, max 80 s), four checks at a time, requests/DNS/TLS cut off at the deadline; strict blocks, advisory warns. 85 s watchdog and explicit exit in the plugin entry point. Unit tests with 10 hanging targets, signal-ignoring deps, mixed fast/slow targets; process tests for the watchdog. Claude Code's timeout semantics taken from the hooks reference; live confirmation is a check in `validate-live.sh`, not yet run. | this branch |
 | P0-2 | Missing-runtime behaviour | Documented in SECURITY-LIMITATIONS.md: a hook that cannot start is a non-blocking error. New Node-free `node-guard.sh` warns at session start and blocks in strict mode when Node is missing/old or the runtime is gone. No fail-closed claim; remaining fail-open cases listed. | this branch |
 | P0-3 | Coverage regression matrix and statuses | `test/coverage-matrix.test.ts` (124 rows plus 2 checks: wrappers, pipes, substitutions, encoded, indirect, unsupported managers, 35 bypass attempts, review regressions, non-installs). 77 rows are `NOT_COVERED`, most of which passed silently before; 12 known gaps recorded with reasons. Messages end with `HIGH_RISK` / `WARN` / `SCAN_FAILED` / `NOT_COVERED` / `UNKNOWN`. Benchmark data untouched. | this branch |
-| P0-4 | Release evidence | See VALIDATION.md "P0 hardening". Automated checks in the cloud and CI. Real sessions run by John at `6b26f45`: 15 pass, 3 failures traced to the test script (fixed), re-run pending at the new head. | this branch |
+| P0-4 | Release evidence | See VALIDATION.md "P0 hardening". Automated checks in the cloud and CI. Real sessions run by John: `6b26f45` 15 pass and 3 script defects (fixed); `7e45977` 20 of 20 pass. `6e62bc2` (one classifier fix) is covered by unit tests. | this branch |
 | P0-5 | Strict-mode decision for unsupported managers (John, 8 Dec) | Strict blocks `apt-get`, `brew` and other unscreenable installs, saying they were not assessed; advisory asks for approval; new audit mode reports only. States table in SECURITY-LIMITATIONS.md. Adapter interface designed in [ADAPTERS.md](ADAPTERS.md), not implemented. 35 bypass rows added to the matrix. | this branch |
 
 ## Outstanding
 
 | Task | Owner | Needs |
 | --- | --- | --- |
-| Re-run `validate-live.sh` at the P0 branch head and share `summary.txt` | John | Mac with `CLAUDE_CODE_OAUTH_TOKEN` exported; see VALIDATION.md |
+| Re-run `validate-live.sh` at the P0 branch head and share `summary.txt` | Done: 20 of 20 at `7e45977` | VALIDATION.md |
 | Review and merge the P0 hardening PR | John | Review |
 | Rebuild plugin runtime if PR #62 merges first | Claude | `npm run build:plugin`; CI enforces it |
 | Tag `v0.2.0-beta.1` and publish the GitHub pre-release | John's approval | [RELEASE.md](RELEASE.md) |
@@ -38,6 +38,6 @@ Last updated: 8 December 2026, 22:45 UTC. Plugin merged in PR #65 (`e808ab6`). P
 
 ## Blockers
 
-1. **Live evidence at the final head is pending.** The run at `6b26f45` confirmed the timeout semantics, the deadline and the Node guard; the new ask and audit behaviour still needs a run. Real Claude Code sessions cannot run in the cloud container. Transcripts stay on John's Mac.
+1. **Live evidence** passed 20 of 20 at `7e45977`, one commit before the head. Audit mode has unit and plugin tests but no live-session check. Real Claude Code sessions cannot run in the cloud container. Transcripts stay on John's Mac.
 2. **The hook still fails open when it cannot start or is killed**, except where `node-guard.sh` runs in strict mode. Fail-closed needs an administrator-managed hook with `onFailure: "block"` or an OS-level control; see SECURITY-LIMITATIONS.md.
 3. **Adoption thresholds**: LinkVet meets none of the Claude for Open Source thresholds today (METRICS.md). The discretionary path is the only one.
