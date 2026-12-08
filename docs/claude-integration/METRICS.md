@@ -15,7 +15,7 @@ Checked 8 December 2026, about 16:30 to 16:40 UTC. Each figure says where it cam
 | Merged PRs (all authors) | 6: #56, #57, #58, #59, #60, #63 | Same API call. All merged PRs were opened by `jhrzic`. |
 | OpenSSF Scorecard | **6.6 / 10** on commit 27491d8, run 2026-12-08T10:59:26Z, Scorecard v5.2.1 | `api.scorecard.dev/projects/github.com/jhrzic/linkvet`, read through a web fetch. Checks at 0: Code-Review, Maintained (repo is under 90 days old), CII-Best-Practices, Fuzzing, Branch-Protection. Contributors 3. Signed-Releases and Packaging not applicable (-1). The rest are 10. |
 | OpenSSF criticality score | **Not verified** | No published criticality score for this repository was found. The criticality project scores large public repositories in batches; a repository created on 3 December 2026 is not expected to be in it. |
-| GitHub releases / tags | 1 pre-release, `v0.1.0-beta.1` (2026-12-03) | `gh api repos/jhrzic/linkvet/releases`, `/tags`. `docs/releasing.md` still says the beta has no tag; that line is out of date. |
+| GitHub releases / tags | 1 pre-release, `v0.1.0-beta.1` (2026-12-03) | `gh api repos/jhrzic/linkvet/releases`, `/tags`. `docs/releasing.md` is corrected in this PR. |
 
 ## What this means for the Claude for Open Source thresholds
 

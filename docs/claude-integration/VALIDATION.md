@@ -7,7 +7,7 @@ Date: 8 December 2026. Branch `claude/project-thread-moc7j8`, stacked on PR #61 
 | Area | Result | Where |
 | --- | --- | --- |
 | Unit, process and MCP tests | **Pass**, 189 of 189 (`npm test`), plus `npm run lint` and `npm run typecheck` | Cloud container, Node 22.23.5 |
-| `claude plugin validate plugins/linkvet --strict` | **Pass** on Claude Code 2.1.339 (cloud), after removing `network`. On 2.1.301 (Mac) the `network` field failed `--strict` as unknown, so it was removed in `c602929`. | Both |
+| `claude plugin validate plugins/linkvet --strict` | **Pass** on Claude Code 2.1.339 (cloud) after removing `network`. On 2.1.301 (Mac) it failed on the unknown `network` field before `c602929`; not re-run on the Mac since. | Cloud |
 | `claude plugin validate .` (marketplace) | **Pass** | Both |
 | Marketplace add + install, isolated config | **Pass**: local path (cloud) and `jhrzic/linkvet@claude/project-thread-moc7j8` (Mac) | Both |
 | Hook blocks a typosquat (`npm install lodahs`) | **Pass**: exit 2, `linkvet blocked a high-risk target (75/100): lodahs` | Both, live npm registry |
@@ -42,11 +42,13 @@ On the Mac, once:
 claude /login
 ```
 
-Then from any directory:
+Then review the script at the commit you want to test and run it from a checkout of that commit, not from a download of a moving branch:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/jhrzic/linkvet/claude/project-thread-moc7j8/docs/claude-integration/validate-live.sh -o validate-live.sh
-bash validate-live.sh
+git clone https://github.com/jhrzic/linkvet.git && cd linkvet
+git checkout <commit-sha>
+less docs/claude-integration/validate-live.sh
+bash docs/claude-integration/validate-live.sh <commit-sha>
 ```
 
-It runs nine real headless sessions (typosquat block, legit allow, unrelated command, unscreenable install in advisory and strict mode, invalid policy, the `check_link` tool, and `/linkvet:inspect`), writes the transcripts and a PASS/FAIL summary to `~/linkvet-plugin-validation-<timestamp>/`, and leaves the normal Claude Code settings alone. Every package command it asks for uses `--dry-run`.
+It runs nine real headless sessions (typosquat block, legit allow, unrelated command, unscreenable install in advisory and strict mode, invalid policy, the `check_link` tool, and `/linkvet:inspect`), writes the transcripts and a PASS/FAIL summary to `~/linkvet-plugin-validation-<timestamp>/`, and only runs in an isolated `CLAUDE_CONFIG_DIR`; if that config cannot sign in it stops rather than use your normal config. Every package command it asks for uses `--dry-run`.

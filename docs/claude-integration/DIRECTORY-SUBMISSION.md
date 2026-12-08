@@ -48,7 +48,7 @@ Two findings are expected to be **held for a reviewer**, which the checklist say
 
 ## Notes for the reviewer field
 
-LinkVet is a static, read-only checker. It never clones, installs or executes the target. The PreToolUse hook reads the Bash command, extracts clone and install targets, and checks them against public GitHub, npm, PyPI, RDAP and the target URL. Exit 2 blocks; everything else is allowed. The plugin ignores ambient credentials and calls no LLM or threat-intel service. The bundled runtime is generated from the public `src/` in the same repository by `npm run build:plugin`, and CI fails if they differ.
+LinkVet is a static, read-only checker. It never clones, installs or executes the target. The PreToolUse hook reads the Bash command, extracts clone and install targets, and checks them against public GitHub, npm, PyPI, RDAP and the target URL. Exit 2 blocks; everything else is allowed. Strict mode is off by default: in advisory mode a check that fails or times out, or a command shape it cannot screen, is allowed with a warning, and strict mode blocks those. If `node` is not on PATH the hook cannot start, and Claude Code then runs the command unchecked in either mode. The plugin ignores ambient credentials and calls no LLM or threat-intel service. The bundled runtime is generated from the public `src/` in the same repository by `npm run build:plugin`, and CI fails if they differ.
 
 ## After submission
 

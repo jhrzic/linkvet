@@ -37,7 +37,11 @@ jobs:
             echo "::error::plugins/linkvet/server is out of date. Run npm run build:plugin and commit the result."
             exit 1
           fi
-          test -z "$(git status --porcelain -- plugins/linkvet/server)"
+          if [ -n "$(git status --porcelain -- plugins/linkvet/server)" ]; then
+            git status --porcelain -- plugins/linkvet/server
+            echo "::error::npm run build:plugin created files that are not committed under plugins/linkvet/server."
+            exit 1
+          fi
       - run: node plugins/linkvet/server/lib/linkvet.mjs --version
       - run: node site/build.mjs
       - run: test -s site/dist/index.html

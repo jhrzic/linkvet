@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error plain ESM script shipped inside the plugin, no type declarations
-import { AMBIENT_CREDENTIALS, cliArgs, hookArgs, pluginEnv, stricter, strictModeToMode } from "../plugins/linkvet/scripts/plugin-env.mjs";
+import { AMBIENT_CREDENTIALS, cliArgs, failsClosed, hookArgs, pluginEnv, stricter, strictModeToMode } from "../plugins/linkvet/scripts/plugin-env.mjs";
 
 const root = join(__dirname, "..");
 const readJson = (path: string) => JSON.parse(readFileSync(join(root, path), "utf8"));
@@ -95,7 +95,7 @@ describe("plugin credentials", () => {
   it("only runs the hook, mcp, and single-target check subcommands", () => {
     expect(cliArgs("mcp", {})).toEqual(["node", "linkvet", "mcp"]);
     expect(cliArgs("rules", {})).toBeUndefined();
-    expect(cliArgs("check", {}, ["npm install lodash"])).toEqual(["node", "linkvet", "--json", "--fail-on", "never", "npm install lodash"]);
+    expect(cliArgs("check", {}, ["npm install lodash"])).toEqual(["node", "linkvet", "--json", "--fail-on", "never", "--", "npm install lodash"]);
     expect(cliArgs("check", {}, [])).toBeUndefined();
     expect(cliArgs("check", {}, ["a", "b"])).toBeUndefined();
   });
@@ -173,5 +173,24 @@ describe("plugin MCP server (bundled runtime)", () => {
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toContain("check_link");
     await client.close();
+  });
+});
+
+describe("plugin settings normalisation", () => {
+  it("ranks case and whitespace variants instead of passing them through", () => {
+    expect(stricter(" ENFORCE ", "advisory", { advisory: 0, enforce: 1 })).toBe("enforce");
+    expect(hookArgs({ CLAUDE_PLUGIN_OPTION_BLOCK_ON: "suspicious", LINKVET_HOOK_BLOCK: " HIGH " }))
+      .toEqual(["node", "linkvet", "hook", "--block", "suspicious"]);
+  });
+
+  it("knows when an internal failure must block", () => {
+    expect(failsClosed("hook", { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" })).toBe(true);
+    expect(failsClosed("hook", { LINKVET_HOOK_MODE: "enforc" })).toBe(true);
+    expect(failsClosed("hook", {})).toBe(false);
+    expect(failsClosed("mcp", { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" })).toBe(false);
+  });
+
+  it("stops option parsing before a check target that starts with a dash", () => {
+    expect(cliArgs("check", {}, ["--help"])).toEqual(["node", "linkvet", "--json", "--fail-on", "never", "--", "--help"]);
   });
 });

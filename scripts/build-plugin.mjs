@@ -3,13 +3,16 @@
 // The output is committed so a marketplace install needs no npm publish and no build step.
 // CI rebuilds it and fails if the committed copy differs from the source.
 import { build } from "esbuild";
-import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const pluginDir = join(root, "plugins", "linkvet");
-const serverDir = join(pluginDir, "server");
+const finalDir = join(pluginDir, "server");
+// Build into a staging folder and swap it in only after everything succeeded,
+// so a failed build never leaves the plugin without its runtime.
+const serverDir = join(pluginDir, ".server-staging");
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 
 rmSync(serverDir, { recursive: true, force: true });
@@ -39,4 +42,6 @@ for (const file of readdirSync(join(root, "rules"))) {
   if (file.endsWith(".yaml") || file.endsWith(".yml")) cpSync(join(root, "rules", file), join(serverDir, "rules", file));
 }
 cpSync(join(root, "LICENSE"), join(serverDir, "LICENSE"));
+rmSync(finalDir, { recursive: true, force: true });
+renameSync(serverDir, finalDir);
 process.stdout.write(`Built ${join("plugins", "linkvet", "server")} for ${pkg.name} ${pkg.version}\n`);

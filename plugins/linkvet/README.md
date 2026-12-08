@@ -1,6 +1,6 @@
 # LinkVet plugin for Claude Code
 
-LinkVet checks a `git clone`, `npm` / `pnpm` / `yarn` install, `pip install`, or `curl … | bash` target before Claude Code runs it, and blocks the high-risk ones. It also gives Claude a `check_link` tool and a `/linkvet:inspect` skill for vetting a link on request.
+LinkVet screens a `git clone`, `npm` / `pnpm` / `yarn` install, `pip install`, or `curl … | bash` target before Claude Code runs it, and blocks the high-risk ones. In the default advisory mode, a command it cannot screen or check is allowed with a warning; strict mode blocks it. It also gives Claude a `check_link` tool and a `/linkvet:inspect` skill for vetting a link on request.
 
 The target is never cloned, installed, or executed. LinkVet reads public metadata only. A low score is a heuristic, not a guarantee.
 
@@ -37,7 +37,7 @@ Claude Code asks for these when the plugin is enabled. Change them later with `/
 | --- | --- | --- |
 | `strict_mode` | off | Off (advisory): block only screened targets at the block level; allow when a check fails, times out, or cannot run. On (enforce): also block a recognised install or clone when the check fails or times out, when the command shape cannot be screened (a subshell, `npm --prefix x install foo`), and when the hook payload is malformed. |
 | `block_on` | `high` | `high` blocks BS verdicts (risk 60+). `suspicious` also blocks suspicious verdicts (risk 25+), which blocks more real packages. |
-| `github_token` | empty | Optional, stored in your system's secure credential store. A GitHub token with no scopes raises GitHub's API rate limit and enables the stargazer sample. It is sent only to `api.github.com`. |
+| `github_token` | empty | Optional, sensitive: Claude Code masks it and keeps it out of `settings.json`, in the system credential store where one is available. A GitHub token with no scopes raises GitHub's API rate limit and enables the stargazer sample. It is sent only to `api.github.com`. |
 
 If `LINKVET_HOOK_MODE` or `LINKVET_HOOK_BLOCK` is already set in the environment, for example by an administrator, the plugin uses whichever of the two values is stricter. An unrecognised value blocks the command instead of falling back to advisory.
 
@@ -57,7 +57,7 @@ Only when a command or a `check_link` call names a target, the plugin reads publ
 - the host of the URL being checked, for TLS, redirects, and the page text, after refusing private, loopback, and link-local addresses
 - `www.youtube.com` and `www.tiktok.com` oEmbed, for social video links
 
-What is sent is the target itself (a package name, a repository path, or a URL), plus the `github_token` to `api.github.com` if you set one. Commands that are not a clone or install are not sent anywhere. Successful registry and RDAP responses are cached on disk for four hours under `~/.cache/linkvet` (or `$XDG_CACHE_HOME/linkvet`). The report stays on your machine.
+What is sent is the target itself (a package name, a repository path, or a URL), plus the `github_token` to `api.github.com` if you set one. Commands that are not a clone or install are not sent anywhere. Successful registry and RDAP responses are cached on disk for four hours under `$XDG_CACHE_HOME/linkvet` when `XDG_CACHE_HOME` is an absolute path, or `~/.cache/linkvet` otherwise. The report stays on your machine.
 
 ## Limits
 

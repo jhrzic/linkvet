@@ -28,7 +28,10 @@ export const AMBIENT_CREDENTIALS = [
 ];
 
 export function stricter(pluginValue, envValue, rank) {
-  const values = [pluginValue, envValue].filter((value) => typeof value === "string" && value !== "");
+  // Same normalisation as linkvet hook, so " ENFORCE " ranks as enforce instead of passing through.
+  const values = [pluginValue, envValue]
+    .filter((value) => typeof value === "string" && value.trim() !== "")
+    .map((value) => value.trim().toLowerCase());
   if (values.length === 0) return undefined;
   const unknown = values.find((value) => !Object.hasOwn(rank, value));
   if (unknown !== undefined) return unknown;
@@ -56,6 +59,7 @@ export function hookArgs(env) {
 export function pluginEnv(env) {
   // An unset option can reach the MCP server as the literal placeholder text.
   const usable = (value) => typeof value === "string" && value.trim() !== "" && !value.includes("${user_config.");
+  // LINKVET_PLUGIN_GITHUB_TOKEN is how .mcp.json hands the plugin's own github_token setting to the MCP server.
   const githubToken = [env.CLAUDE_PLUGIN_OPTION_GITHUB_TOKEN, env.LINKVET_PLUGIN_GITHUB_TOKEN].find(usable) ?? "";
   for (const key of AMBIENT_CREDENTIALS) delete env[key];
   delete env.LINKVET_PLUGIN_GITHUB_TOKEN;
@@ -68,7 +72,15 @@ export function cliArgs(command, env, rest = []) {
   if (command === "hook") return hookArgs(env);
   if (command === "mcp") return ["node", "linkvet", "mcp"];
   // Fallback for the inspect skill when the MCP tool is unavailable: one target, JSON out.
-  if (command === "check" && rest.length === 1 && rest[0]) return ["node", "linkvet", "--json", "--fail-on", "never", rest[0]];
+  if (command === "check" && rest.length === 1 && rest[0]) return ["node", "linkvet", "--json", "--fail-on", "never", "--", rest[0]];
   return undefined;
 }
 
+
+/** True when the hook would run in enforce mode, so an internal failure should block. */
+export function failsClosed(command, env) {
+  if (command !== "hook") return false;
+  const args = hookArgs(env);
+  const i = args.indexOf("--mode");
+  return i >= 0 && args[i + 1] !== "advisory";
+}

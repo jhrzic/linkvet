@@ -26,7 +26,7 @@ Nothing in the draft below claims adoption that has not happened. Recommendation
 **Current state (verified figures only):**
 - Public since 3 December 2026; v0.1.0-beta.1 pre-release on GitHub; v0.2.0-beta.1 with the Claude Code plugin prepared.
 - OpenSSF Scorecard 6.6/10 (8 December 2026), with SAST, pinned dependencies, token permissions, dangerous-workflow, security policy and CI tests at 10.
-- A held-out benchmark (3 December 2026): flag precision 0.937, recall 0.438, false-positive rate 0.031. Method and misses are in docs/ACCURACY.md.
+- A held-out benchmark (3 December 2026): flag precision 0.937, recall 0.438, false-positive rate 0.031. That recall counts packages missing from the registry as hits; without them, package recall is 0.30. Method and misses are in docs/ACCURACY.md.
 - Three external contributors so far (install-script allowlist, registry lookup cache, Cursor hooks), credited as co-authors on merged PRs.
 - Not yet published to npm, so there are no download or dependent counts to report.
 

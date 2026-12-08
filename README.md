@@ -147,7 +147,7 @@ The sets, the split, the train before/after table, and the misses are in [docs/A
 
 ## Claude Code plugin
 
-The plugin checks every `git clone`, `npm` / `pnpm` / `yarn` install, `pip install`, and `curl … | bash` before Claude Code runs it, and blocks the high-risk ones. It also adds the `check_link` MCP tool and a `/linkvet:inspect` skill. It ships its own bundled copy of LinkVet, so it does not need the npm package. Node.js 20 or newer must be on your PATH.
+The plugin screens `git clone`, `npm` / `pnpm` / `yarn` installs, `pip install`, and `curl … | bash` before Claude Code runs them, and blocks the high-risk ones. In the default advisory mode, a command it cannot screen or check is allowed with a warning. It also adds the `check_link` MCP tool and a `/linkvet:inspect` skill. It ships its own bundled copy of LinkVet, so it does not need the npm package. Node.js 20 or newer must be on your PATH.
 
 ```text
 /plugin install linkvet --marketplace jhrzic/linkvet
@@ -240,9 +240,9 @@ The product name is [`brand.json`](brand.json) plus `package.json` `name` and `b
 
 Thanks to the people helping build LinkVet:
 
-- [Siddharth Srivastava](https://github.com/sidsri14) (@sidsri14) — install-script allowlist ([#6](https://github.com/jhrzic/linkvet/issues/6), PR [#19](https://github.com/jhrzic/linkvet/pull/19), in review)
-- [Zyad Haddad](https://github.com/Trighap52) (@Trighap52) — registry lookup cache ([#14](https://github.com/jhrzic/linkvet/issues/14), PR [#55](https://github.com/jhrzic/linkvet/pull/55), in review)
-- [Muneer Alam](https://github.com/Muneer320) (@Muneer320) — Cursor shell hooks ([#18](https://github.com/jhrzic/linkvet/issues/18), PR [#20](https://github.com/jhrzic/linkvet/pull/20), in review)
+- [Siddharth Srivastava](https://github.com/sidsri14) (@sidsri14) — install-script allowlist ([#6](https://github.com/jhrzic/linkvet/issues/6), PR [#19](https://github.com/jhrzic/linkvet/pull/19), merged with co-author credit in [#57](https://github.com/jhrzic/linkvet/pull/57))
+- [Zyad Haddad](https://github.com/Trighap52) (@Trighap52) — registry lookup cache ([#14](https://github.com/jhrzic/linkvet/issues/14), PR [#55](https://github.com/jhrzic/linkvet/pull/55), merged with co-author credit in [#58](https://github.com/jhrzic/linkvet/pull/58))
+- [Muneer Alam](https://github.com/Muneer320) (@Muneer320) — Cursor shell hooks ([#18](https://github.com/jhrzic/linkvet/issues/18), PR [#20](https://github.com/jhrzic/linkvet/pull/20), merged with co-author credit in [#59](https://github.com/jhrzic/linkvet/pull/59))
 
 New here? See [CONTRIBUTING.md](CONTRIBUTING.md) and [good first issues](https://github.com/jhrzic/linkvet/labels/good%20first%20issue).
 

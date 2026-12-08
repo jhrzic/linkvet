@@ -11,15 +11,24 @@
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { cliArgs, pluginEnv } from "./plugin-env.mjs";
+import { cliArgs, failsClosed, pluginEnv } from "./plugin-env.mjs";
 
 const args = cliArgs(process.argv[2], process.env, process.argv.slice(3));
 if (!args) {
   process.stderr.write("usage: linkvet.mjs hook | mcp | check <link>\n");
   process.exit(2);
 }
+const closed = failsClosed(process.argv[2], process.env);
 pluginEnv(process.env);
-const here = dirname(fileURLToPath(import.meta.url));
-const runtime = pathToFileURL(join(here, "..", "server", "lib", "linkvet.mjs")).href;
-const { runCli } = await import(runtime);
-process.exitCode = await runCli(args);
+try {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const runtime = pathToFileURL(join(here, "..", "server", "lib", "linkvet.mjs")).href;
+  const { runCli } = await import(runtime);
+  process.exitCode = await runCli(args);
+} catch (err) {
+  // An uncaught error would exit 1, which Claude Code treats as non-blocking.
+  // In strict mode that must block; in advisory mode it allows, like a failed check.
+  const message = err instanceof Error ? err.message : String(err);
+  process.stderr.write(`linkvet plugin failed: ${message}\n${closed ? "Blocking because strict mode is on." : "Allowing the command because strict mode is off."}\n`);
+  process.exitCode = closed ? 2 : 0;
+}

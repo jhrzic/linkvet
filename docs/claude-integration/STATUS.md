@@ -7,7 +7,7 @@ Last updated: 8 December 2026, 16:45 UTC. Branch `claude/project-thread-moc7j8`,
 | # | Task | Evidence | Commit |
 | --- | --- | --- | --- |
 | 1 | Canonical repo, branch, working tree | GitHub `jhrzic/linkvet`, default branch `main` at `27491d8`. `/Users/hrzic/linkvet` on John's Mac is empty, so no local-only work exists. Cloud checkout clean before work. | n/a |
-| 2 | Existing CLI, MCP, hooks and pending PRs inspected; contributor work preserved | Reused `src/cli.ts`, `src/mcp.ts`, `src/hook.ts` and PR #61's `src/hook-policy.ts` unchanged. No pushes to PR #61's branch. Open PRs #19, #55, #61, #62 and Dependabot PRs untouched. | n/a |
+| 2 | Existing CLI, MCP, hooks and pending PRs inspected; contributor work preserved | Reused `src/hook.ts` and PR #61's `src/hook-policy.ts` unchanged; `src/cli.ts` and `src/mcp.ts` only gained the symlink and MCP-lifecycle fixes (row 6a). No pushes to PR #61's branch. Open PRs #19, #55, #61, #62 and Dependabot PRs untouched. | n/a |
 | 3 | Current plugin and marketplace docs reviewed | code.claude.com plugins manifest reference, marketplace reference, hooks (exec form), publish; claude.com pre-submission checklist | n/a |
 | 4 | Native plugin + self-hosted marketplace | `plugins/linkvet/`, `.claude-plugin/marketplace.json`, bundled runtime via `npm run build:plugin`, CI drift check | `882c2e2` |
 | 5 | Security inspection skill + configurable strict mode | `skills/inspect/SKILL.md`; `strict_mode`, `block_on`, `github_token` settings; stricter-of plugin/env | `882c2e2`, `4590954`, `c602929` |
@@ -29,7 +29,8 @@ Last updated: 8 December 2026, 16:45 UTC. Branch `claude/project-thread-moc7j8`,
 | npm publish via the Publish workflow | John's approval | `NPM_TOKEN` secret |
 | Confirm the plugin icon, then submit to the plugin directory | John | Paid claude.ai plan; claude.ai/directory/manage |
 | Submit the Claude for Open Source application | John's approval | Recommended to wait for real adoption; see OSS-APPLICATION.md |
-| Fix `docs/releasing.md` (says the beta has no tag; it does) | Claude, next release PR | n/a |
+| Aggregate deadline for the hook below the 90 s plugin timeout, so a long install list cannot be killed unscreened in strict mode | Follow-up on `src/hook.ts` | n/a |
+| Rule-pack tuning raised by the automated review (weights, false positives, missed variants) | Follow-up PRs on `rules/` | n/a |
 
 ## Blockers
 

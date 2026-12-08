@@ -36,11 +36,12 @@ Also fix `docs/releasing.md`, which still says the beta has no tag. `v0.1.0-beta
 > /plugin install linkvet --marketplace jhrzic/linkvet
 > ```
 >
-> - A `PreToolUse` hook checks every `git clone`, `npm` / `pnpm` / `yarn` install, `pip install`, and `curl … | bash` before Claude runs it, and blocks high-risk targets.
+> - A `PreToolUse` hook screens `git clone`, `npm` / `pnpm` / `yarn` installs, `pip install`, and `curl … | bash` before Claude runs them, and blocks high-risk targets. In the default advisory mode, a command it cannot screen or check is allowed with a warning.
 > - Strict mode (off by default) also blocks a recognised install or clone when the check fails, times out, or cannot be screened. `block_on` chooses `high` or `suspicious`.
 > - The `check_link` MCP tool and the `/linkvet:inspect` skill let Claude vet a link on request.
 > - The plugin ships its own bundled runtime, uses only the GitHub token you give it, and does not call threat-intel or LLM services.
 > - `linkvet hook --mode advisory|enforce --block high|suspicious` for Claude Code and Cursor hooks.
+> - Security fix: the CLI, and so `linkvet hook`, did nothing and exited 0 when started through a symlink (a global npm bin, `npm link`, a macOS `/var` or `/tmp` path), which let every command through. It now compares real paths.
 > - Fix: `linkvet mcp` no longer exits right after connecting.
 >
 > This is a beta. A low score is a heuristic, not a guarantee. Full notes: CHANGELOG.md.

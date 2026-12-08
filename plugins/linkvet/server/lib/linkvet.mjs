@@ -10322,7 +10322,7 @@ var require_compile = __commonJS({
       const schOrFunc = root.refs[ref];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve.call(this, root, ref);
+      let _sch = resolve2.call(this, root, ref);
       if (_sch === void 0) {
         const schema = (_a3 = root.localRefs) === null || _a3 === void 0 ? void 0 : _a3[ref];
         const { schemaId } = this.opts;
@@ -10349,7 +10349,7 @@ var require_compile = __commonJS({
     function sameSchemaEnv(s1, s2) {
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
-    function resolve(root, ref) {
+    function resolve2(root, ref) {
       let sch;
       while (typeof (sch = this.refs[ref]) == "string")
         ref = sch;
@@ -11213,7 +11213,7 @@ var require_fast_uri = __commonJS({
       }
       return uri;
     }
-    function resolve(baseURI, relativeURI, options) {
+    function resolve2(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const {
         parsed: baseParsed,
@@ -11604,7 +11604,7 @@ var require_fast_uri = __commonJS({
     var fastUri = {
       SCHEMES,
       normalize,
-      resolve,
+      resolve: resolve2,
       resolveComponent,
       equal,
       serialize,
@@ -14596,7 +14596,8 @@ var require_dist2 = __commonJS({
 // src/cli.ts
 import { parseArgs } from "node:util";
 import { realpathSync } from "node:fs";
-import { fileURLToPath as fileURLToPath2, pathToFileURL } from "node:url";
+import { resolve } from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // src/brand.ts
 import { createRequire } from "node:module";
@@ -14700,12 +14701,12 @@ function defaultRulesDir() {
   return fileURLToPath(new URL("../rules", import.meta.url));
 }
 function defaultInspectTls(hostname3, timeoutMs) {
-  return new Promise((resolve) => {
+  return new Promise((resolve2) => {
     let settled = false;
     const done = (value) => {
       if (settled) return;
       settled = true;
-      resolve(value);
+      resolve2(value);
     };
     const socket = tls.connect({
       host: hostname3,
@@ -22506,7 +22507,7 @@ var recursive = /* @__PURE__ */ new WeakMap();
 var NONE = 0;
 var ASSUMED = 1;
 var PROVEN = 2;
-function isRecursive(inst, stack, resolve) {
+function isRecursive(inst, stack, resolve2) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -22516,7 +22517,7 @@ function isRecursive(inst, stack, resolve) {
   let result = NONE;
   const check2 = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve);
+      const answer = isRecursive(child, stack, resolve2);
       if (answer > result)
         result = answer;
     }
@@ -22527,7 +22528,7 @@ function isRecursive(inst, stack, resolve) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve2) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -22591,7 +22592,7 @@ function isRecursive(inst, stack, resolve) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve2 ? inst._zod.innerType : void 0);
       merge2(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -38218,10 +38219,20 @@ var WRAPPER_VALUE_OPTIONS = {
 };
 var ENV_VALUE_OPTIONS = /* @__PURE__ */ new Set(["-u", "--unset", "-C", "--chdir"]);
 function envSplitString(option, rest) {
-  if (option === "-S" || option === "--split-string") return rest.shift() ?? "";
-  if (option.startsWith("--split-string=")) return option.slice("--split-string=".length);
+  if (option.startsWith("--")) {
+    const eq = option.indexOf("=");
+    const name = option.slice(2, eq < 0 ? void 0 : eq);
+    if (name.length === 0 || !"split-string".startsWith(name)) return null;
+    return eq < 0 ? rest.shift() ?? "" : option.slice(eq + 1);
+  }
   if (/^-[^-]*S/.test(option)) return option.slice(option.indexOf("S") + 1) || (rest.shift() ?? "");
   return null;
+}
+function envTakesValue(option) {
+  if (ENV_VALUE_OPTIONS.has(option)) return true;
+  if (!option.startsWith("--") || option.includes("=") || option.length < 3) return false;
+  const name = option.slice(2);
+  return "unset".startsWith(name) || "chdir".startsWith(name);
 }
 function skipOptions(words, valueOptions) {
   while (words[0]?.startsWith("-")) {
@@ -38252,7 +38263,7 @@ function stripWrappers(words) {
           out.unshift(...shellWords(split));
           continue;
         }
-        if (ENV_VALUE_OPTIONS.has(option) && out.length > 0) out.shift();
+        if (envTakesValue(option) && out.length > 0) out.shift();
       }
       continue;
     }
@@ -45846,7 +45857,7 @@ var Protocol = class {
           return;
         }
         const pollInterval = task2.pollInterval ?? this._options?.defaultTaskPollInterval ?? 1e3;
-        await new Promise((resolve) => setTimeout(resolve, pollInterval));
+        await new Promise((resolve2) => setTimeout(resolve2, pollInterval));
         options?.signal?.throwIfAborted();
       }
     } catch (error62) {
@@ -45863,7 +45874,7 @@ var Protocol = class {
    */
   request(request, resultSchema, options) {
     const { relatedRequestId, resumptionToken, onresumptiontoken, task, relatedTask } = options ?? {};
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve2, reject) => {
       const earlyReject = (error62) => {
         reject(error62);
       };
@@ -45941,7 +45952,7 @@ var Protocol = class {
           if (!parseResult.success) {
             reject(parseResult.error);
           } else {
-            resolve(parseResult.data);
+            resolve2(parseResult.data);
           }
         } catch (error62) {
           reject(error62);
@@ -46203,12 +46214,12 @@ var Protocol = class {
       }
     } catch {
     }
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve2, reject) => {
       if (signal.aborted) {
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
         return;
       }
-      const timeoutId = setTimeout(resolve, interval);
+      const timeoutId = setTimeout(resolve2, interval);
       signal.addEventListener("abort", () => {
         clearTimeout(timeoutId);
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
@@ -47348,7 +47359,7 @@ var McpServer = class {
     let task = createTaskResult.task;
     const pollInterval = task.pollInterval ?? 5e3;
     while (task.status !== "completed" && task.status !== "failed" && task.status !== "cancelled") {
-      await new Promise((resolve) => setTimeout(resolve, pollInterval));
+      await new Promise((resolve2) => setTimeout(resolve2, pollInterval));
       const updatedTask = await extra.taskStore.getTask(taskId);
       if (!updatedTask) {
         throw new McpError(ErrorCode.InternalError, `Task ${taskId} not found during polling`);
@@ -48012,12 +48023,12 @@ var StdioServerTransport = class {
     this.onclose?.();
   }
   send(message) {
-    return new Promise((resolve) => {
+    return new Promise((resolve2) => {
       const json2 = serializeMessage(message);
       if (this._stdout.write(json2)) {
-        resolve();
+        resolve2();
       } else {
-        this._stdout.once("drain", resolve);
+        this._stdout.once("drain", resolve2);
       }
     });
   }
@@ -48049,8 +48060,8 @@ function createMcpServer(deps = {}) {
 async function startMcp(deps = {}) {
   const server = createMcpServer(deps);
   const transport = new StdioServerTransport();
-  const closed = new Promise((resolve) => {
-    server.server.onclose = () => resolve();
+  const closed = new Promise((resolve2) => {
+    server.server.onclose = () => resolve2();
   });
   await server.connect(transport);
   await closed;
@@ -48294,11 +48305,14 @@ The target is never executed. A low score is not a guarantee.
 function isDirectRun() {
   const entry = process.argv[1];
   if (!entry) return false;
-  try {
-    return realpathSync(entry) === realpathSync(fileURLToPath2(import.meta.url));
-  } catch {
-    return import.meta.url === pathToFileURL(entry).href;
-  }
+  const real = (path3) => {
+    try {
+      return realpathSync(path3);
+    } catch {
+      return resolve(path3);
+    }
+  };
+  return real(entry) === real(fileURLToPath2(import.meta.url));
 }
 if (isDirectRun()) {
   runCli(process.argv).then((code) => process.exit(code)).catch((err) => {

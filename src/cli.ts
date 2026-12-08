@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util";
 import { realpathSync } from "node:fs";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { envVar, PRODUCT_NAME, REPORT_DIR } from "./brand.js";
 import { defaultDeps, defaultRulesDir, type Deps } from "./deps.js";
@@ -207,11 +208,14 @@ The target is never executed. A low score is not a guarantee.
 function isDirectRun(): boolean {
   const entry = process.argv[1];
   if (!entry) return false;
-  try {
-    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url));
-  } catch {
-    return import.meta.url === pathToFileURL(entry).href;
-  }
+  const real = (path: string): string => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return resolve(path);
+    }
+  };
+  return real(entry) === real(fileURLToPath(import.meta.url));
 }
 
 if (isDirectRun()) {

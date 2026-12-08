@@ -4,8 +4,8 @@ Goal: ship LinkVet as a native Claude Code plugin from a self-hosted marketplace
 
 ## Phase 0. Baseline (done)
 
-- Canonical repository: `github.com/jhrzic/linkvet`. The folder `/Users/hrzic/linkvet` on John's Mac was empty on 8 December 2026, so there is no local checkout with unpushed work.
-- Existing pieces reused, not rebuilt: the CLI (`src/cli.ts`), the MCP server (`src/mcp.ts`, tool `check_link`), the shell hook (`src/hook.ts`), and the advisory/enforce hook policy from open PR #61 (`src/hook-policy.ts`).
+- Canonical repository: `github.com/jhrzic/linkvet`. All work lives there; no local checkout held unpushed work.
+- Existing pieces reused, not rebuilt (two lifecycle fixes to `src/cli.ts` and `src/mcp.ts` aside): the CLI (`src/cli.ts`), the MCP server (`src/mcp.ts`, tool `check_link`), the shell hook (`src/hook.ts`), and the advisory/enforce hook policy from open PR #61 (`src/hook-policy.ts`).
 - Open contributor and agent PRs preserved: #19, #55 (external contributors, already superseded with co-author credit by #57 and #58), #61 (enforce mode, the base of this work), #62 (inconclusive verdicts), and the Dependabot PRs.
 
 ## Phase 1. Plugin and marketplace (done)
@@ -18,7 +18,7 @@ Goal: ship LinkVet as a native Claude Code plugin from a self-hosted marketplace
 
 - `userConfig.strict_mode` (boolean, default off) maps to `linkvet hook --mode enforce`. `userConfig.block_on` (`high` or `suspicious`) maps to `--block`.
 - `plugins/linkvet/scripts/linkvet.mjs` (the hook and MCP entry point) keeps the stricter of the plugin setting and `LINKVET_HOOK_MODE` / `LINKVET_HOOK_BLOCK`, so the plugin cannot weaken an administrator's policy, and passes an invalid value through so LinkVet fails closed.
-- The entry point removes ambient credentials (`GITHUB_TOKEN`, `GH_TOKEN`, VirusTotal, Web Risk, URLScan, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) and sets `LINKVET_DISABLE_INTEL=1`, so the plugin never spends a user's API key or sends a token it was not given. The only credential it uses is the optional, sensitive `github_token` setting. This matches the directory rule against reading credentials from the user's environment.
+- The entry point removes ambient credentials (`GITHUB_TOKEN`, `GH_TOKEN`, VirusTotal, Web Risk, URLScan, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) and sets `LINKVET_DISABLE_INTEL=1`, so the plugin never spends a user's API key or sends a token it was not given. The only credential it uses is the optional, sensitive `github_token` setting, which reaches the hook as `CLAUDE_PLUGIN_OPTION_GITHUB_TOKEN` and the MCP server as `LINKVET_PLUGIN_GITHUB_TOKEN` (set by the plugin's own `.mcp.json`). This matches the directory rule against reading credentials from the user's environment.
 - `/linkvet:inspect` runs `check_link`, explains the verdict and evidence, and tells Claude not to work around a hook block.
 
 ## Phase 3. Validation (in progress)
@@ -28,9 +28,9 @@ Goal: ship LinkVet as a native Claude Code plugin from a self-hosted marketplace
 - Container: marketplace add and install in an isolated config, hook and MCP against live registries.
 - Real Claude Code session on John's Mac: interception, blocking, strict mode, failure handling, MCP tool and skill. Results in [VALIDATION.md](VALIDATION.md).
 
-## Phase 4. Adoption evidence (done, numbers in METRICS.md)
+## Phase 4. Adoption evidence (checked, numbers in METRICS.md)
 
-- npm publication, downloads, external contributors, merged PRs, dependents, OpenSSF criticality, Scorecard. Only verified figures. See [METRICS.md](METRICS.md).
+- Checked, not achieved: whether the package is on npm (it is not), downloads, external contributors, merged PRs, dependents, OpenSSF criticality (not verified), Scorecard. Only verified figures. See [METRICS.md](METRICS.md).
 
 ## Phase 5. Docs, release, submissions (prepared, waiting for John)
 
