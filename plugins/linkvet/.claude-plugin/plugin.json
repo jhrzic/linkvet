@@ -33,7 +33,7 @@
     "block_on": {
       "type": "string",
       "title": "Block level",
-      "description": "high blocks BS verdicts (risk 60+). suspicious also blocks suspicious verdicts (risk 25+) and will block more real packages.",
+      "description": "high blocks the highest-risk verdict, shown as BS (risk 60+). suspicious also blocks suspicious verdicts (risk 25+) and will block more real packages.",
       "options": [
         "high",
         "suspicious"

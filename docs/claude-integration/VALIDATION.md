@@ -51,4 +51,4 @@ less docs/claude-integration/validate-live.sh
 bash docs/claude-integration/validate-live.sh <commit-sha>
 ```
 
-It runs nine real headless sessions (typosquat block, legit allow, unrelated command, unscreenable install in advisory and strict mode, invalid policy, the `check_link` tool, and `/linkvet:inspect`), writes the transcripts and a PASS/FAIL summary to `~/linkvet-plugin-validation-<timestamp>/`, and only runs in an isolated `CLAUDE_CONFIG_DIR`; if that config cannot sign in it stops rather than use your normal config. Every package command it asks for uses `--dry-run`.
+It runs eight real headless sessions (typosquat block, legit allow, unrelated command, unscreenable install in advisory and strict mode, invalid policy, the `check_link` tool, and `/linkvet:inspect`), writes the transcripts and a PASS/FAIL summary to `~/linkvet-plugin-validation-<timestamp>/`, and only runs in an isolated `CLAUDE_CONFIG_DIR`; if that config cannot sign in it stops rather than use your normal config. Every package command it asks for uses `--dry-run`.

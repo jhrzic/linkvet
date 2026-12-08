@@ -56,11 +56,15 @@ export function hookArgs(env) {
 }
 
 /** Returns the environment LinkVet runs with. Mutates and returns `env`. */
-export function pluginEnv(env) {
+export function pluginEnv(env, command) {
   // An unset option can reach the MCP server as the literal placeholder text.
   const usable = (value) => typeof value === "string" && value.trim() !== "" && !value.includes("${user_config.");
   // LINKVET_PLUGIN_GITHUB_TOKEN is how .mcp.json hands the plugin's own github_token setting to the MCP server.
-  const githubToken = [env.CLAUDE_PLUGIN_OPTION_GITHUB_TOKEN, env.LINKVET_PLUGIN_GITHUB_TOKEN].find(usable) ?? "";
+  // It is read only for `mcp`: there .mcp.json always sets it (to the setting, or to empty or the placeholder
+  // when unset), which replaces any inherited value. The hook and check commands get no such override,
+  // so for them an inherited LINKVET_PLUGIN_GITHUB_TOKEN would be an ambient credential, and it is ignored.
+  const candidates = command === "mcp" ? [env.CLAUDE_PLUGIN_OPTION_GITHUB_TOKEN, env.LINKVET_PLUGIN_GITHUB_TOKEN] : [env.CLAUDE_PLUGIN_OPTION_GITHUB_TOKEN];
+  const githubToken = candidates.find(usable) ?? "";
   for (const key of AMBIENT_CREDENTIALS) delete env[key];
   delete env.LINKVET_PLUGIN_GITHUB_TOKEN;
   env.LINKVET_DISABLE_INTEL = "1";

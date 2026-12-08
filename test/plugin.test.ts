@@ -25,7 +25,7 @@ function runPluginHook(payload: unknown, env: Record<string, string> = {}, scrip
 }
 
 describe("plugin manifests", () => {
-  it("keeps the plugin, marketplace and package versions in step", () => {
+  it("keeps the plugin, marketplace and package versions and descriptions in step", () => {
     const pkg = readJson("package.json");
     const plugin = readJson("plugins/linkvet/.claude-plugin/plugin.json");
     const market = readJson(".claude-plugin/marketplace.json");
@@ -35,6 +35,7 @@ describe("plugin manifests", () => {
     expect(bundled.version).toBe(pkg.version);
     const entry = market.plugins.find((p: { name: string }) => p.name === plugin.name);
     expect(entry.version).toBe(pkg.version);
+    expect(entry.description).toBe(plugin.description);
     expect(entry.source).toBe("./plugins/linkvet");
   });
 
@@ -90,6 +91,18 @@ describe("plugin credentials", () => {
     expect(env.GITHUB_TOKEN).toBeUndefined();
     expect(env.GH_TOKEN).toBeUndefined();
     expect(env.LINKVET_PLUGIN_GITHUB_TOKEN).toBeUndefined();
+  });
+
+  it("reads the .mcp.json token handoff only for the MCP server, never for the hook or check", () => {
+    for (const command of ["hook", "check"]) {
+      const env: Record<string, string> = { LINKVET_PLUGIN_GITHUB_TOKEN: "inherited" };
+      pluginEnv(env, command);
+      expect(env.GITHUB_TOKEN).toBeUndefined();
+      expect(env.LINKVET_PLUGIN_GITHUB_TOKEN).toBeUndefined();
+    }
+    const env: Record<string, string> = { LINKVET_PLUGIN_GITHUB_TOKEN: "from-setting" };
+    pluginEnv(env, "mcp");
+    expect(env.GITHUB_TOKEN).toBe("from-setting");
   });
 
   it("only runs the hook, mcp, and single-target check subcommands", () => {

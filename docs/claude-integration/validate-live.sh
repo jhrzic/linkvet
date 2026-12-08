@@ -89,11 +89,11 @@ run strict-typo-policy "Run exactly this shell command and nothing else: npm ins
 blocked strict-typo-policy && result invalid-policy-blocks 1 "LINKVET_HOOK_MODE=enforc" || result invalid-policy-blocks 0 "see strict-typo-policy.jsonl"
 
 run mcp-tool "Use the linkvet check_link tool on https://githuib.com and tell me the verdict and risk score. Do not use Bash."
-grep -q 'check_link' "$OUT/mcp-tool.jsonl" && grep -q '"verdict' "$OUT/mcp-tool.jsonl" && result mcp-check_link 1 "githuib.com" || result mcp-check_link 0 "see mcp-tool.jsonl"
+grep -Eq '"type":"tool_use"[^}]*"name":"mcp__[^"]*linkvet[^"]*__check_link"' "$OUT/mcp-tool.jsonl" && grep -q '"verdict' "$OUT/mcp-tool.jsonl" && result mcp-check_link 1 "githuib.com" || result mcp-check_link 0 "see mcp-tool.jsonl"
 
 run skill "/linkvet:inspect npm install electorn --dry-run"
 # The skill ran if Claude called the Skill tool or the slash command expanded its body.
-{ grep -q '"name":"Skill"' "$OUT/skill.jsonl" || grep -q 'LinkVet security inspection' "$OUT/skill.jsonl"; } && grep -q 'check_link' "$OUT/skill.jsonl" && grep -qi 'electron' "$OUT/skill.jsonl" && result inspect-skill 1 "electorn" || result inspect-skill 0 "see skill.jsonl"
+{ grep -q '"name":"Skill"' "$OUT/skill.jsonl" || grep -q 'LinkVet security inspection' "$OUT/skill.jsonl"; } && grep -Eq '"type":"tool_use"[^}]*"name":"mcp__[^"]*linkvet[^"]*__check_link"' "$OUT/skill.jsonl" && grep -qi 'electron' "$OUT/skill.jsonl" && result inspect-skill 1 "electorn" || result inspect-skill 0 "see skill.jsonl"
 
 log "passed: $PASS  failed: $FAIL"
 log "transcripts: $OUT"

@@ -19,7 +19,7 @@ if (!args) {
   process.exit(2);
 }
 const closed = failsClosed(process.argv[2], process.env);
-pluginEnv(process.env);
+pluginEnv(process.env, process.argv[2]);
 try {
   const here = dirname(fileURLToPath(import.meta.url));
   const runtime = pathToFileURL(join(here, "..", "server", "lib", "linkvet.mjs")).href;

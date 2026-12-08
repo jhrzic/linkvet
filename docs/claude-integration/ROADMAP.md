@@ -36,7 +36,7 @@ Goal: ship LinkVet as a native Claude Code plugin from a self-hosted marketplace
 
 - README and GitHub Pages install instructions (in this PR).
 - Release `v0.2.0-beta.1` notes and checklist: [RELEASE.md](RELEASE.md). Needs John's approval to tag, publish, and run the npm publish workflow.
-- Plugin directory submission draft: [DIRECTORY-SUBMISSION.md](DIRECTORY-SUBMISSION.md). Needs John to submit from the developer portal on his paid claude.ai plan.
+- Plugin directory submission draft: [DIRECTORY-SUBMISSION.md](DIRECTORY-SUBMISSION.md). Needs the maintainer's approval, then submission from the claude.ai developer portal.
 - Claude for Open Source discretionary application draft: [OSS-APPLICATION.md](OSS-APPLICATION.md). Needs John to review and submit.
 
 ## Order of merges

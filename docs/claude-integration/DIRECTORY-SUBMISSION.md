@@ -1,6 +1,6 @@
 # Anthropic plugin directory submission (prepared, not submitted)
 
-Submitting needs John's approval and a paid claude.ai plan (Pro, Max or Ultra from his own account). It is done in the developer portal at claude.ai/directory/manage: **Submit new**, then **Plugin bundle**.
+Submitting needs the maintainer's approval and a claude.ai account that can use the developer portal. It is done in the developer portal at claude.ai/directory/manage: **Submit new**, then **Plugin bundle**.
 
 Sources read on 8 December 2026: code.claude.com/docs/en/plugins/publish ("Submit to Anthropic's directory") and claude.com/docs/plugins/pre-submission-checklist (stored copy dated 25 October 2026).
 

@@ -10,7 +10,7 @@
     {
       "name": "linkvet",
       "source": "./plugins/linkvet",
-      "description": "Blocks high-risk git clone, npm/pnpm/yarn, pip and curl | bash targets before Claude Code runs them. Adds a check_link MCP tool and a /linkvet:inspect skill.",
+      "description": "Checks git clone, npm/pnpm/yarn, pip and curl | bash targets before Claude Code runs them, and blocks high-risk ones. Adds a check_link MCP tool and a security inspection skill.",
       "version": "0.2.0-beta.1",
       "category": "security",
       "homepage": "https://jhrzic.github.io/linkvet",

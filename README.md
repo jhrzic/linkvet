@@ -22,12 +22,12 @@ The site is [jhrzic.github.io/linkvet](https://jhrzic.github.io/linkvet). A cust
 
 Node.js 20 or newer.
 
-```bash
-npx linkvet <link>
-npm install -g linkvet
-```
+The npm package is not published yet. Until it is, the two commands below do not work; use a checkout as shown after them, or the [Claude Code plugin](#claude-code-plugin).
 
-The npm package is not published yet, so until it is, use a checkout as below or the [Claude Code plugin](#claude-code-plugin).
+```bash
+npx linkvet <link>        # after the npm release
+npm install -g linkvet    # after the npm release
+```
 
 From a checkout, before the package is what you want on npm:
 
