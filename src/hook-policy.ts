@@ -297,10 +297,31 @@ function hidesInstall(segment: string, depth: number): boolean {
 const DOWNLOAD_WORDS = ["curl", "wget", "iwr", "irm"];
 const PIPE_SHELLS = new Set(["sh", "bash", "zsh", "dash", "python", "python3", "node", "perl", "ruby", "pwsh", "powershell", "iex"]);
 
+/**
+ * A downloader piped into a shell or interpreter that the extractor did not
+ * return. Quoted text is data, not a command: `echo "curl" |& bash` and
+ * `echo "curl | bash"` are not installers. A quoted command word is still a
+ * command, so `"curl" https://x | bash` counts, and so does a download inside
+ * `$(...)` or backticks, which the shell expands even within double quotes.
+ */
 function pipedInstallerMissed(segment: string): boolean {
-  if (!hasAnyWord(segment, DOWNLOAD_WORDS)) return false;
   if (extractTargetsFromShell(segment).length > 0) return false;
-  return pipeTargetsShell(segment);
+  const stages = pipeStages(segment);
+  for (let i = 1; i < stages.length; i += 1) {
+    if (!PIPE_SHELLS.has(commandBase(stages[i]!))) continue;
+    if (stages.slice(0, i).some(stageDownloads)) return true;
+  }
+  return false;
+}
+
+function commandBase(stage: string): string {
+  return binBase(stripWrappers(shellWords(stage))[0] ?? "");
+}
+
+function stageDownloads(stage: string): boolean {
+  if (DOWNLOAD_WORDS.includes(commandBase(stage))) return true;
+  if (hasAnyWord(unquotedText(stage), DOWNLOAD_WORDS)) return true;
+  return substitutionBodies(stage).some((body) => hasAnyWord(body, DOWNLOAD_WORDS));
 }
 
 function hasAnyWord(input: string, words: readonly string[]): boolean {
@@ -308,22 +329,30 @@ function hasAnyWord(input: string, words: readonly string[]): boolean {
   return words.some((word) => wordAt(lower, word) >= 0);
 }
 
-function pipeTargetsShell(segment: string): boolean {
-  const lower = segment.toLowerCase();
-  let from = 0;
-  while (from < lower.length) {
-    const pipe = lower.indexOf("|", from);
-    if (pipe < 0) return false;
-    const after = lower[pipe + 1] === "&" && lower[pipe - 1] !== "|" ? pipe + 2 : pipe + 1;
-    let index = skipSpaces(lower, after);
-    if (isWordAt(lower, index, "sudo")) {
-      const after = index + 4;
-      if (after < lower.length && isSpace(lower[after]!)) index = skipSpaces(lower, after);
+/** The input with every quoted span, quotes included, replaced by spaces. */
+function unquotedText(input: string): string {
+  let out = "";
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < input.length; i += 1) {
+    const char = input[i]!;
+    if (quote) {
+      if (char === quote) quote = null;
+      out += " ";
+      continue;
     }
-    if (PIPE_SHELLS.has(readWord(lower, index))) return true;
-    from = pipe + 1;
+    if (char === "'" || char === '"') {
+      quote = char;
+      out += " ";
+      continue;
+    }
+    if (char === "\\" && i + 1 < input.length) {
+      out += input[i + 1];
+      i += 1;
+      continue;
+    }
+    out += char;
   }
-  return false;
+  return out;
 }
 
 function wordAt(input: string, word: string): number {
@@ -344,25 +373,9 @@ function isWordAt(input: string, index: number, word: string): boolean {
   return before && (end >= input.length || !isWordChar(input[end]!));
 }
 
-function readWord(input: string, index: number): string {
-  let end = index;
-  while (end < input.length && isWordChar(input[end]!)) end += 1;
-  return input.slice(index, end);
-}
-
-function skipSpaces(input: string, index: number): number {
-  let cursor = index;
-  while (cursor < input.length && isSpace(input[cursor]!)) cursor += 1;
-  return cursor;
-}
-
 function isWordChar(char: string): boolean {
   const code = char.charCodeAt(0);
   return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
-}
-
-function isSpace(char: string): boolean {
-  return char === " " || char === "\t" || char === "\n" || char === "\r" || char === "\f" || char === "\v";
 }
 
 function shellEvalBody(words: string[]): string | null {
