@@ -1,6 +1,6 @@
 import type { Deps } from "../deps.js";
 import { CheckError } from "../errors.js";
-import { fetchCachedJson, parseJson } from "../http.js";
+import { fetchCachedJson, fetchLimited, parseJson } from "../http.js";
 import { findImpersonation, findTyposquat, findVowelFreeToken, POPULAR_NPM, POPULAR_PYPI, typosquatWeight } from "../popular.js";
 import { ageDays, asArray, asRecord, asString, networkScriptReason, redact } from "../text.js";
 import type { CheckPartial, EvidenceItem, Scalar } from "../types.js";
@@ -29,12 +29,30 @@ export async function inspectNpm(specName: string, version: string | undefined, 
   if (!json) json = await recoverPackument(encoded, deps);
   if (!json) throw new CheckError(`npm registry returned an unexpected payload for ${name}.`, 4, "upstream");
 
-  const versions = asRecord(json.versions);
+  let versions = asRecord(json.versions);
   const versionCount = versions ? Object.keys(versions).length : 0;
-  const latest = version ?? asString(asRecord(json["dist-tags"])?.latest);
-  let chosen = (latest && asRecord(versions?.[latest])) || null;
-  if (chosen && !asRecord(chosen.scripts) && !asRecord(json.time) && latest) {
-    const versionDoc = await fetchNpmVersion(encoded, latest, deps);
+  const resolvedVersion = version ?? asString(asRecord(json["dist-tags"])?.latest);
+  let chosen = (resolvedVersion && asRecord(versions?.[resolvedVersion])) || null;
+  if (resolvedVersion && !chosen) {
+    chosen = await fetchNpmVersion(encoded, resolvedVersion, deps);
+    if (!chosen) {
+      const fresh = await fetchLimited(url, deps, {
+        headers: { accept: "application/vnd.npm.install-v1+json, application/json" },
+        maxBytes: 1_500_000,
+      });
+      if (fresh.status === 200) {
+        const refreshed = tryParse(fresh.text);
+        if (refreshed) {
+          json = refreshed;
+          versions = asRecord(json.versions);
+          chosen = asRecord(versions?.[resolvedVersion]) ?? await fetchNpmVersion(encoded, resolvedVersion, deps);
+        }
+      }
+    }
+  }
+  const latest = resolvedVersion;
+  if (chosen && !asRecord(chosen.scripts) && !asRecord(json.time) && resolvedVersion) {
+    const versionDoc = await fetchNpmVersion(encoded, resolvedVersion, deps);
     if (versionDoc) {
       chosen = { ...chosen, ...versionDoc };
       if (!asString(json.readme) && asString(versionDoc.readme)) json.readme = versionDoc.readme;

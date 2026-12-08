@@ -76,7 +76,9 @@ An optional summary can be phrased by Anthropic or OpenAI when `ANTHROPIC_API_KE
 
 LinkVet caches successful RDAP, npm, and PyPI JSON responses on disk for four hours;
 repeated lookups can therefore be up to four hours stale until the entry expires or
-you clear the cache. The cache lives in `$XDG_CACHE_HOME/linkvet` when
+you clear the cache. A newly published package version or registry change may not
+show up until the cache entry ages out (at most four hours). The cache lives in
+`$XDG_CACHE_HOME/linkvet` when
 `XDG_CACHE_HOME` is an absolute path, or `~/.cache/linkvet` by default. Set
 `LINKVET_CACHE_DIR` to choose another directory, or set it to an empty string to
 disable caching. Delete the cache directory to clear all entries.
