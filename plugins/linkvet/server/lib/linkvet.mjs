@@ -14595,7 +14595,8 @@ var require_dist2 = __commonJS({
 
 // src/cli.ts
 import { parseArgs } from "node:util";
-import { pathToFileURL } from "node:url";
+import { realpathSync } from "node:fs";
+import { fileURLToPath as fileURLToPath2, pathToFileURL } from "node:url";
 
 // src/brand.ts
 import { createRequire } from "node:module";
@@ -48254,7 +48255,11 @@ The target is never executed. A low score is not a guarantee.
 function isDirectRun() {
   const entry = process.argv[1];
   if (!entry) return false;
-  return import.meta.url === pathToFileURL(entry).href;
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath2(import.meta.url));
+  } catch {
+    return import.meta.url === pathToFileURL(entry).href;
+  }
 }
 if (isDirectRun()) {
   runCli(process.argv).then((code) => process.exit(code)).catch((err) => {

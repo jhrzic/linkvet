@@ -1,21 +1,22 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // @ts-expect-error plain ESM script shipped inside the plugin, no type declarations
-import { AMBIENT_CREDENTIALS, cliArgs, hookArgs, pluginEnv, stricter, strictModeToMode } from "../plugins/linkvet/scripts/linkvet.mjs";
+import { AMBIENT_CREDENTIALS, cliArgs, hookArgs, pluginEnv, stricter, strictModeToMode } from "../plugins/linkvet/scripts/plugin-env.mjs";
 
 const root = join(__dirname, "..");
 const readJson = (path: string) => JSON.parse(readFileSync(join(root, path), "utf8"));
 const entryScript = join(root, "plugins", "linkvet", "scripts", "linkvet.mjs");
 
-function runPluginHook(payload: unknown, env: Record<string, string> = {}) {
+function runPluginHook(payload: unknown, env: Record<string, string> = {}, script = entryScript) {
   const clean: Record<string, string | undefined> = { ...process.env };
   for (const key of Object.keys(clean)) {
     if (key.startsWith("CLAUDE_PLUGIN_OPTION_") || key.startsWith("LINKVET_HOOK_")) delete clean[key];
   }
-  return spawnSync(process.execPath, [entryScript, "hook"], {
+  return spawnSync(process.execPath, [script, "hook"], {
     input: typeof payload === "string" ? payload : JSON.stringify(payload),
     env: { ...clean, LINKVET_CACHE_DIR: "", ...env },
     encoding: "utf8",
@@ -49,6 +50,7 @@ describe("plugin hook settings", () => {
     expect(strictModeToMode("false")).toBe("advisory");
     expect(strictModeToMode(undefined)).toBeUndefined();
     expect(strictModeToMode("yes")).toBe("yes");
+    expect(strictModeToMode("TRUE")).toBe("enforce");
   });
 
   it("keeps the stricter of the plugin setting and the environment", () => {
@@ -122,9 +124,38 @@ describe("plugin hook process (bundled runtime, no network)", () => {
     expect(result.stderr).toContain("LINKVET_HOOK_MODE");
   });
 
+  it("still runs when the plugin is reached through a symlink", () => {
+    // macOS /var is a symlink to /private/var, and dotfile setups symlink ~/.claude.
+    const dir = mkdtempSync(join(tmpdir(), "linkvet-plugin-link-"));
+    try {
+      const link = join(dir, "linkvet");
+      symlinkSync(join(root, "plugins", "linkvet"), link, "dir");
+      const result = runPluginHook({ tool_name: "Bash", tool_input: { command: "npm --prefix x install foo" } }, { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" }, join(link, "scripts", "linkvet.mjs"));
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain("could not be screened");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("blocks an install shape it cannot screen in strict mode", () => {
     const result = runPluginHook({ tool_name: "Bash", tool_input: { command: "npm --prefix x install foo" } }, { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" });
     expect(result.status).toBe(2);
+  });
+});
+
+describe("bundled CLI", () => {
+  it("runs when started through a symlink, as a global npm bin or npm link does", () => {
+    const dir = mkdtempSync(join(tmpdir(), "linkvet-bin-link-"));
+    try {
+      const bin = join(dir, "linkvet");
+      symlinkSync(join(root, "plugins", "linkvet", "server", "lib", "linkvet.mjs"), bin);
+      const result = spawnSync(process.execPath, [bin, "--version"], { encoding: "utf8" });
+      expect(result.status).toBe(0);
+      expect(result.stdout.trim()).toBe(readJson("package.json").version);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
