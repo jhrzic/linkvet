@@ -21,12 +21,15 @@ export async function runHook(stdin: string, options: HookOptions = {}): Promise
   let command = "";
   let cursor = false;
   try {
-    const payload = stdin.trim() ? JSON.parse(stdin) as { command?: unknown; tool_input?: { command?: unknown; cmd?: unknown } } : {};
+    const parsed: unknown = stdin.trim() ? JSON.parse(stdin) : {};
+    const payload = typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? parsed as { command?: unknown; tool_input?: { command?: unknown; cmd?: unknown } }
+      : {};
     const claudeCommand = [payload.tool_input?.command, payload.tool_input?.cmd]
       .find((value): value is string => typeof value === "string" && value !== "");
     command = claudeCommand || (typeof payload.command === "string" ? payload.command : "");
-    // Cursor always needs a permission object. A top-level command that is not text is still a Cursor payload.
-    cursor = !claudeCommand && (typeof payload.command === "string" || isCursorShellPayload(stdin));
+    // Cursor always needs a permission object. Only a top-level command field counts, including non-text values.
+    cursor = !claudeCommand && Object.hasOwn(payload, "command");
   } catch {
     stderr(`${PRODUCT_NAME} hook: could not parse stdin, allowing the command\n`);
     if (isCursorShellPayload(stdin)) {

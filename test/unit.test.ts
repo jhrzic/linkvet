@@ -100,6 +100,8 @@ describe("parser", () => {
   it("does not treat a pipe, redirect, or background operator as a package name", () => {
     expect(parseTarget("npm install evil-pkg | tee log").target).toMatchObject({ kind: "npm", specs: ["evil-pkg"] });
     expect(parseTarget("npm install evil-pkg > log 2>&1").target).toMatchObject({ kind: "npm", specs: ["evil-pkg"] });
+    expect(parseTarget("npm install lodash 2>/dev/null express").target).toMatchObject({ kind: "npm", specs: ["lodash", "express"] });
+    expect(parseTarget("npm install lodash > log 2>&1 express").target).toMatchObject({ kind: "npm", specs: ["lodash", "express"] });
     expect(parseTarget("npm install evil-pkg &").target).toMatchObject({ kind: "npm", specs: ["evil-pkg"] });
     expect(parseTarget("pip install evil-pkg >> out.log").target).toMatchObject({ kind: "pypi", specs: ["evil-pkg"] });
     expect(parseTarget("python -m pip install evil-pkg | tee log").target).toMatchObject({ kind: "pypi", specs: ["evil-pkg"] });
@@ -131,6 +133,7 @@ describe("shell extraction", () => {
     expect(extractTargetsFromShell("cd /tmp && python -m pip install evil")).toEqual(["python -m pip install evil"]);
     expect(extractTargetsFromShell("npm install evil-pkg | tee log")).toEqual(["npm install evil-pkg"]);
     expect(extractTargetsFromShell("npm install evil-pkg > log 2>&1")).toEqual(["npm install evil-pkg"]);
+    expect(extractTargetsFromShell("npm install lodash 2>/dev/null express")).toEqual(["npm install lodash express"]);
     expect(extractTargetsFromShell("npm install evil-pkg &")).toEqual(["npm install evil-pkg"]);
     expect(extractTargetsFromShell("pip install evil-pkg | tee log")).toEqual(["pip install evil-pkg"]);
     expect(extractTargetsFromShell("python3 -m pip install evil > log 2>&1")).toEqual(["python3 -m pip install evil"]);

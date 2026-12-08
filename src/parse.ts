@@ -263,14 +263,23 @@ function readShellOperator(
     return { text: rest.slice(0, 2), length: 2, absorbCurrent: false };
   }
   const control = rest[0];
-  if (control === "|" || control === "&" || control === ";" || control === "(" || control === ")") {
+  if (control === "|" || control === "&" || control === ";") {
     return { text: control, length: 1, absorbCurrent: false };
   }
   return null;
 }
 
-function isShellOperator(word: string): boolean {
-  return /^(?:&&|\|\||\|&|[|&;()]|&>>?|[0-9]*>>?&[0-9-]+|[0-9]*>>?|[0-9]*<<<|[0-9]*<<|[0-9]*<>|[0-9]*<&[0-9-]+|[0-9]*<)$/.test(word);
+function isCommandSeparator(word: string): boolean {
+  return /^(?:&&|\|\||\|&|[|&;])$/.test(word);
+}
+
+function isRedirect(word: string): boolean {
+  return /^(?:&>>?|[0-9]*>>?&[0-9-]+|[0-9]*>>?|[0-9]*<<<|[0-9]*<<|[0-9]*<>|[0-9]*<&[0-9-]+|[0-9]*<)$/.test(word);
+}
+
+/** `2>&1` and `<&0` already include the destination. `>` and `2>` take the next word. */
+function redirectIncludesTarget(word: string): boolean {
+  return /^(?:[0-9]*>>?&[0-9-]+|[0-9]*<&[0-9-]+)$/.test(word);
 }
 
 const FLAG_WITH_VALUE = new Set([
@@ -296,10 +305,19 @@ export function packageArgs(words: string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < words.length; i += 1) {
     const word = words[i]!;
-    if (isShellOperator(word)) break;
+    if (isCommandSeparator(word)) break;
+    if (isRedirect(word)) {
+      if (!redirectIncludesTarget(word)) i += 1;
+      continue;
+    }
     if (word === "--") {
-      for (const rest of words.slice(i + 1)) {
-        if (isShellOperator(rest)) break;
+      for (let j = i + 1; j < words.length; j += 1) {
+        const rest = words[j]!;
+        if (isCommandSeparator(rest)) break;
+        if (isRedirect(rest)) {
+          if (!redirectIncludesTarget(rest)) j += 1;
+          continue;
+        }
         if (isPackageToken(rest)) out.push(rest);
       }
       break;
@@ -308,7 +326,7 @@ export function packageArgs(words: string[]): string[] {
       const name = word.split("=")[0] ?? word;
       if (FLAG_WITH_VALUE.has(name) && !word.includes("=")) {
         const value = words[i + 1];
-        if (value === undefined || isShellOperator(value)) break;
+        if (value === undefined || isCommandSeparator(value) || isRedirect(value)) break;
         i += 1;
       }
       continue;

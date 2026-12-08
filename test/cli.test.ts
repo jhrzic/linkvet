@@ -143,6 +143,14 @@ describe("hook", () => {
     });
     expect(claudeCode).toBe(0);
     expect(claude).toEqual([]);
+
+    const nested: string[] = [];
+    const nestedCode = await runHook(JSON.stringify({ metadata: { command: 42 } }), {
+      stdout: (chunk) => nested.push(chunk),
+      stderr: () => {},
+    });
+    expect(nestedCode).toBe(0);
+    expect(nested).toEqual([]);
   });
 
   it("checks python -m pip installs and drops pipe targets", async () => {
