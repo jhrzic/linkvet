@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import { conclude, mergeCoverage } from "../src/coverage.js";
-import { runCli } from "../src/cli.js";
+import { processExitCode, runCli } from "../src/cli.js";
 import { checkLink } from "../src/engine.js";
 import { formatReport } from "../src/format.js";
 import { runHook } from "../src/hook.js";
@@ -196,6 +196,23 @@ describe("coverage and conclusion", () => {
     expect(report.summary).not.toMatch(/\blegit\b/i);
   });
 
+  it("does not treat a loaded tree with no selected files as fully read", async () => {
+    const report = await checkLink("https://github.com/acme/good-lib", testDeps({
+      fetch: githubRouter(goodRepo({
+        tree: [
+          { path: "README.md", type: "blob", size: 20 },
+          { path: "assets/logo.png", type: "blob", size: 80 },
+        ],
+        readmeText: "",
+        rawFiles: {},
+      })),
+    }));
+    expect(report.coverage.payloadInspection).not.toBe("INSPECTED");
+    expect(report.coverage.complete).toBe(false);
+    expect(report.conclusion).not.toBe("pass");
+    expect(report.conclusion).toBe("inconclusive");
+  });
+
   it("does not call an empty GitHub repository inspected", async () => {
     const report = await checkLink("https://github.com/acme/good-lib", testDeps({
       fetch: githubRouter(goodRepo({ tree: [], readmeText: "" })),
@@ -214,6 +231,7 @@ describe("coverage and conclusion", () => {
       expect.objectContaining({ id: "install.urls", required: true }),
     ]));
     expect(report.coverage.complete).toBe(false);
+    expect(report.conclusion).not.toBe("pass");
   });
 
   it("does not mark the npm registry complete when the full document cannot be loaded", async () => {
@@ -240,6 +258,7 @@ describe("coverage and conclusion", () => {
       expect.objectContaining({ id: "npm.registry", required: true }),
     ]));
     expect(report.conclusion).toBe("inconclusive");
+    expect(report.conclusion).not.toBe("pass");
   });
 
   it("shows an inconclusive component without calling it legit", async () => {
@@ -288,6 +307,55 @@ describe("coverage and conclusion", () => {
     expect(hit.coverage.skipped).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: "intel.virustotal", required: true }),
     ]));
+
+    const report = await checkLink("https://example.com/docs", testDeps({
+      env: { VIRUSTOTAL_API_KEY: "test-key" },
+      fetch: async (input) => {
+        const url = toUrl(input);
+        if (url.hostname === "www.virustotal.com") return jsonResponse({ data: {} });
+        return urlFetch()(input);
+      },
+    }));
+    expect(report.verdict).toBe("legit");
+    expect(report.conclusion).toBe("inconclusive");
+    expect(report.coverage.complete).toBe(false);
+  });
+
+  it("keeps the default exit at 0 for an inconclusive check and fails only when asked", async () => {
+    const args = ["node", "linkvet", "https://totally-unknown-site.example.com/login"];
+    const io = { color: false, deps: failedDeps(), stdout: () => {}, stderr: () => {} };
+    expect(await runCli(args, io)).toBe(0);
+    expect(await runCli(["node", "linkvet", "--fail-on", "high", args[2]], io)).toBe(0);
+    expect(await runCli(["node", "linkvet", "--fail-on", "suspicious", args[2]], io)).toBe(0);
+    expect(await runCli(["node", "linkvet", "--fail-on", "inconclusive", args[2]], io)).toBe(1);
+    let json = "";
+    const jsonCode = await runCli(["node", "linkvet", "--json", "--fail-on", "inconclusive", args[2]], {
+      ...io,
+      stdout: (chunk) => {
+        json += chunk;
+      },
+    });
+    const parsed = JSON.parse(json);
+    expect(jsonCode).toBe(1);
+    expect(parsed.conclusion).toBe("inconclusive");
+    expect(parsed.exitCode).toBe(0);
+    expect(await runCli(
+      ["node", "linkvet", "--fail-on", "inconclusive", "https://example.com/docs"],
+      { color: false, deps: testDeps({ fetch: urlFetch() }), stdout: () => {}, stderr: () => {} },
+    )).toBe(0);
+    expect(processExitCode("inconclusive", { verdict: "high", conclusion: "block" })).toBe(1);
+    expect(processExitCode("high", { verdict: "legit", conclusion: "inconclusive" })).toBe(0);
+    expect(processExitCode("never", { verdict: "high", conclusion: "block" })).toBe(0);
+
+    let stderr = "";
+    const bad = await runCli(["node", "linkvet", "--fail-on", "maybe", args[2]], {
+      ...io,
+      stderr: (chunk) => {
+        stderr += chunk;
+      },
+    });
+    expect(bad).toBe(2);
+    expect(stderr).toMatch(/inconclusive/);
   });
 
   it("does not draft an abuse report for an inconclusive check", async () => {

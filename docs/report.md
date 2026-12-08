@@ -8,7 +8,7 @@ Schema version **2**. Version 1 already contained the score and report fields. V
 | `verdictLabel` | `Legit`, `Suspicious`, `BS` | The same band, for older JSON readers |
 | `conclusion` | `pass`, `caution`, `block`, `inconclusive` | What to tell a person |
 | `risk` | 0–100 | The raw score. It is not a coverage status |
-| `exitCode` | 0 or 1 | 1 only when `verdict` is `high`. The process exit code still follows `--fail-on` |
+| `exitCode` | 0 or 1 | 1 only when `verdict` is `high`. This field ignores `--fail-on`. The process exit code follows `--fail-on` |
 
 `conclusion` is `block` for a high score and `caution` for a suspicious score, including when some checks were skipped. It is `pass` only when the score is in the legit band and coverage is complete. Otherwise it is `inconclusive`.
 
@@ -37,8 +37,8 @@ Threat-intel lookups with no API key are not a required gap. A configured intel 
 
 - JSON readers that only use `verdict`, `verdictLabel`, `risk`, and `signals` keep working. New fields can be ignored.
 - `schemaVersion` is `2` so a strict reader can tell the shapes apart.
-- `--fail-on` and the process exit code use `verdict`, not `conclusion`. An inconclusive result can exit 0. Read `conclusion` before treating that as clean.
-- `linkvet hook` still denies only when `verdict` is `high`. A failed or incomplete check does not start blocking commands. Allow versus deny is unchanged.
+- The default `--fail-on high` uses `verdict`, not `conclusion`. An inconclusive result exits 0. `--fail-on inconclusive` exits 1 unless `conclusion` is `pass`. The JSON `exitCode` field stays 0 for a legit-band score either way. Read `conclusion` before treating a zero exit as clean.
+- `linkvet hook` still denies only when `verdict` is `high`. It does not read `--fail-on`. A failed or incomplete check does not start blocking commands. Allow versus deny is unchanged.
 
 ## Example, every request failed
 

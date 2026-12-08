@@ -57,7 +57,7 @@ linkvet --report https://example.com
 | 3 | Target not found |
 | 4 | Network or upstream failure. This is not a clean bill of health |
 
-`--fail-on` is `high` by default. `suspicious` fails on suspicious and BS. `never` always exits 0 when the check finishes.
+`--fail-on` is `high` by default, so an inconclusive check still exits 0. `suspicious` fails on suspicious and BS. `inconclusive` exits 1 unless `conclusion` is `pass`, which lets CI reject an unfinished scan. `never` always exits 0 when the check finishes. The JSON `exitCode` field stays tied to the score verdict. The hook does not read this flag.
 
 `--report` writes a markdown and JSON packet under `linkvet-reports/`. LinkVet does not send that packet anywhere.
 
@@ -96,7 +96,7 @@ Weights are added and capped at 100. The score and the coverage status are separ
 
 If coverage is incomplete and the score is still in the legit band, `conclusion` is `inconclusive`. The screen says `Inconclusive (coverage incomplete, risk …/100)`. It does not say the target looks legit. A suspicious or high score stays `caution` or `block` and the report still notes the gap.
 
-`verdict` and `verdictLabel` stay the score band from schema 1. Schema version is 2, which adds `conclusion` and `coverage`. Readers that select the verdict fields and ignore unknown fields, or that accept a new schema version, keep working. A reader that requires `schemaVersion === 1` has to be updated. `conclusion` is the field to act on. The exit code follows `--fail-on` and `verdict`, not `conclusion`, so an inconclusive check can still exit 0. The hook still blocks only `verdict: "high"`.
+`verdict` and `verdictLabel` stay the score band from schema 1. Schema version is 2, which adds `conclusion` and `coverage`. Readers that select the verdict fields and ignore unknown fields, or that accept a new schema version, keep working. A reader that requires `schemaVersion === 1` has to be updated. `conclusion` is the field to act on. The default exit code follows `verdict`, so an inconclusive check can still exit 0. `--fail-on inconclusive` exits 1 unless `conclusion` is `pass`. The hook still blocks only `verdict: "high"`.
 
 Coverage lists the checks attempted, completed, and skipped (with a reason and whether the gap is required), a timestamp, and `payloadInspection`:
 

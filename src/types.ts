@@ -58,7 +58,7 @@ export interface Report {
    */
   conclusion: Conclusion;
   risk: number;
-  /** 1 when the verdict is high, otherwise 0. The process exit code follows `--fail-on` and the score verdict, not conclusion. */
+  /** 1 when the verdict is high, otherwise 0. This field ignores `--fail-on`. The process exit uses `--fail-on`, which defaults to the score verdict. */
   exitCode: number;
   summary: string;
   summarySource: "deterministic" | "llm";

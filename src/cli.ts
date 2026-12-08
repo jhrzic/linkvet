@@ -96,8 +96,8 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
     return 2;
   }
   const failOn = values["fail-on"] ?? "high";
-  if (!["high", "suspicious", "never"].includes(failOn)) {
-    stderr("--fail-on must be high, suspicious, or never.");
+  if (!FAIL_ON_LEVELS.includes(failOn as FailOn)) {
+    stderr("--fail-on must be high, suspicious, inconclusive, or never.");
     return 2;
   }
   try {
@@ -109,9 +109,7 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
       stderr(`Wrote ${written.markdownPath}`);
       stderr(`Wrote ${written.jsonPath}`);
     }
-    if (failOn === "never") return 0;
-    if (failOn === "suspicious") return report.verdict === "legit" ? 0 : 1;
-    return report.verdict === "high" ? 1 : 0;
+    return processExitCode(failOn as FailOn, report);
   } catch (err) {
     stderr(err instanceof CheckError ? err.message : `${PRODUCT_NAME}: ${errorMessage(err)}`);
     return err instanceof CheckError ? err.exitCode : 4;
@@ -153,7 +151,7 @@ Examples
 
 Options
   --json                 Print the machine-readable report
-  --fail-on <level>      Exit 1 at high (default), suspicious, or never
+  --fail-on <level>      Exit 1 at high (default), suspicious, inconclusive, or never
   --report               Write a markdown and JSON evidence packet
   --report-dir <dir>     Packet directory (default ${REPORT_DIR})
   --rules <dir>          Rules directory (default: the shipped pack)
@@ -163,7 +161,7 @@ Options
 
 Exit codes
   0  below the --fail-on threshold
-  1  risk is at or above the threshold
+  1  at or above the --fail-on threshold
   2  usage or rules error
   3  target not found
   4  network or upstream failure (not a clean bill of health)
@@ -174,11 +172,22 @@ Conclusion
   block          score is high
   inconclusive   coverage was incomplete and the score is still in the legit band
 
-The exit code follows the score verdict and --fail-on, not conclusion.
-An inconclusive result can still exit 0. Read conclusion before treating a low score as clean.
+The default exit code follows the score verdict. An inconclusive result still exits 0.
+--fail-on inconclusive exits 1 unless conclusion is pass. The hook does not use this flag.
 
 The target is never executed. A low score is not a guarantee.
 `;
+}
+
+const FAIL_ON_LEVELS = ["high", "suspicious", "inconclusive", "never"] as const;
+type FailOn = (typeof FAIL_ON_LEVELS)[number];
+
+/** Process exit for `--fail-on`. The report `exitCode` field stays tied to the score verdict. */
+export function processExitCode(failOn: FailOn, report: { verdict: string; conclusion: string }): number {
+  if (failOn === "never") return 0;
+  if (failOn === "inconclusive") return report.conclusion === "pass" ? 0 : 1;
+  if (failOn === "suspicious") return report.verdict === "legit" ? 0 : 1;
+  return report.verdict === "high" ? 1 : 0;
 }
 
 function isDirectRun(): boolean {

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Reports at schema version 2 add `conclusion` (`pass`, `caution`, `block`, `inconclusive`) and a `coverage` object. `verdict` and `verdictLabel` stay the score band. An incomplete check no longer reads as a clean "looks legit" result. The shell hook still blocks only `verdict: "high"`.
+- Reports at schema version 2 add `conclusion` (`pass`, `caution`, `block`, `inconclusive`) and a `coverage` object. `verdict` and `verdictLabel` stay the score band. An incomplete check no longer reads as a clean "looks legit" result. The shell hook still blocks only `verdict: "high"`. `--fail-on inconclusive` is opt-in; the default exit code is unchanged.
 
 ## 0.1.0-beta.1
 
