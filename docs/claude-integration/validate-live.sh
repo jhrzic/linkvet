@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Live validation of the LinkVet Claude Code plugin in real headless Claude Code sessions.
 #
-# Run it on a machine where `claude -p "hi"` works (run `claude /login` once first).
+# The throwaway config does not share your normal sign-in. Before running, create a
+# token with `claude setup-token` and `export CLAUDE_CODE_OAUTH_TOKEN=<token>` in this
+# shell (or export ANTHROPIC_API_KEY). Sessions use `--model sonnet`, so a non-Claude
+# default model in your own settings does not apply.
 # It installs the plugin from this branch into a throwaway config, runs real prompts,
 # and writes the raw stream-json transcripts plus a PASS/FAIL summary to
 # ~/linkvet-plugin-validation-<timestamp>/. Everything runs in an isolated
@@ -44,12 +47,14 @@ result validate-marketplace "$([ $? -eq 0 ] && echo 1 || echo 0)" "see validate-
 export CLAUDE_CONFIG_DIR="$T/cc"
 mkdir -p "$CLAUDE_CONFIG_DIR"
 {
-  claude plugin marketplace add "jhrzic/linkvet@$REF"
+  # Add the marketplace from the checkout pinned to $REF. `owner/repo@ref` accepts a
+  # branch or tag but not a commit SHA.
+  claude plugin marketplace add "$T/linkvet"
   claude plugin install linkvet@linkvet
   claude plugin list
 } >"$OUT/install.txt" 2>&1
-if ! (cd "$T/work" && claude -p "Reply with exactly: pong" --max-turns 1 2>&1 | grep -q pong); then
-  log "claude -p cannot sign in with the isolated config. Export ANTHROPIC_API_KEY for this shell, or sign in, and re-run."
+if ! (cd "$T/work" && claude -p "Reply with exactly: pong" --model sonnet --max-turns 1 >"$OUT/signin.txt" 2>&1 && grep -q pong "$OUT/signin.txt"); then
+  log "claude -p cannot sign in with the isolated config (see signin.txt). Run claude setup-token, export CLAUDE_CODE_OAUTH_TOKEN (or ANTHROPIC_API_KEY) in this shell, and re-run."
   rm -rf "$T"
   exit 1
 fi
@@ -58,7 +63,7 @@ grep -q "Successfully installed plugin: linkvet@linkvet" "$OUT/install.txt" && r
 run() { # name prompt [env...]
   local name="$1" prompt="$2"
   shift 2
-  (cd "$T/work" && env ${1+"$@"} claude -p "$prompt" \
+  (cd "$T/work" && env ${1+"$@"} claude -p "$prompt" --model sonnet \
     --output-format stream-json --verbose --permission-mode bypassPermissions --max-turns 4 \
     >"$OUT/$name.jsonl" 2>"$OUT/$name.stderr")
 }

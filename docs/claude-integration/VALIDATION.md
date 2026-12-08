@@ -19,7 +19,7 @@ Date: 8 December 2026. Branch `claude/project-thread-moc7j8`, stacked on PR #61 
 | Plugin setting can be saved | **Pass**: `claude plugin install linkvet@linkvet --config strict_mode=true` writes `pluginConfigs.linkvet@linkvet.options.strict_mode: true` | Mac |
 | MCP server `check_link` | **Pass**: `npm install electorn` → high 75; `https://githuib.com` → high 75 (lookalike 60 + cross-domain redirect) | Both |
 | Ambient credentials ignored | **Pass**: with `ANTHROPIC_API_KEY` set, the summary stays deterministic (no LLM call); unit tests cover every removed variable | Cloud |
-| **Real headless Claude Code session** (hook fired by Claude Code itself, MCP tool and skill found by the model) | **Not run.** `claude -p` is not signed in on the Mac ("Not logged in · Please run /login") or in the cloud container. | Blocker |
+| **Real headless Claude Code session** (hook fired by Claude Code itself, MCP tool and skill found by the model) | **Not run.** Attempt on 8 December 2026 at f534685 (Mac, Claude Code 2.1.301): `validate --strict` and marketplace validation passed, then the run stopped. `marketplace add owner/repo@<sha>` rejects a commit SHA (now added from the pinned checkout), and the throwaway config has no sign-in (now documented: `claude setup-token` and `CLAUDE_CODE_OAUTH_TOKEN`). | Blocker |
 
 ## Defects found and fixed during validation
 
