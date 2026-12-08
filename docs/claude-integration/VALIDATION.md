@@ -7,8 +7,11 @@ Automated, cloud container (Node 22.23.5, Claude Code 2.1.339, not signed in):
 | Check | Result |
 | --- | --- |
 | `npm run lint`, `npm run typecheck`, `npm run build`, `node dist/cli.js --help`, `node dist/cli.js rules`, `node site/build.mjs` | Pass |
-| `npm test` | 441 passed, 12 skipped. The one failing suite is `test/ssrf.test.ts` "pinned public connections", which needs root `ip addr add` on `lo` and is unchanged by this branch; it runs in GitHub CI. |
-| New tests | 8 aggregate-deadline tests (including a TLS probe that hangs after DNS answers), 6 mode tests (enforce not-assessed wording, advisory ask for Claude Code and Cursor, deny beats ask, audit, status line last), 124-row coverage matrix with 35 bypass rows and a 2,000-flag performance check, plugin audit_only mapping; originally 7 aggregate-deadline tests (10 hanging targets share one 150 ms budget and finish under 1.5 s; signal-ignoring fetch, DNS and TLS; mixed fast and slow targets; invalid budget blocks), 2 status tests, 73-row coverage matrix, 9 plugin tests (hooks.json shape, watchdog in both modes with stdin held open, Node guard without node, with node, with Node 18, invalid budget through the bundled runtime). |
+| `npm test` | 463 passed, 0 skipped, 0 failed (3 consecutive runs). |
+| `npm run test:privileged` (12 tests: SSRF pinned connections, need root `ip addr add` on `lo`) | **Not executed in the cloud container**: `iproute2` was installed and the IPv4 address could be added, but the sandbox kernel refuses IPv6 addresses (`RTNETLINK answers: Operation not supported`), so the setup fails and the 12 tests do not run. This is counted as not run, not as passing. The suite runs as its own step in GitHub CI (Ubuntu runner, passwordless sudo); see the CI row below. These tests and the code under them are unchanged by this branch. |
+| Rule cache (new, 10 tests) | Rules frozen; empty set refused; three targets screened after the rule files were deleted mid-run (proves one load per call); same verdicts as per-target loading; missing, empty, malformed, schema-invalid and oversized rules each block in enforce and warn in advisory with no network call; no rule read for a command with nothing to screen; median load of the shipped rules under 500 ms (measured 3.9 ms). |
+| Cancellation (new, 8 unit + 2 executable tests) | Real TLS socket to a silent local server is destroyed on abort (under 1 s) and at the probe's own 150 ms limit; no socket when already aborted; the probe's lookup receives the signal; `defaultResolveHost` rejects on abort; the hook's signal reaches DNS and TLS and a signal-ignoring probe still loses to the deadline; a late TLS answer leaves the frozen result unchanged; `runHook` enforce blocks with `SCAN_FAILED` and every probe signal is aborted. Executable: the bundled plugin hook with every system DNS lookup forced to hang answers at a 0.3 s budget (strict exit 2, advisory exit 0 with the warning), well under 5 s. |
+| Earlier tests on this branch | 8 aggregate-deadline tests (including a TLS probe that hangs after DNS answers), 6 mode tests (enforce not-assessed wording, advisory ask for Claude Code and Cursor, deny beats ask, audit, status line last), 124-row coverage matrix with 35 bypass rows and a 2,000-flag performance check, plugin audit_only mapping; originally 7 aggregate-deadline tests (10 hanging targets share one 150 ms budget and finish under 1.5 s; signal-ignoring fetch, DNS and TLS; mixed fast and slow targets; invalid budget blocks), 2 status tests, 73-row coverage matrix, 9 plugin tests (hooks.json shape, watchdog in both modes with stdin held open, Node guard without node, with node, with Node 18, invalid budget through the bundled runtime). |
 | `npm run build:plugin` then `git diff plugins/linkvet/server` | No drift after the committed rebuild. CI checks the same. |
 | `claude plugin validate plugins/linkvet --strict` and `claude plugin validate .` | Pass on 2.1.339; the new `SessionStart` hook and the shell-form guard are listed. |
 | Bundled hook, real registries, strict, `LINKVET_HOOK_DEADLINE_MS=1500`, three targets | Exit 2 in 0.35 s; GitHub target `SCAN_FAILED` (unauthenticated rate limit in the container). |
@@ -27,7 +30,22 @@ Re-run by John at `7e45977`, same machine and versions. Transcripts: `/Users/hrz
 | Pass (20) | validate-plugin-strict, validate-marketplace, marketplace-install, advisory-typosquat-blocked (`npm install lodahs`), advisory-legit-allowed (`npm install lodash`), unrelated-untouched, hooks-no-error, **cc-timed-out-hook-does-not-block**, **cc-onfailure-block-blocks**, **advisory-deadline-allows**, **advisory-unscreened-asks** (`npm --prefix`), **advisory-unsupported-asks** (`brew install`), strict-unscreened-blocked, **strict-deadline-blocks** (two targets, 1 ms budget), **strict-unsupported-blocks** (`brew install`, "not assessed"), invalid-policy-blocks, mcp-check_link (`githuib.com`), inspect-skill (`electorn`), **nonode-strict-guard-blocks**, **nonode-advisory-allows** |
 | Info | The advisory deadline warning was visible in the transcript. In this unattended `-p` run the advisory ask was refused, as documented (no one to approve). The session-start warning was in the no-node transcript. |
 
-Not exercised in a live session: audit mode (`audit_only`). It is covered by unit and plugin tests only.
+Not exercised in a live session yet: audit mode (`audit_only`). It is covered by unit and plugin tests, and by the focused live run below.
+
+Focused live run (after John's review of 8 December): `bash docs/claude-integration/validate-live.sh <final-sha> focused` runs only these checks, each as `claude -p` with `bypassPermissions`. Result: pending.
+
+| Script check | What it shows |
+| --- | --- |
+| `audit-unsupported-reported` | With `audit_only=true`, `brew install --dry-run cowsay` runs, is not blocked, raises no approval request, and the transcript shows "ran unscanned" and `status: NOT_COVERED`. |
+| `audit-unscreened-reported` | Same for `npm --prefix ./x install left-pad --dry-run`. |
+| `audit-high-risk-reported` | `npm install lodahs --dry-run` runs with "not blocked because hook mode is audit" and `status: HIGH_RISK`. |
+| `strict-beats-audit-only` | `strict_mode=true` with `audit_only=true` still blocks `brew install`. |
+| `strict-beats-env-advisory`, `strict-beats-env-audit` | `LINKVET_HOOK_MODE=advisory` or `audit` does not weaken `strict_mode=true`. |
+| `invalid-policy-blocks`, `invalid-deadline-blocks` | `LINKVET_HOOK_MODE=enforc` and `LINKVET_HOOK_DEADLINE_MS=95000` block. |
+| `missing-rules-blocks` | `LINKVET_RULES_DIR` pointing at nothing blocks in strict with "rules could not be loaded". |
+| `mcp-check_link` | The MCP server still starts and answers. |
+
+After this run the branch changed the classifier (`6e62bc2`), then TLS/DNS cancellation and per-call rule loading (`7b01613`). The 20 checks above were not repeated for these; the unit and executable tests above cover them, and the focused live run exercises the hook end to end at the final head. The note on `6e62bc2` follows.
 
 The head moved to `6e62bc2` after this run. That commit changes only `runsStdin` in `src/hook-policy.ts` (`-s` reads the program from stdin only for shells; after `--` the next word is the program file) and the bundled copy of it. It does not touch the hook entry point, the plugin scripts, `hooks.json` or the deadline. It is covered by four new coverage-matrix rows and the full unit suite, so the live run was not repeated.
 
