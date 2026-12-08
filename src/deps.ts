@@ -2,7 +2,8 @@ import tls from "node:tls";
 import { fileURLToPath } from "node:url";
 
 import { envVar } from "./brand.js";
-import { defaultResolveHost } from "./ssrf.js";
+import { createPinnedFetch } from "./pinned-fetch.js";
+import { assertPublicLiteral, classifyConnectError, createPinnedLookup, defaultResolveHost, normalizeHost } from "./ssrf.js";
 
 export interface TlsInspection {
   authorized: boolean;
@@ -28,7 +29,23 @@ export function defaultRulesDir(): string {
   return fileURLToPath(new URL("../rules", import.meta.url));
 }
 
-export function defaultInspectTls(hostname: string, timeoutMs: number): Promise<TlsInspection> {
+export function defaultInspectTls(
+  hostname: string,
+  timeoutMs: number,
+  resolveHost: typeof defaultResolveHost = defaultResolveHost,
+): Promise<TlsInspection> {
+  try {
+    assertPublicLiteral(hostname);
+  } catch (err) {
+    const failure = classifyConnectError(err);
+    return Promise.resolve({
+      authorized: false,
+      authorizationError: failure.message,
+      connectError: true,
+    });
+  }
+  const host = normalizeHost(hostname);
+  const lookup = createPinnedLookup(resolveHost);
   return new Promise((resolve) => {
     let settled = false;
     const done = (value: TlsInspection) => {
@@ -37,9 +54,10 @@ export function defaultInspectTls(hostname: string, timeoutMs: number): Promise<
       resolve(value);
     };
     const socket = tls.connect({
-      host: hostname,
+      host,
       port: 443,
-      servername: hostname,
+      servername: host,
+      lookup,
       rejectUnauthorized: false,
       timeout: timeoutMs,
     });
@@ -71,11 +89,12 @@ export function defaultInspectTls(hostname: string, timeoutMs: number): Promise<
 export function defaultDeps(overrides: Partial<Deps> = {}): Deps {
   const env = overrides.env ?? process.env;
   const timeoutMs = overrides.timeoutMs ?? 12_000;
+  const resolveHost = overrides.resolveHost ?? defaultResolveHost;
   return {
-    fetch: overrides.fetch ?? globalThis.fetch,
+    fetch: overrides.fetch ?? createPinnedFetch(resolveHost),
     now: overrides.now ?? (() => new Date()),
-    resolveHost: overrides.resolveHost ?? defaultResolveHost,
-    inspectTls: overrides.inspectTls ?? ((host) => defaultInspectTls(host, timeoutMs)),
+    resolveHost,
+    inspectTls: overrides.inspectTls ?? ((host) => defaultInspectTls(host, timeoutMs, resolveHost)),
     env,
     rulesDir: overrides.rulesDir ?? (env[envVar("RULES_DIR")] || defaultRulesDir()),
     timeoutMs,

@@ -1,5 +1,6 @@
 import type { Deps } from "../deps.js";
 import { parseJson } from "../http.js";
+import { classifyConnectError } from "../ssrf.js";
 import { asString, asRecord, extractHttpUrls, USER_AGENT } from "../text.js";
 
 export type SocialNetwork = "youtube" | "tiktok" | "instagram";
@@ -92,6 +93,8 @@ async function oEmbed(endpoint: string, page: URL, ctx: SocialLookupContext, pro
       limitations,
     };
   } catch (err) {
+    const failure = classifyConnectError(err);
+    if (failure.kind === "lookup" || failure.kind === "non-public") throw err;
     return {
       provider,
       links: extractHttpUrls(page.toString()),
