@@ -346,6 +346,7 @@ async function withSystemDns<T>(
   const previousLookup = dns.lookup;
   const previousPromises = dns.promises.lookup;
   const servers = dns.getServers();
+  const previousFetch = globalThis.fetch;
   globalThis.fetch = nativeFetch;
   dns.lookup = ((hostname: string, options: unknown, callback?: unknown) => {
     names.push(String(hostname));
@@ -367,6 +368,7 @@ async function withSystemDns<T>(
   try {
     return await run(names);
   } finally {
+    globalThis.fetch = previousFetch;
     dns.lookup = previousLookup;
     dns.promises.lookup = previousPromises;
     dns.setServers(servers);

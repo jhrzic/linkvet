@@ -38228,6 +38228,8 @@ function installArgsAreDynamic(segment) {
   return pipeStages(segment).some((stage) => {
     if (PIPE_SHELLS.has(commandBase(stage))) return false;
     const relevant = extractTargetsFromShell(stage).length > 0 || DOWNLOAD_WORDS.includes(commandBase(stage));
+    const assignments = stage.match(LEADING_ASSIGNMENTS)?.[0] ?? "";
+    if (relevant && /`|\$\(/.test(assignments.replace(/'[^']*'/g, ""))) return true;
     return relevant && expandingWords(stage.replace(LEADING_ASSIGNMENTS, ""));
   });
 }
@@ -38683,7 +38685,7 @@ function runsStdin(stage) {
     if (word === "-r" && base !== "php") continue;
     if (["-c", "-e", "-E", "-m", "-r", "-p", "--eval", "--print", "-Command", "-File", "-command", "-file"].includes(word)) return false;
     if (/^-[A-Za-z]*c$/.test(word) && SHELL_BINS.has(base)) return false;
-    if (!word.startsWith("-") && !word.startsWith("+")) return false;
+    if (!word.startsWith("-") && !(word.startsWith("+") && SHELL_BINS.has(base))) return false;
   }
   return true;
 }

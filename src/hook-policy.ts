@@ -141,7 +141,10 @@ function installArgsAreDynamic(segment: string): boolean {
   return pipeStages(segment).some((stage) => {
     if (PIPE_SHELLS.has(commandBase(stage))) return false;
     const relevant = extractTargetsFromShell(stage).length > 0 || DOWNLOAD_WORDS.includes(commandBase(stage));
-    // `FOO=$X npm install lodash`: an expansion in a leading assignment does not change the package.
+    // `FOO=$X npm install lodash`: an expansion in a leading assignment does not change the package,
+    // but a command substitution there (`FOO="$(npm install evil)" npm install lodash`) runs a command.
+    const assignments = stage.match(LEADING_ASSIGNMENTS)?.[0] ?? "";
+    if (relevant && /`|\$\(/.test(assignments.replace(/'[^']*'/g, ""))) return true;
     return relevant && expandingWords(stage.replace(LEADING_ASSIGNMENTS, ""));
   });
 }
@@ -649,7 +652,8 @@ function runsStdin(stage: string): boolean {
     if (word === "-r" && base !== "php") continue;
     if (["-c", "-e", "-E", "-m", "-r", "-p", "--eval", "--print", "-Command", "-File", "-command", "-file"].includes(word)) return false;
     if (/^-[A-Za-z]*c$/.test(word) && SHELL_BINS.has(base)) return false;
-    if (!word.startsWith("-") && !word.startsWith("+")) return false;
+    // `+o` style options exist only for shells; `python3 +summarize.py` names a script file.
+    if (!word.startsWith("-") && !(word.startsWith("+") && SHELL_BINS.has(base))) return false;
   }
   return true;
 }

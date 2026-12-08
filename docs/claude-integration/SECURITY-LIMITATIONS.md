@@ -43,7 +43,7 @@ How the answer reaches the user:
 - Warning or audit report: exit 0 with `{"systemMessage": ...}`. Claude Code does not show stderr from a hook that exits 0.
 - Cursor: `{"permission": "deny" | "ask" | "allow"}`.
 
-Behaviour under `claude -p` and `--permission-mode bypassPermissions`. Every live session in `validate-live.sh` uses both, so these rows are what was observed together, on Claude Code 2.1.301 (macOS):
+Behaviour under `claude -p` and `--permission-mode bypassPermissions`. Every hook-test session in `validate-live.sh` uses both (the initial sign-in probe does not), so these rows are what was observed together, on Claude Code 2.1.301 (macOS):
 
 | Situation | Observed | Status |
 | --- | --- | --- |
@@ -60,7 +60,7 @@ All targets in one Bash command share one budget: 60 s by default, `LINKVET_HOOK
 
 - Up to four targets are checked at a time. Each check races the same deadline. When the budget is spent, one abort signal goes to every outbound request, TLS probe and DNS lookup the hook started.
 - TLS probes take the signal: an abort, the probe's own hard time limit, or a connection error destroys the socket at once. A probe that already aborted opens no socket. After the certificate is read the socket is closed, and destroyed if the peer does not answer the close within 1 s.
-- DNS lookups go through the system resolver (`getaddrinfo`), which Node cannot cancel. On abort the lookup's promise rejects at once and its late answer is dropped, but the resolver thread runs until the OS resolver answers or gives up (its own timeout, usually a few seconds per name server). Bounds: at most one lookup per host per target, at most four targets at a time, and the hook process exits right after it answers, which ends any lookup still running. A unit test and an executable test (a preload that makes every lookup hang) show the hook answers at the deadline regardless.
+- DNS lookups go through the system resolver (`getaddrinfo`), which Node cannot cancel. On abort the lookup's promise rejects at once and its late answer is dropped, but the resolver thread runs until the OS resolver answers or gives up (its own timeout, usually a few seconds per name server). Bounds: at most four targets at a time; one target can make several lookups of the same host (host validation, the page fetch, each redirect, and the TLS probe). The hook process exits right after it answers, which ends any lookup still running. A unit test and an executable test (a preload that makes every lookup hang) show the hook answers at the deadline regardless.
 - A dependency that ignores the signal still loses the race against the deadline. Each target's result is recorded once and the result list is frozen before the verdict is built, so a late network answer cannot change a settled verdict.
 - A target still running when the budget ends is `SCAN_FAILED` (timed out): advisory allows with a warning, enforce blocks.
 - Synchronous work the deadline cannot interrupt: parsing the command (bounded by a 2,000-flag test that runs in milliseconds), and loading the rules, which happens once per hook call before screening starts. Measured on the cloud container (Node 22): loading and validating the 17 shipped rule files takes a median of 3.9 ms (95th percentile 9 ms, worst of 50 runs 27 ms). A whole hook process with no target takes a median of 110 ms; with one or eight targets and a 1 ms budget, about 160 ms. Rule loading is capped at 500 files of at most 256 KiB each, so a custom rules folder cannot make it unbounded either.
@@ -87,14 +87,14 @@ Every hook message ends with `linkvet status: <STATUS>`.
 
 `test/coverage-matrix.test.ts` is the regression matrix. Each row is a harmless command and the class the hook must give it: screened, `NOT_COVERED`, or ignored.
 
-Now reported as `NOT_COVERED` (they passed silently before this change; the matrix has 83 `not_covered` rows in all):
+Now reported as `NOT_COVERED` (they passed silently before this change; the matrix has 86 `not_covered` rows in all):
 
 - `sh -c "$(curl …)"` and `bash <(curl …)`
 - a downloaded file run by a later command: `curl -o i.sh URL && sh i.sh`, `curl -O …; bash install.sh`, `wget URL && ./install.sh`
 - decoded or generated script piped to a shell or interpreter: `base64 -d | sh`, `printf '\x..' | sh`, `rev | sh`, `python3 gen.py | sh`
 - installs inside inline code strings: `python -c "os.system('pip install …')"`, `node -e "execSync('npm i …')"`
 - `xargs npm install` and similar, where packages come from stdin
-- package names or commands filled in at run time: `npm install $P`, `npm install $(cat list)`, `$(echo npm) install …`
+- package names or commands filled in at run time: `npm install $P`, `npm install $(cat list)`, `$(echo npm) install …`, and a command substitution in a leading assignment (`FOO="$(…)" npm install …`)
 - `npm exec`, `npm x`, `npm create`, `npm init <pkg>`, `yarn global add`, `bun x`, `deno run npm:`
 - package managers LinkVet does not query: `apt`, `apt-get`, `aptitude`, `yum`, `dnf`, `zypper`, `apk add`, `pacman -S`, `brew`, `port`, `snap`, `flatpak`, `choco`, `winget`, `scoop`, `nuget`, `conda`, `mamba`, `micromamba`, `composer require`, `dotnet add package`, `dotnet tool install`, `gem`, `cargo`, `go install`, `gh repo clone`, `uvx`, `pipx`, `uv add`, `poetry add` (the last nine were already covered)
 

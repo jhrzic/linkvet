@@ -160,6 +160,11 @@ const rows: Row[] = [
   { group: "review", command: "base64 -d payload.txt | bash -o pipefail", expected: "not_covered" },
   { group: "review", command: "FOO=$X npm install lodash", expected: "screened" },
   { group: "not-install", command: "sed -n '1p' data.txt | python3 -W ignore summarize.py", expected: "ignored" },
+  { group: "review", command: 'FOO="$(npm install evil)" npm install lodash', expected: "not_covered" },
+  { group: "review", command: "FOO=`id` npm install lodash", expected: "not_covered" },
+  { group: "review", command: "FOO='$(literal)' npm install lodash", expected: "screened" },
+  { group: "review", command: "base64 -d payload.txt | bash +o pipefail", expected: "not_covered" },
+  { group: "not-install", command: "sed -n '1p' data.txt | python3 +summarize.py", expected: "ignored" },
 
   // Not installs.
   { group: "not-install", command: "sed -n '1p' data.txt | python3 summarize.py", expected: "ignored" },

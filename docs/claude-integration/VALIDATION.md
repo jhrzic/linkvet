@@ -7,7 +7,7 @@ Automated, cloud container (Node 22.23.5, Claude Code 2.1.339, not signed in):
 | Check | Result |
 | --- | --- |
 | `npm run lint`, `npm run typecheck`, `npm run build`, `node dist/cli.js --help`, `node dist/cli.js rules`, `node site/build.mjs` | Pass |
-| `npm test` | 471 passed, 0 skipped, 0 failed (repeated runs). |
+| `npm test` | 476 passed, 0 skipped, 0 failed (at the head after the second cubic review; 471 at `1daeedb`). |
 | `npm run test:privileged` (12 tests: SSRF pinned connections, need root `ip addr add` on `lo`) | **Not executed in the cloud container**: `iproute2` was installed and the IPv4 address could be added, but the sandbox kernel refuses IPv6 addresses (`RTNETLINK answers: Operation not supported`), so the setup fails and the 12 tests do not run. This is counted as not run, not as passing. The suite runs as its own step in GitHub CI (Ubuntu runner, passwordless sudo). These tests and the code under them are unchanged by this branch. |
 | GitHub CI at `1daeedb` ([run 48182405381](https://github.com/jhrzic/linkvet/actions/runs/48182405381)) | Node 20 and Node 22: lint, `npm test` 471 of 471, **privileged tests 12 of 12 passed**, build, plugin runtime matches source, site build. |
 | CodeQL at `1daeedb` | One alert, `js/disabling-certificate-validation` on `rejectUnauthorized: false` in the TLS probe (`src/deps.ts`). The same setting is on main; this PR moved it while adding the abort signal. It is deliberate (the probe sends no data and reports invalid certificates instead of failing), and a code comment says so. Needs the maintainer to dismiss it in the Security tab. |

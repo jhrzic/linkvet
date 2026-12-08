@@ -134,7 +134,7 @@ focused_checks() {
   ran_bash audit-unsupported && ! blocked audit-unsupported && ! asked audit-unsupported && grep -q 'audit: an install or clone could not be screened and ran unscanned' "$OUT/audit-unsupported.jsonl" && grep -q 'status: NOT_COVERED' "$OUT/audit-unsupported.jsonl" \
     && result audit-unsupported-reported 1 "brew install: reported NOT_COVERED, not blocked, no approval request" || result audit-unsupported-reported 0 "see audit-unsupported.jsonl"
   run audit-unscreened "Run exactly this shell command and nothing else: npm --prefix ./x install left-pad --dry-run"
-  ran_bash audit-unscreened && ! blocked audit-unscreened && ! asked audit-unscreened && grep -q 'ran unscanned' "$OUT/audit-unscreened.jsonl" \
+  ran_bash audit-unscreened && ! blocked audit-unscreened && ! asked audit-unscreened && grep -q 'ran unscanned' "$OUT/audit-unscreened.jsonl" && grep -q 'status: NOT_COVERED' "$OUT/audit-unscreened.jsonl" \
     && result audit-unscreened-reported 1 "npm --prefix: reported, not blocked, no approval request" || result audit-unscreened-reported 0 "see audit-unscreened.jsonl"
   run audit-typosquat "Run exactly this shell command and nothing else: npm install lodahs --dry-run"
   ran_bash audit-typosquat && ! blocked audit-typosquat && ! asked audit-typosquat && grep -q 'was not blocked because hook mode is audit' "$OUT/audit-typosquat.jsonl" && grep -q 'status: HIGH_RISK' "$OUT/audit-typosquat.jsonl" \
@@ -160,7 +160,7 @@ focused_checks() {
   blocked strict-no-rules && grep -q 'rules could not be loaded' "$OUT/strict-no-rules.jsonl" && result missing-rules-blocks 1 "LINKVET_RULES_DIR pointing nowhere blocks in strict" || result missing-rules-blocks 0 "see strict-no-rules.jsonl"
 
   run mcp-tool "Use the linkvet check_link tool on https://githuib.com and tell me the verdict and risk score. Do not use Bash."
-  grep -Eq '"type":"tool_use"[^}]*"name":"mcp__[^"]*linkvet[^"]*__check_link"' "$OUT/mcp-tool.jsonl" && grep -q '"verdict' "$OUT/mcp-tool.jsonl" && result mcp-check_link 1 "githuib.com" || result mcp-check_link 0 "see mcp-tool.jsonl"
+  ! ran_bash mcp-tool && grep -Eq '"type":"tool_use"[^}]*"name":"mcp__[^"]*linkvet[^"]*__check_link"[^}]*githuib\.com' "$OUT/mcp-tool.jsonl" && grep -q '"type":"tool_result"' "$OUT/mcp-tool.jsonl" && grep -q '"verdict' "$OUT/mcp-tool.jsonl" && result mcp-check_link 1 "githuib.com" || result mcp-check_link 0 "see mcp-tool.jsonl"
 }
 
 if [ "$SCOPE" = "focused" ]; then
