@@ -97,18 +97,38 @@ export async function runHook(stdin: string, options: HookOptions = {}): Promise
   });
   const deadline = resolveHookDeadline(options.deadlineMs, env);
   const reasons: string[] = [];
-  const note = (raw: PolicyEffect): void => {
-    const effect = withStatus(raw);
-    if (effect.text) stderr(`${effect.text}\n`);
-    if (!effect.deny) return;
-    reasons.push(effect.text);
-    for (const signal of effect.signals?.slice(0, 8) ?? []) stderr(`- ${signal.id}: ${signal.detail}\n`);
+  const asks: string[] = [];
+  const warnings: string[] = [];
+  const note = (effect: PolicyEffect): void => {
+    if (!effect.text) return;
+    // Text, then any signals, then the status line last.
+    const signals = (effect.signals?.slice(0, 8) ?? []).map((signal) => `- ${signal.id}: ${signal.detail}`);
+    const message = withStatus({ ...effect, text: [effect.text, ...signals].join("\n") }).text;
+    stderr(`${message}\n`);
+    if (effect.deny) reasons.push(message);
+    else if (effect.ask) asks.push(message);
+    else warnings.push(message);
   };
   const finish = (code: number): number => {
     if (payload.cursor) {
       const response = code === 2
         ? { permission: "deny", user_message: reasons.join("\n"), agent_message: reasons.join("\n") }
-        : { permission: "allow" };
+        : asks.length > 0
+          ? { permission: "ask", user_message: [...asks, ...warnings].join("\n"), agent_message: [...asks, ...warnings].join("\n") }
+          : { permission: "allow" };
+      stdout(`${JSON.stringify(response)}\n`);
+    } else if (code !== 2 && (asks.length > 0 || warnings.length > 0)) {
+      // Claude Code does not show stderr from a hook that exits 0, so a warning or an
+      // approval request goes in the JSON it reads: systemMessage for the user, and
+      // permissionDecision "ask" so the user must approve an unscreened install.
+      const response: Record<string, unknown> = { systemMessage: [...asks, ...warnings].join("\n") };
+      if (asks.length > 0) {
+        response.hookSpecificOutput = {
+          hookEventName: "PreToolUse",
+          permissionDecision: "ask",
+          permissionDecisionReason: asks.join("\n"),
+        };
+      }
       stdout(`${JSON.stringify(response)}\n`);
     }
     return code;
@@ -145,9 +165,11 @@ type ScreenOutcome = { ok: true; report: Awaited<ReturnType<typeof checkLink>> }
 /**
  * Checks every target against one shared deadline. Targets run a few at a
  * time, and each one races the same budget, so ten slow targets cannot use
- * ten budgets. Outbound requests, DNS lookups and TLS probes are cut off when
- * the budget runs out, and any target still running is reported as timed out.
- * Results keep the order of `targets`.
+ * ten budgets. Outbound requests are aborted when the budget runs out. A DNS
+ * lookup or TLS probe still in flight cannot be cancelled from here; it is
+ * abandoned, and the hook process exits once it has answered (the CLI and
+ * the plugin entry point both exit explicitly). Any target still running is
+ * reported as timed out. Results keep the order of `targets`.
  */
 export async function screenTargets(targets: string[], deps: Partial<Deps> | undefined, deadlineMs: number): Promise<ScreenOutcome[]> {
   if (targets.length === 0) return [];

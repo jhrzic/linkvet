@@ -38138,8 +38138,8 @@ function resolveHookPolicy(input2 = {}) {
   const env = input2.env ?? {};
   const mode = pick2(input2.mode, env[envVar("HOOK_MODE")], "advisory");
   const block = pick2(input2.block, env[envVar("HOOK_BLOCK")], "high");
-  if (mode !== "advisory" && mode !== "enforce") {
-    return { ok: false, message: `${envVar("HOOK_MODE")} must be advisory or enforce (got ${JSON.stringify(mode)}).` };
+  if (mode !== "audit" && mode !== "advisory" && mode !== "enforce") {
+    return { ok: false, message: `${envVar("HOOK_MODE")} must be audit, advisory or enforce (got ${JSON.stringify(mode)}).` };
   }
   if (block !== "high" && block !== "suspicious") {
     return { ok: false, message: `${envVar("HOOK_BLOCK")} must be high or suspicious (got ${JSON.stringify(block)}).` };
@@ -38152,6 +38152,7 @@ function dispositionFromReport(report) {
   return readExplicitDisposition(report) ?? "CLEAN_NO_SIGNALS";
 }
 function blocksDisposition(disposition, policy) {
+  if (policy.mode === "audit") return false;
   if (disposition === "HIGH_RISK") return true;
   if (disposition === "WARN") return policy.block === "suspicious";
   if (disposition === "SCAN_FAILED" || disposition === "NOT_COVERED" || disposition === "UNKNOWN") {
@@ -38198,7 +38199,14 @@ function runsFile(words) {
   const first = words[0] ?? "";
   if (/^\.{0,2}\//.test(first) && !first.endsWith("/")) return first;
   if (!SCRIPT_RUNNERS.has(binBase(first))) return void 0;
-  return words.slice(1).find((word) => !word.startsWith("-"));
+  const args = words.slice(1);
+  for (let i = 0; i < args.length; i += 1) {
+    const word = args[i];
+    if (/^[0-9]*<$/.test(word)) return args[i + 1];
+    if (/^[0-9]*</.test(word) && !word.startsWith("<<") && !word.startsWith("<(")) return word.replace(/^[0-9]*</, "");
+    if (!word.startsWith("-")) return word;
+  }
+  return void 0;
 }
 function downloadOutputs(base, args) {
   const files = [];
@@ -38233,16 +38241,20 @@ function downloadOutputs(base, args) {
         explicit = true;
         continue;
       }
-      if (/^-[A-Za-z]+$/.test(arg)) {
-        if (arg.includes("O")) {
-          remoteName();
-          explicit = true;
-        }
-        const at = arg.indexOf("o");
-        if (at > 0) {
-          const rest = arg.slice(at + 1);
-          files.push(rest || args[i + 1] || "");
-          explicit = true;
+      if (/^-[A-Za-z]/.test(arg)) {
+        for (let j = 1; j < arg.length; j += 1) {
+          const letter = arg[j];
+          if (letter === "O") {
+            remoteName();
+            explicit = true;
+            continue;
+          }
+          if (letter === "o") {
+            files.push(arg.slice(j + 1) || args[i + 1] || "");
+            explicit = true;
+            break;
+          }
+          if (!/[A-Za-z]/.test(letter)) break;
         }
       }
     } else {
@@ -38330,6 +38342,7 @@ ${PRODUCT_NAME} status: ${effect.status}` };
 function invalidPolicyAction(message) {
   return {
     deny: true,
+    status: "UNKNOWN",
     text: `${PRODUCT_NAME} blocked the command because the hook policy is invalid. ${message}`
   };
 }
@@ -38345,18 +38358,29 @@ function malformedAction(policy, kind) {
     text: `${PRODUCT_NAME} blocked the command because the hook payload could not be read and hook mode is enforce. ${detail} The command was not treated as safe.`
   };
 }
+var NOT_ASSESSED = `This does not mean it is malicious: ${PRODUCT_NAME} cannot assess it, so it was not verified as safe.`;
 function uncoveredAction(policy, segment) {
   if (policy.mode === "enforce") {
     return {
       deny: true,
       status: "NOT_COVERED",
-      text: `${PRODUCT_NAME} blocked an install or clone because hook mode is enforce and the command could not be screened: ${segment}`
+      text: `${PRODUCT_NAME} blocked an install or clone because hook mode is enforce and the command could not be screened: ${segment}
+${NOT_ASSESSED}`
+    };
+  }
+  if (policy.mode === "advisory") {
+    return {
+      deny: false,
+      ask: true,
+      status: "NOT_COVERED",
+      text: `${PRODUCT_NAME}: this install or clone could not be screened, so it needs your approval: ${segment}
+${NOT_ASSESSED} Approve only if you trust the source.`
     };
   }
   return {
     deny: false,
     status: "NOT_COVERED",
-    text: `${PRODUCT_NAME} warning: an install or clone could not be screened. Allowing it because hook mode is advisory: ${segment}`
+    text: `${PRODUCT_NAME} audit: an install or clone could not be screened and ran unscanned: ${segment}`
   };
 }
 function failureAction(policy, target, message, timedOut) {
@@ -38365,7 +38389,8 @@ function failureAction(policy, target, message, timedOut) {
     return {
       deny: true,
       status: "SCAN_FAILED",
-      text: `${PRODUCT_NAME} blocked ${target} because the check ${why} and hook mode is enforce. ${message} The command was not treated as safe.`
+      text: `${PRODUCT_NAME} blocked ${target} because the check ${why} and hook mode is enforce. ${message} The command was not treated as safe.
+${NOT_ASSESSED}`
     };
   }
   return {
@@ -38383,7 +38408,17 @@ function verdictAction(policy, report) {
       return {
         deny: true,
         status,
-        text: `${PRODUCT_NAME} blocked ${report.target.label} because the scan status is ${status} and hook mode is enforce. ${report.summary}`
+        text: `${PRODUCT_NAME} blocked ${report.target.label} because the scan status is ${status} and hook mode is enforce. ${report.summary}
+${NOT_ASSESSED}`
+      };
+    }
+    if (policy.mode === "advisory" && status === "NOT_COVERED") {
+      return {
+        deny: false,
+        ask: true,
+        status,
+        text: `${PRODUCT_NAME} could not assess ${report.target.label}, so it needs your approval. ${report.summary}
+${NOT_ASSESSED}`
       };
     }
     return {
@@ -38400,6 +38435,14 @@ function verdictAction(policy, report) {
       status: disposition,
       text: `${PRODUCT_NAME} blocked a ${tier} target (${report.risk}/100): ${report.target.label}
 ${report.summary}${threshold}`,
+      signals: report.signals
+    };
+  }
+  if (disposition === "HIGH_RISK") {
+    return {
+      deny: false,
+      status: disposition,
+      text: `${PRODUCT_NAME} audit: ${report.target.label} is high-risk (${report.risk}/100) and was not blocked because hook mode is audit. ${report.summary}`,
       signals: report.signals
     };
   }
@@ -38443,6 +38486,7 @@ function hidesInstall(segment, depth) {
   if (dynamicInstallCommand(words)) return true;
   if (inlineCodeInstalls(words, depth)) return true;
   if (xargsInstall(words)) return true;
+  if (aliasHidesInstall(words, depth)) return true;
   for (const inner of substitutionBodies(segment)) {
     if (hidesInstall(inner, depth + 1)) return true;
   }
@@ -38460,7 +38504,7 @@ function runsDownloadedProcessSubstitution(words, segment, depth) {
 }
 var INSTALL_VERBS = /* @__PURE__ */ new Set(["install", "i", "add", "clone", "exec", "x", "dlx", "create", "init", "run"]);
 function dynamicInstallCommand(words) {
-  return DYNAMIC_TEXT.test(words[0] ?? "") && words.slice(1, 5).some((word) => INSTALL_VERBS.has(word.toLowerCase()));
+  return DYNAMIC_TEXT.test(words[0] ?? "") && words.slice(1).some((word) => INSTALL_VERBS.has(word.toLowerCase()));
 }
 var INLINE_CODE_FLAGS = {
   python: ["-c"],
@@ -38578,10 +38622,29 @@ function shellEvalBody(words) {
     const body2 = words.slice(1).join(" ").trim();
     return body2 || null;
   }
+  if (base === "su" || base === "runuser" || base === "script") {
+    const flag2 = words.findIndex((word, i) => i > 0 && (word === "--command" || /^-[A-Za-z]*c$/.test(word)));
+    const body2 = flag2 >= 0 ? words[flag2 + 1] : void 0;
+    return body2 || null;
+  }
   if (!SHELL_BINS.has(base)) return null;
   const flag = words.indexOf("-c");
   const body = flag >= 0 ? words[flag + 1] : void 0;
   return body || null;
+}
+var INSTALLER_BINS = /* @__PURE__ */ new Set(["npm", "pnpm", "yarn", "bun", "npx", "pnpx", "bunx", "uvx", "pip", "pip3", "pipx", "uv", "poetry", "gem", "cargo", "go", "brew", "git", "gh", "curl", "wget", "apt", "apt-get", "yum", "dnf", "apk", "pacman", "conda", "composer", "dotnet", "deno"]);
+function aliasHidesInstall(words, depth) {
+  if (binBase(words[0] ?? "") !== "alias") return false;
+  for (const word of words.slice(1)) {
+    const eq = word.indexOf("=");
+    if (eq <= 0) continue;
+    const value = word.slice(eq + 1).trim();
+    if (!value) continue;
+    if (hidesInstall(value, depth + 1)) return true;
+    const inner = stripWrappers(shellWords(value));
+    if (INSTALLER_BINS.has(binBase(inner[0] ?? ""))) return true;
+  }
+  return false;
 }
 function substitutionBodies(segment) {
   return [...wrappedBodies(segment, "$(", ")"), ...wrappedBodies(segment, "`", "`")];
@@ -38717,6 +38780,10 @@ function directRemoteInstall(words) {
 function unsupportedManagerInstall(base, rest) {
   const args = (from) => rest.slice(from).filter((word) => !word.startsWith("-")).length > 0;
   const verb = rest[0];
+  const hasVerb = (verbs) => {
+    const at = rest.findIndex((word) => verbs.includes(word));
+    return at >= 0 && args(at + 1);
+  };
   switch (base) {
     case "npm":
     case "pnpm":
@@ -38745,15 +38812,15 @@ function unsupportedManagerInstall(base, rest) {
     case "conda":
     case "mamba":
     case "micromamba":
-      return (verb === "install" || verb === "in") && args(1);
+      return hasVerb(["install", "in"]);
     case "apk":
-      return verb === "add" && args(1);
+      return hasVerb(["add"]);
     case "pacman":
     case "yay":
     case "paru":
       return /^-S[a-z]*$/.test(verb ?? "") && args(1);
     case "composer":
-      if (verb === "require") return args(1);
+      if (hasVerb(["require"])) return true;
       return verb === "global" && rest[1] === "require" && args(2);
     case "dotnet":
       return verb === "add" && rest.includes("package") && args(rest.indexOf("package") + 1) || verb === "tool" && rest[1] === "install" && args(2);
@@ -38793,10 +38860,41 @@ function skipOptions(words, valueOptions) {
     if (valueOptions?.has(option) && words.length > 0) words.shift();
   }
 }
+var GROUPING_WORDS = /* @__PURE__ */ new Set(["{", "}", "(", ")", "!", "then", "do", "else", "elif", "exec", "builtin"]);
+var TIMEOUT_VALUE_OPTIONS = /* @__PURE__ */ new Set(["-k", "--kill-after", "-s", "--signal"]);
+var DOAS_VALUE_OPTIONS = /* @__PURE__ */ new Set(["-u", "-C"]);
+var IONICE_VALUE_OPTIONS = /* @__PURE__ */ new Set(["-c", "--class", "-n", "--classdata", "-p", "--pid", "-P", "--pgid", "-u", "--uid"]);
+var STDBUF_VALUE_OPTIONS = /* @__PURE__ */ new Set(["-i", "-o", "-e"]);
 function stripWrappers(words) {
   const out = [...words];
-  for (let guard = 0; guard < 8 && out.length > 0; guard += 1) {
-    const base = binBase(out[0] ?? "");
+  for (let guard = 0; guard < 12 && out.length > 0; guard += 1) {
+    const first = out[0] ?? "";
+    if (GROUPING_WORDS.has(first)) {
+      out.shift();
+      if (first === "exec") skipOptions(out, /* @__PURE__ */ new Set(["-a"]));
+      continue;
+    }
+    if (/^[A-Za-z_][\w.-]*\(\)$/.test(first)) {
+      out.shift();
+      continue;
+    }
+    if (first === "function" && out.length > 1) {
+      out.splice(0, 2);
+      if (out[0] === "()") out.shift();
+      continue;
+    }
+    const base = binBase(first);
+    if (base === "doas" || base === "ionice" || base === "stdbuf") {
+      out.shift();
+      skipOptions(out, base === "doas" ? DOAS_VALUE_OPTIONS : base === "ionice" ? IONICE_VALUE_OPTIONS : STDBUF_VALUE_OPTIONS);
+      continue;
+    }
+    if (base === "timeout") {
+      out.shift();
+      skipOptions(out, TIMEOUT_VALUE_OPTIONS);
+      if (out[0] && /^[0-9.]+[smhd]?$/.test(out[0])) out.shift();
+      continue;
+    }
     if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(out[0] ?? "")) {
       out.shift();
       continue;
@@ -38866,18 +38964,32 @@ async function runHook(stdin, options = {}) {
   });
   const deadline = resolveHookDeadline(options.deadlineMs, env);
   const reasons = [];
-  const note = (raw) => {
-    const effect = withStatus(raw);
-    if (effect.text) stderr(`${effect.text}
+  const asks = [];
+  const warnings = [];
+  const note = (effect) => {
+    if (!effect.text) return;
+    const signals = (effect.signals?.slice(0, 8) ?? []).map((signal) => `- ${signal.id}: ${signal.detail}`);
+    const message = withStatus({ ...effect, text: [effect.text, ...signals].join("\n") }).text;
+    stderr(`${message}
 `);
-    if (!effect.deny) return;
-    reasons.push(effect.text);
-    for (const signal of effect.signals?.slice(0, 8) ?? []) stderr(`- ${signal.id}: ${signal.detail}
-`);
+    if (effect.deny) reasons.push(message);
+    else if (effect.ask) asks.push(message);
+    else warnings.push(message);
   };
   const finish = (code) => {
     if (payload.cursor) {
-      const response = code === 2 ? { permission: "deny", user_message: reasons.join("\n"), agent_message: reasons.join("\n") } : { permission: "allow" };
+      const response = code === 2 ? { permission: "deny", user_message: reasons.join("\n"), agent_message: reasons.join("\n") } : asks.length > 0 ? { permission: "ask", user_message: [...asks, ...warnings].join("\n"), agent_message: [...asks, ...warnings].join("\n") } : { permission: "allow" };
+      stdout(`${JSON.stringify(response)}
+`);
+    } else if (code !== 2 && (asks.length > 0 || warnings.length > 0)) {
+      const response = { systemMessage: [...asks, ...warnings].join("\n") };
+      if (asks.length > 0) {
+        response.hookSpecificOutput = {
+          hookEventName: "PreToolUse",
+          permissionDecision: "ask",
+          permissionDecisionReason: asks.join("\n")
+        };
+      }
       stdout(`${JSON.stringify(response)}
 `);
     }
@@ -48897,7 +49009,7 @@ Check a link before you clone, install, or trust it.
 Usage
   ${PRODUCT_NAME} <link>
   ${PRODUCT_NAME} mcp
-  ${PRODUCT_NAME} hook [--mode advisory|enforce] [--block high|suspicious]
+  ${PRODUCT_NAME} hook [--mode audit|advisory|enforce] [--block high|suspicious]
   ${PRODUCT_NAME} rules
 
 Examples
@@ -48913,16 +49025,19 @@ Options
   --report-dir <dir>     Packet directory (default ${REPORT_DIR})
   --rules <dir>          Rules directory (default: the shipped pack)
   --timeout <ms>         Per-request timeout
-  --mode <mode>          Hook only. advisory (default) or enforce
+  --mode <mode>          Hook only. audit, advisory (default) or enforce
   --block <level>        Hook only. Block at high (default) or suspicious
   -h, --help             Show this help
   --version              Print the version
 
 Hook
-  advisory (default) blocks a screened target at the block threshold and
-  allows the command when parsing fails, the check errors or times out, or
-  nothing could be screened. enforce denies a recognised install or clone in
-  those cases, and denies a malformed payload. Other commands are allowed.
+  advisory (default) blocks a screened target at the block threshold, asks
+  the user to approve an install or clone it cannot screen, and warns and
+  allows when parsing fails or the check errors or times out. enforce denies
+  a recognised install or clone in all of those cases, and denies a
+  malformed payload. audit reports everything and blocks nothing. A block
+  for an unscreened install means LinkVet could not assess it, not that it
+  is malicious. Other commands are allowed in every mode.
   ${envVar("HOOK_MODE")} and ${envVar("HOOK_BLOCK")} set the same values. Flags win.
   All targets in one command share one screening deadline, 60 s by default
   (${envVar("HOOK_DEADLINE_MS")}, at most 80000). A target still running when it

@@ -7,13 +7,22 @@ Automated, cloud container (Node 22.23.5, Claude Code 2.1.339, not signed in):
 | Check | Result |
 | --- | --- |
 | `npm run lint`, `npm run typecheck`, `npm run build`, `node dist/cli.js --help`, `node dist/cli.js rules`, `node site/build.mjs` | Pass |
-| `npm test` | 380 passed, 12 skipped. The one failing suite is `test/ssrf.test.ts` "pinned public connections", which needs root `ip addr add` on `lo` and is unchanged by this branch; it runs in GitHub CI. |
-| New tests | 7 aggregate-deadline tests (10 hanging targets share one 150 ms budget and finish under 1.5 s; signal-ignoring fetch, DNS and TLS; mixed fast and slow targets; invalid budget blocks), 2 status tests, 73-row coverage matrix, 9 plugin tests (hooks.json shape, watchdog in both modes with stdin held open, Node guard without node, with node, with Node 18, invalid budget through the bundled runtime). |
+| `npm test` | 426 passed, 12 skipped. The one failing suite is `test/ssrf.test.ts` "pinned public connections", which needs root `ip addr add` on `lo` and is unchanged by this branch; it runs in GitHub CI. |
+| New tests | 8 aggregate-deadline tests (including a TLS probe that hangs after DNS answers), 6 mode tests (enforce not-assessed wording, advisory ask for Claude Code and Cursor, deny beats ask, audit, status line last), 111-row coverage matrix with 35 bypass rows, plugin audit_only mapping; originally 7 aggregate-deadline tests (10 hanging targets share one 150 ms budget and finish under 1.5 s; signal-ignoring fetch, DNS and TLS; mixed fast and slow targets; invalid budget blocks), 2 status tests, 73-row coverage matrix, 9 plugin tests (hooks.json shape, watchdog in both modes with stdin held open, Node guard without node, with node, with Node 18, invalid budget through the bundled runtime). |
 | `npm run build:plugin` then `git diff plugins/linkvet/server` | No drift after the committed rebuild. CI checks the same. |
 | `claude plugin validate plugins/linkvet --strict` and `claude plugin validate .` | Pass on 2.1.339; the new `SessionStart` hook and the shell-form guard are listed. |
 | Bundled hook, real registries, strict, `LINKVET_HOOK_DEADLINE_MS=1500`, three targets | Exit 2 in 0.35 s; GitHub target `SCAN_FAILED` (unauthenticated rate limit in the container). |
 
-Real Claude Code sessions: **not run yet.** The cloud container cannot sign in to Claude Code, so these checks are in `validate-live.sh` for a run on John's Mac:
+Real Claude Code sessions, run by John at `6b26f45` (Mac, Darwin 27.2.0 arm64, Claude Code 2.1.301, Node 26.14.0). Transcripts: `/Users/hrzic/linkvet-plugin-validation-20261208-172658-XXRH`, not in the repository; the script's credential scan reported clean.
+
+| Result | Checks |
+| --- | --- |
+| Pass (15) | validate-plugin-strict, validate-marketplace, marketplace-install, advisory-typosquat-blocked, advisory-legit-allowed, unrelated-untouched, hooks-no-error, **cc-timed-out-hook-does-not-block**, **cc-onfailure-block-blocks**, **advisory-deadline-allows**, **nonode-advisory-allows** (session-start warning present in the transcript), advisory-unscreened-allowed (old name), strict-unscreened-blocked, **strict-deadline-blocks**, invalid-policy-blocks |
+| Fail, script defect (3) | `nonode-strict-guard-blocks`: the guard did block (`linkvet blocked the command: strict mode is on and the LinkVet hook cannot run`), but the hook-error prefix names the command with escaped quotes and the grep stopped at the first quote. `mcp-check_link` and `inspect-skill`: the no-node session ran earlier with the same config, the MCP server failed without node, and Claude Code cached that failure for about 15 minutes, so the later sessions had no `check_link` tool. The skill still answered BS 75/100 for `electorn` through the bundled-script fallback. Fixed: the grep accepts escaped characters, and the no-node sessions now run last. |
+
+Since that run: advisory asks instead of allowing (check renamed `advisory-unscreened-asks`), new `advisory-unsupported-asks` and `strict-unsupported-blocks` checks, audit mode, and the review fixes. A re-run at the PR head is pending.
+
+The checks the script adds for this work:
 
 | Script check | What it shows |
 | --- | --- |

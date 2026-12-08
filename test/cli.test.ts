@@ -95,7 +95,15 @@ describe("hook", () => {
       stderr: () => {},
     });
     expect(unavailable).toBe(0);
-    expect(output).toEqual("command" in payload("") ? ['{"permission":"allow"}\n'] : []);
+    if ("command" in payload("")) {
+      expect(output).toEqual(['{"permission":"allow"}\n']);
+    } else {
+      // Claude Code hides stderr from a hook that exits 0, so the warning travels as systemMessage.
+      expect(output).toHaveLength(1);
+      const response = JSON.parse(output[0]!) as Record<string, unknown>;
+      expect(Object.keys(response)).toEqual(["systemMessage"]);
+      expect(String(response.systemMessage)).toContain("SCAN_FAILED");
+    }
   });
   it("returns Cursor allow JSON when a Cursor-shaped payload cannot be parsed", async () => {
     const output: string[] = [];

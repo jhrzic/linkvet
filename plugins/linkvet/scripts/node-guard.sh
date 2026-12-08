@@ -18,23 +18,33 @@
 
 MIN_NODE_MAJOR=20
 event="${1:-}"
-here=$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd)
+# Only shell built-ins below (apart from `node` itself), so a hook PATH without
+# tr, sed or dirname cannot change the outcome.
+case "$0" in
+  */*) here="${0%/*}" ;;
+  *) here="." ;;
+esac
 root="${here%/scripts}"
+[ "$root" = "$here" ] && root="$here/.."
 
-lower_trim() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
+trim() {
+  t="$1"
+  t="${t#"${t%%[![:space:]]*}"}"
+  t="${t%"${t##*[![:space:]]}"}"
+  printf '%s' "$t"
+}
 
 # Same rule as plugin-env.mjs: the stricter of the plugin setting and LINKVET_HOOK_MODE
-# wins, and an unrecognised value counts as strict.
+# wins, and an unrecognised value counts as strict. Matching is case-insensitive.
 strict=0
-opt=$(lower_trim "${CLAUDE_PLUGIN_OPTION_STRICT_MODE:-}")
+opt=$(trim "${CLAUDE_PLUGIN_OPTION_STRICT_MODE:-}")
 case "$opt" in
-  "" | false | 0) ;;
-  true | 1) strict=1 ;;
+  "" | [Ff][Aa][Ll][Ss][Ee] | 0) ;;
   *) strict=1 ;;
 esac
-env_mode=$(lower_trim "${LINKVET_HOOK_MODE:-}")
+env_mode=$(trim "${LINKVET_HOOK_MODE:-}")
 case "$env_mode" in
-  "" | advisory) ;;
+  "" | [Aa][Dd][Vv][Ii][Ss][Oo][Rr][Yy] | [Aa][Uu][Dd][Ii][Tt]) ;;
   *) strict=1 ;;
 esac
 
@@ -56,6 +66,7 @@ case "$event" in
     [ -z "$problem" ] && exit 0
     msg="LinkVet hook is inactive: $problem. Bash commands are not screened until Node.js $MIN_NODE_MAJOR or later is installed and on PATH."
     [ "$strict" = 1 ] && msg="$msg Strict mode is on, so every Bash command will be blocked until this is fixed."
+    msg="$msg\\nlinkvet status: SCAN_FAILED"
     printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$msg" "$msg"
     exit 0
     ;;

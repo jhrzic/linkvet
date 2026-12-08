@@ -49,10 +49,21 @@ describe("plugin manifests", () => {
 describe("plugin hook settings", () => {
   it("maps the strict_mode toggle to a hook mode", () => {
     expect(strictModeToMode("true")).toBe("enforce");
-    expect(strictModeToMode("false")).toBe("advisory");
+    // Off is no preference, so audit_only or LINKVET_HOOK_MODE can apply.
+    expect(strictModeToMode("false")).toBeUndefined();
     expect(strictModeToMode(undefined)).toBeUndefined();
     expect(strictModeToMode("yes")).toBe("yes");
     expect(strictModeToMode("TRUE")).toBe("enforce");
+  });
+
+  it("maps audit_only to audit, and lets strict mode or the environment override it", () => {
+    expect(hookArgs({ CLAUDE_PLUGIN_OPTION_AUDIT_ONLY: "true" })).toEqual(["node", "linkvet", "hook", "--mode", "audit"]);
+    expect(hookArgs({ CLAUDE_PLUGIN_OPTION_AUDIT_ONLY: "true", CLAUDE_PLUGIN_OPTION_STRICT_MODE: "false" })).toEqual(["node", "linkvet", "hook", "--mode", "audit"]);
+    expect(hookArgs({ CLAUDE_PLUGIN_OPTION_AUDIT_ONLY: "true", CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" })).toEqual(["node", "linkvet", "hook", "--mode", "enforce"]);
+    expect(hookArgs({ CLAUDE_PLUGIN_OPTION_AUDIT_ONLY: "true", LINKVET_HOOK_MODE: "advisory" })).toEqual(["node", "linkvet", "hook", "--mode", "advisory"]);
+    expect(hookArgs({ CLAUDE_PLUGIN_OPTION_AUDIT_ONLY: "maybe" })).toEqual(["node", "linkvet", "hook", "--mode", "maybe"]);
+    expect(failsClosed("hook", { CLAUDE_PLUGIN_OPTION_AUDIT_ONLY: "true" })).toBe(false);
+    expect(failsClosed("hook", { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "false" })).toBe(false);
   });
 
   it("keeps the stricter of the plugin setting and the environment", () => {

@@ -19,13 +19,38 @@ From the Claude Code hooks reference (code.claude.com/docs/en/hooks, read 8 Dece
 
 The plugin registers its screening hook with `"timeout": 90` and without `onFailure`. `onFailure` is a fixed setting in `hooks.json`, so it cannot follow the plugin's `strict_mode` option. Setting it would make advisory installs block every Bash command whenever Node is missing, which advisory mode promises not to do. The live validation script records what the installed Claude Code version actually does with a timed-out hook, with and without `onFailure: "block"` (checks `cc-timed-out-hook-does-not-block` and `cc-onfailure-block-blocks`).
 
+## Modes and what each state means
+
+Decision (John, 8 December 2026): strict mode fails closed on package managers LinkVet cannot inspect, such as `apt-get` and `brew`, for v0.2.0-beta.1. Strict mode must never treat a warning as security verification.
+
+| State | Meaning | audit (`audit_only`) | advisory (default) | enforce (`strict_mode`) |
+| --- | --- | --- | --- | --- |
+| Supported and scanned, clean | LinkVet checked the target and found nothing at the warn level. | Allow | Allow | Allow |
+| Scanned, `WARN` | Checked; suspicious (25 to 59). | Allow, report | Allow with a visible warning (block with `block_on=suspicious`) | Same as advisory |
+| Scanned, `HIGH_RISK` | Checked; 60 or more. | Allow, report | **Blocked** | **Blocked** |
+| Supported, `SCAN_FAILED` | A check LinkVet supports failed, timed out or ran out of the shared deadline. | Allow, report | Allow with a visible warning | **Blocked: not assessed** |
+| Unsupported, `NOT_COVERED` | An install, clone or remote script LinkVet recognises but cannot assess: unsupported package managers, wrappers, substitutions, encoded scripts. | Allow, report "ran unscanned" | **Ask**: the user must approve; the prompt says it was not assessed | **Blocked: not assessed** |
+| `UNKNOWN` | The hook payload could not be read. | Allow | Allow with a visible warning | **Blocked** |
+| Approved without scan | The user approved an advisory ask. LinkVet did not verify it. | n/a | Runs; the message says it was not verified as safe | Never: strict does not ask |
+| Not an install | Not a clone, install or remote script. | Allow, silent | Allow, silent | Allow, silent |
+
+Every block for `NOT_COVERED` or `SCAN_FAILED` says: "This does not mean it is malicious: LinkVet cannot assess it, so it was not verified as safe."
+
+How the answer reaches the user:
+
+- Block: exit 2, reason on stderr (Claude Code shows it to Claude and the user).
+- Ask: exit 0 with `{"hookSpecificOutput": {"permissionDecision": "ask", ...}}`. Claude Code shows the reason in the permission prompt, labelled `[plugin:linkvet]`. In a `-p` run where no one can answer, the hooks reference says Claude Code denies the call and gives Claude the reason. Whether `--permission-mode bypassPermissions` skips a hook's ask is not stated there; the live script records what happens (`advisory-unscreened-asks`). When several hooks disagree, deny beats ask beats allow.
+- Warning: exit 0 with `{"systemMessage": ...}`. Claude Code does not show stderr from a hook that exits 0, so before this change advisory warnings were effectively silent.
+- Cursor: `{"permission": "deny" | "ask" | "allow"}`.
+
 ## Aggregate screening deadline
 
 All targets in one Bash command share one budget: 60 s by default, `LINKVET_HOOK_DEADLINE_MS` from 1 to 80000. An invalid value blocks every command.
 
-- Up to four targets are checked at a time. Each check races the same deadline. Outbound requests, DNS lookups and TLS probes are cut off when the budget is spent, and a check that ignores cancellation is abandoned.
+- Up to four targets are checked at a time. Each check races the same deadline. Outbound requests are aborted when the budget is spent. A DNS lookup or TLS probe in flight cannot be cancelled from the hook; it is abandoned, and the hook process exits as soon as it has answered, which ends it.
 - A target still running when the budget ends is `SCAN_FAILED` (timed out): advisory allows with a warning, enforce blocks.
-- The plugin entry point has a separate 85 s watchdog. If anything still holds the process (stdin never closing, a hung import), the watchdog answers on its own: block in strict mode, allow in advisory. Once the hook has answered, the process exits explicitly so an abandoned socket cannot keep it alive past 90 s.
+- Rule files load synchronously, a few milliseconds per target, so they cannot be cut off mid-load; this is bounded by the size of `rules/`.
+- The plugin entry point has a separate 85 s watchdog, kept referenced so Node cannot exit early without an answer. If anything still holds the process (stdin never closing, a hung import), the watchdog answers on its own: block in strict mode, allow in advisory. Once the hook has answered, the process exits explicitly so an abandoned socket cannot keep it alive past 90 s.
 - The 90 s hook timeout leaves 30 s over the default budget and 5 s over the watchdog for Node start-up and exit.
 
 What is not covered: if the operating system stalls the process for more than 90 s, or Claude Code kills the hook for another reason, Claude Code runs the command (see the table above).
@@ -47,7 +72,7 @@ Every hook message ends with `linkvet status: <STATUS>`.
 
 `test/coverage-matrix.test.ts` is the regression matrix. Each row is a harmless command and the class the hook must give it: screened, `NOT_COVERED`, or ignored.
 
-Now reported as `NOT_COVERED` (they passed silently before this change):
+Now reported as `NOT_COVERED` (they passed silently before this change; the matrix has 72 `not_covered` rows in all):
 
 - `sh -c "$(curl …)"` and `bash <(curl …)`
 - a downloaded file run by a later command: `curl -o i.sh URL && sh i.sh`, `curl -O …; bash install.sh`, `wget URL && ./install.sh`
@@ -58,7 +83,9 @@ Now reported as `NOT_COVERED` (they passed silently before this change):
 - `npm exec`, `npm x`, `npm create`, `npm init <pkg>`, `yarn global add`, `bun x`, `deno run npm:`
 - package managers LinkVet does not query: `apt`, `apt-get`, `aptitude`, `yum`, `dnf`, `zypper`, `apk add`, `pacman -S`, `brew`, `port`, `snap`, `flatpak`, `choco`, `winget`, `scoop`, `nuget`, `conda`, `mamba`, `micromamba`, `composer require`, `dotnet add package`, `dotnet tool install`, `gem`, `cargo`, `go install`, `gh repo clone`, `uvx`, `pipx`, `uv add`, `poetry add` (the last nine were already covered)
 
-Known gaps. These run code or fetch packages and the hook says nothing, in both modes:
+Bypass attempts in the matrix (`bypass` group, 35 rows): aliases (`alias ni='npm install'`), shell functions and `{ ...; }` groups, `if ...; then`, chaining with `&&`, `||`, `;`, `&` and newlines (screened), `sudo` with options, `sudo env`, `sudo sh -c`, `doas`, `su -c`, `script -c`, `exec`, `builtin`, `timeout`, `stdbuf`, `ionice`, `nice`, options before the verb (`apt-get -y install`, `apt-get -o … install`, `conda -y install`), environment prefixes, `curl -o/path` with the value attached, `bash < downloaded.sh`, and a command name from `$(...)` followed by options.
+
+Known gaps. These run code or fetch packages and the hook says nothing, in every mode:
 
 | Command shape | Why |
 | --- | --- |
@@ -67,7 +94,8 @@ Known gaps. These run code or fetch packages and the hook says nothing, in both 
 | `npm install`, `npm ci`, `pip install -r requirements.txt`, `pip install -e .` | Manifest or lockfile installs; dependencies are not read. |
 | `python -c "subprocess.run(['pip', 'install', 'x'])"` | Argument lists inside code are not parsed. |
 | `curl -o a.sh URL && mv a.sh b.sh && sh b.sh` | The download is renamed before it runs. |
-| Aliases, shell functions, and variables set in an earlier Bash call | The hook sees one command string, not the shell's state. |
+| Aliases, shell functions, and variables set in an earlier Bash call or a shell profile (`ni lodash`) | The hook sees one command string, not the shell's state. |
+| `a=npm; b=install; $a $b lodash` | Command and verb both come from variables; flagging every `$X $Y` would block ordinary commands. |
 | Commands run by tools other than Bash (MCP tools, other plugins, file edits that a later build executes) | The hook matches the Bash tool only. |
 
 Coverage is not measured against the accuracy benchmark in `bench/`; that benchmark scores verdicts, not shell parsing, and was not changed here.
@@ -77,6 +105,8 @@ Coverage is not measured against the accuracy benchmark in `bench/`; that benchm
 Question from the hardening brief: can the plugin report or prevent an inactive security hook without an additional trusted enforcement mechanism? Answer: it can report some cases and, in strict mode, prevent a few. It cannot make itself fail-closed.
 
 The plugin adds `scripts/node-guard.sh`, a POSIX `sh` script that needs no Node:
+
+Future support for package managers is designed in [ADAPTERS.md](ADAPTERS.md).
 
 - `SessionStart`: if `node` is missing, older than 20, or the bundled runtime is missing, it shows a warning to the user (`systemMessage`) and to Claude (`additionalContext`). It never blocks.
 - `PreToolUse` on Bash, beside the main hook: in strict mode (`strict_mode`, or `LINKVET_HOOK_MODE` set to anything but `advisory`) it blocks every Bash command while one of those conditions holds. In advisory mode it exits 0 silently.

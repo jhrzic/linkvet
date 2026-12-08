@@ -159,7 +159,7 @@ Check a link before you clone, install, or trust it.
 Usage
   ${PRODUCT_NAME} <link>
   ${PRODUCT_NAME} mcp
-  ${PRODUCT_NAME} hook [--mode advisory|enforce] [--block high|suspicious]
+  ${PRODUCT_NAME} hook [--mode audit|advisory|enforce] [--block high|suspicious]
   ${PRODUCT_NAME} rules
 
 Examples
@@ -175,16 +175,19 @@ Options
   --report-dir <dir>     Packet directory (default ${REPORT_DIR})
   --rules <dir>          Rules directory (default: the shipped pack)
   --timeout <ms>         Per-request timeout
-  --mode <mode>          Hook only. advisory (default) or enforce
+  --mode <mode>          Hook only. audit, advisory (default) or enforce
   --block <level>        Hook only. Block at high (default) or suspicious
   -h, --help             Show this help
   --version              Print the version
 
 Hook
-  advisory (default) blocks a screened target at the block threshold and
-  allows the command when parsing fails, the check errors or times out, or
-  nothing could be screened. enforce denies a recognised install or clone in
-  those cases, and denies a malformed payload. Other commands are allowed.
+  advisory (default) blocks a screened target at the block threshold, asks
+  the user to approve an install or clone it cannot screen, and warns and
+  allows when parsing fails or the check errors or times out. enforce denies
+  a recognised install or clone in all of those cases, and denies a
+  malformed payload. audit reports everything and blocks nothing. A block
+  for an unscreened install means LinkVet could not assess it, not that it
+  is malicious. Other commands are allowed in every mode.
   ${envVar("HOOK_MODE")} and ${envVar("HOOK_BLOCK")} set the same values. Flags win.
   All targets in one command share one screening deadline, 60 s by default
   (${envVar("HOOK_DEADLINE_MS")}, at most 80000). A target still running when it

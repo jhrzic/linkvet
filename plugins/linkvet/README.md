@@ -36,13 +36,14 @@ Claude Code asks for these when the plugin is enabled. Change them later with `/
 
 | Setting | Default | Effect |
 | --- | --- | --- |
-| `strict_mode` | off | Off (advisory): block only screened targets at the block level; allow when a check fails, times out, or cannot run. On (enforce): also block a recognised install or clone when the check fails or times out, when the command shape cannot be screened (a subshell, `npm --prefix x install foo`), and when the hook payload is malformed. |
+| `strict_mode` | off | Off (advisory): block screened targets at the block level, ask you to approve an install or clone LinkVet cannot screen (an unsupported package manager such as `apt-get` or `brew`, a subshell, `npm --prefix x install foo`), and warn when a check fails or times out. On (enforce): block all of those instead, and block a malformed hook payload. A block for an unscreened install means LinkVet could not assess it, not that it is malicious. |
+| `audit_only` | off | Report findings, including installs that ran unscanned, without blocking or asking. `strict_mode` or `LINKVET_HOOK_MODE=advisory`/`enforce` overrides it. |
 | `block_on` | `high` | `high` blocks BS verdicts (risk 60+). `suspicious` also blocks suspicious verdicts (risk 25+), which blocks more real packages. |
 | `github_token` | empty | Optional, sensitive: Claude Code masks it and keeps it out of `settings.json`, in the system credential store where one is available. A GitHub token with no scopes raises GitHub's API rate limit and enables the stargazer sample. It is sent only to `api.github.com`. |
 
 If `LINKVET_HOOK_MODE` or `LINKVET_HOOK_BLOCK` is already set in the environment, for example by an administrator, the plugin uses whichever of the two values is stricter. An unrecognised value blocks the command instead of falling back to advisory.
 
-Advisory mode does not block on a failed check, so a GitHub or registry outage does not stop every clone. Turn on strict mode when an agent installs untrusted packages unattended.
+Advisory mode does not block on a failed check, so a GitHub or registry outage does not stop every clone; it shows a warning instead. Turn on strict mode when an agent installs untrusted packages unattended. In a `claude -p` run nobody can answer an approval prompt, so Claude Code refuses an advisory ask there. The states and modes are tabled in [SECURITY-LIMITATIONS.md](https://github.com/jhrzic/linkvet/blob/main/docs/claude-integration/SECURITY-LIMITATIONS.md).
 
 ### Credentials
 
@@ -62,7 +63,7 @@ What is sent is the target itself (a package name, a repository path, or a URL),
 
 ## Limits
 
-- Strict mode is not a full shell parser. It fails closed on install and clone shapes the hook recognises but cannot screen. Package managers this version does not query (`brew`, `cargo`, `go install`, `apt-get`, `conda`, `composer`, `dotnet add package`, `npm exec`, `deno run npm:` and others) are blocked in strict mode and allowed with a warning in advisory mode. The full list of forms, and the ones LinkVet does not see at all, is in SECURITY-LIMITATIONS.md.
+- Strict mode is not a full shell parser. It fails closed on install and clone shapes the hook recognises but cannot screen. Package managers this version does not query (`brew`, `cargo`, `go install`, `apt-get`, `conda`, `composer`, `dotnet add package`, `npm exec`, `deno run npm:` and others) are blocked in strict mode and need your approval in advisory mode. The full list of forms, and the ones LinkVet does not see at all, is in SECURITY-LIMITATIONS.md.
 - If `node` is missing from `PATH`, the screening hook cannot start, and Claude Code runs the command without a LinkVet check. The runtime guard reports this at session start in both modes, and in strict mode blocks Bash commands until Node is back. The guard needs `sh`; where Claude Code cannot start it (PowerShell-only Windows, for example) nothing reports or blocks. A hook that is disabled, removed, or killed by its timeout also lets the command run. For protection that does not depend on the plugin, see [SECURITY-LIMITATIONS.md](https://github.com/jhrzic/linkvet/blob/main/docs/claude-integration/SECURITY-LIMITATIONS.md).
 - `LINKVET_HOOK_DEADLINE_MS` changes the screening budget (1 to 80000 ms). An invalid value blocks every command.
 - The bundled runtime is generated from this repository's `src/` by `npm run build:plugin`, and CI fails if the committed copy differs.
