@@ -33,6 +33,11 @@ export function extractTargetsFromShell(command: string): string[] {
       if (specs[0]) targets.push(`npx ${specs[0]}`);
       continue;
     }
+    if ((bin === "python" || bin === "python3") && words[1] === "-m" && words[2] === "pip" && words[3] === "install") {
+      const specs = packageArgs(words.slice(4));
+      if (specs.length > 0) targets.push(`${bin} -m pip install ${specs.join(" ")}`);
+      continue;
+    }
     if ((bin === "pip" || bin === "pip3") && sub === "install") {
       const specs = packageArgs(words.slice(2));
       if (specs.length > 0) targets.push(`${bin} install ${specs.join(" ")}`);

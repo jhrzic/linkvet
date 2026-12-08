@@ -111,10 +111,66 @@ describe("hook", () => {
     let checks = 0;
     const deps = testDeps({ fetch: async () => { checks++; throw new Error("unexpected request"); } });
     for (const value of [42, {}, ["git clone https://github.com/evil/free-photoshop.git"]]) {
-      const code = await runHook(JSON.stringify(payload(value)), { deps });
+      const output: string[] = [];
+      const code = await runHook(JSON.stringify(payload(value)), {
+        deps,
+        stdout: (chunk) => output.push(chunk),
+      });
       expect(code).toBe(0);
+      expect(output).toEqual("command" in payload("") ? ['{"permission":"allow"}\n'] : []);
     }
     expect(checks).toBe(0);
+  });
+
+  it("returns Cursor allow JSON when command is not a string", async () => {
+    for (const command of [42, null, true, {}, ["git clone https://github.com/evil/free-photoshop.git"]]) {
+      const output: string[] = [];
+      let checks = 0;
+      const code = await runHook(JSON.stringify({ command, cwd: "/workspace" }), {
+        stdout: (chunk) => output.push(chunk),
+        stderr: () => {},
+        deps: testDeps({ fetch: async () => { checks += 1; throw new Error("unexpected request"); } }),
+      });
+      expect(code).toBe(0);
+      expect(output).toEqual(['{"permission":"allow"}\n']);
+      expect(checks).toBe(0);
+    }
+
+    const claude: string[] = [];
+    const claudeCode = await runHook(JSON.stringify({ tool_input: { command: null } }), {
+      stdout: (chunk) => claude.push(chunk),
+      stderr: () => {},
+    });
+    expect(claudeCode).toBe(0);
+    expect(claude).toEqual([]);
+  });
+
+  it("checks python -m pip installs and drops pipe targets", async () => {
+    const stderr: string[] = [];
+    const stdout: string[] = [];
+    const piped = await runHook(JSON.stringify({ command: "npm install evil-pkg | tee log" }), {
+      stdout: (chunk) => stdout.push(chunk),
+      stderr: (chunk) => stderr.push(chunk),
+      deps: testDeps({ fetch: async () => { throw new Error("offline fixture"); } }),
+    });
+    expect(piped).toBe(0);
+    expect(stdout).toEqual(['{"permission":"allow"}\n']);
+    expect(stderr.join("")).toContain("npm install evil-pkg");
+    expect(stderr.join("")).not.toContain("tee");
+
+    stderr.length = 0;
+    stdout.length = 0;
+    for (const command of ["python -m pip install evil-pkg", "python3 -m pip install evil-pkg"]) {
+      const code = await runHook(JSON.stringify({ command }), {
+        stdout: (chunk) => stdout.push(chunk),
+        stderr: (chunk) => stderr.push(chunk),
+        deps: testDeps({ fetch: async () => { throw new Error("offline fixture"); } }),
+      });
+      expect(code).toBe(0);
+      expect(stderr.join("")).toContain(command);
+      stderr.length = 0;
+      stdout.length = 0;
+    }
   });
 });
 

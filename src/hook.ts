@@ -25,7 +25,8 @@ export async function runHook(stdin: string, options: HookOptions = {}): Promise
     const claudeCommand = [payload.tool_input?.command, payload.tool_input?.cmd]
       .find((value): value is string => typeof value === "string" && value !== "");
     command = claudeCommand || (typeof payload.command === "string" ? payload.command : "");
-    cursor = typeof payload.command === "string" && !claudeCommand;
+    // Cursor always needs a permission object. A top-level command that is not text is still a Cursor payload.
+    cursor = !claudeCommand && (typeof payload.command === "string" || isCursorShellPayload(stdin));
   } catch {
     stderr(`${PRODUCT_NAME} hook: could not parse stdin, allowing the command\n`);
     if (isCursorShellPayload(stdin)) {

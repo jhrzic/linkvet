@@ -160,9 +160,9 @@ Cursor, after the package is published:
 
 From a checkout, the same server is `node dist/cli.js mcp`. The tool is `check_link` and takes `{ "link": "..." }`. The same JSON report comes back. The server does not print a banner on stdout.
 
-Claude Code can block a high-risk `git clone` or `npm install` before the command runs. `examples/claude-code-settings.json` points the Bash PreToolUse hook at `linkvet hook`. Exit 2 blocks. A transport failure does not block, so a GitHub outage does not freeze every clone. `npm test` and `npm ci` are left alone.
+Claude Code can block a high-risk `git clone`, `npm install`, or `pip install` before the command runs. `python -m pip install` and `python3 -m pip install` are checked the same way as `pip install`. `examples/claude-code-settings.json` points the Bash PreToolUse hook at `linkvet hook`. Exit 2 blocks. A transport failure does not block, so a GitHub outage does not freeze every clone. `npm test` and `npm ci` are left alone. A pipe, redirect, or background operator ends the package list, so `npm install some-pkg | tee log` and `npm install some-pkg > log 2>&1` check `some-pkg` only. Quoted names such as `"left|right"` stay intact.
 
-For Cursor, merge the settings in [`examples/cursor-hooks.json`](examples/cursor-hooks.json) into `.cursor/hooks.json`. Its `beforeShellExecution` hook runs the same `linkvet hook` command, reading Cursor's top-level `command` field and returning an `allow` or `deny` permission response. Install LinkVet on your PATH first. A high-risk target exits 2 to block the command; unrelated commands and transport failures are allowed as above.
+For Cursor, merge the settings in [`examples/cursor-hooks.json`](examples/cursor-hooks.json) into `.cursor/hooks.json`. Its `beforeShellExecution` hook runs the same `linkvet hook` command, reading Cursor's top-level `command` field and returning an `allow` or `deny` permission response. Install LinkVet on your PATH first. A high-risk target exits 2 to block the command; unrelated commands and transport failures are allowed as above. When `command` is present but not text, the hook still returns `{"permission":"allow"}` and leaves that command unscanned.
 
 ## What LinkVet does not do
 
