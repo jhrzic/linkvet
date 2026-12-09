@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0-beta.1
+
 - The shell hook now flags more remote-script runs it used to miss in every mode: a downloaded file run after `cd` into its folder (`curl -o /tmp/i.sh … && cd /tmp && sh i.sh`), and stdin piped to an interpreter with a flag that does not supply the program (`| bash -e`, `| sh -p`, `| python3 -E`, `| perl -p`). `python3 -m pip install "$PKG"` is `NOT_COVERED` like `pip install "$PKG"`. A rule file that is not a regular file (a FIFO, for example) is refused instead of read. The plugin's Node guard treats an invalid `audit_only` value as strict.
 - The shell hook reports `NOT_COVERED` for a command substitution in a leading assignment (`FOO="$(…)" npm install lodash`), which runs a command the hook does not screen. A `+name` word after `python3` or another interpreter is read as a script file, not an option, so `… | python3 +script.py` is no longer reported as stdin-fed.
 - The shell hook screens all targets of one command against a single shared deadline, 60 s by default, set with `LINKVET_HOOK_DEADLINE_MS` (1 to 80000; an invalid value blocks). Targets run up to four at a time. When the budget runs out, one abort signal cancels requests and TLS probes (their sockets are destroyed) and rejects pending DNS lookups; a system lookup that cannot be cancelled is dropped and ends when the hook process exits. A late answer cannot change a verdict already settled. A target still running then counts as a failed check: advisory allows with a warning, enforce blocks. Before this, each target used its own per-request timeouts in sequence, so a long install list could run past the plugin's 90 s hook timeout, and Claude Code runs the command when a hook times out.
