@@ -3,183 +3,254 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>__DISPLAY__ — check a link before you trust it</title>
-    <meta name="description" content="__DISPLAY__ checks any link (a GitHub repo, website, npm/PyPI package, install command or social video) and tells you in plain English whether it's legit, suspicious or BS, with the evidence." />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <title>__DISPLAY__ — supply-chain checks for developers and AI coding agents</title>
+    <meta name="description" content="__DISPLAY__ checks a GitHub repo, npm or PyPI package, install command or URL before you or your coding agent clone or install it. Plain-English verdict with evidence. Open source, MIT." />
+    <link rel="canonical" href="__SITE__/" />
+    <link rel="icon" href="__BASE__favicon.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#12140f" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="__DISPLAY__" />
+    <meta property="og:title" content="__DISPLAY__ — check the link before your agent installs it" />
+    <meta property="og:description" content="Screens git clone, npm, pip and curl | bash targets before they run. A plain-English verdict with evidence. Nothing is cloned, installed or executed." />
+    <meta property="og:url" content="__SITE__/" />
+    <meta property="og:image" content="__SITE__/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="__DISPLAY__ blocking npm install crossenv with a risk score of 75 out of 100." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="__DISPLAY__ — check the link before your agent installs it" />
+    <meta name="twitter:description" content="Supply-chain checks for developers and AI coding agents. Open source, MIT." />
+    <meta name="twitter:image" content="__SITE__/og.png" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "__DISPLAY__",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "macOS, Linux, Windows (Node.js 20+)",
+        "softwareVersion": "__VERSION__",
+        "license": "https://opensource.org/licenses/MIT",
+        "url": "__SITE__/",
+        "codeRepository": "__REPO__",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+      }
+    </script>
     <style>
-      :root { color-scheme: dark; --bg: #12140f; --ink: #f4f1e6; --muted: #b7b2a3; --line: #2a2e24; --accent: #e2ff57; --bad: #ff8d7a; --ok: #b6f2a2; }
+      :root { color-scheme: dark; --bg: #12140f; --panel: #0c0e0a; --ink: #f4f1e6; --muted: #b7b2a3; --line: #2a2e24; --accent: #e2ff57; --bad: #ff8d7a; --warn: #ffd27a; --ok: #b6f2a2;
+        --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
       * { box-sizing: border-box; }
       html { scroll-behavior: smooth; }
-      body { margin: 0; background: var(--bg); color: var(--ink); font-family: "IBM Plex Sans", "DejaVu Sans", sans-serif; font-size: 17px; line-height: 1.5; }
-      a { color: inherit; }
-      header, main, footer { width: min(980px, calc(100% - 32px)); margin: 0 auto; }
-      header { display: flex; justify-content: space-between; align-items: center; padding: 22px 0; }
-      .mark { font-weight: 600; letter-spacing: -0.03em; text-decoration: none; }
-      nav { display: flex; gap: 18px; }
-      nav a { color: var(--muted); text-decoration: none; }
+      @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+      body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 17px; line-height: 1.55; }
+      a { color: inherit; text-underline-offset: 3px; }
+      a:focus-visible, .button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+      .skip { position: absolute; left: -999px; }
+      .skip:focus { left: 16px; top: 12px; background: var(--accent); color: #16180f; padding: 6px 10px; border-radius: 8px; }
+      header, main, footer { width: min(1040px, calc(100% - 32px)); margin: 0 auto; }
+      header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 22px 0; }
+      .mark { font-weight: 650; letter-spacing: -0.03em; text-decoration: none; font-size: 19px; }
+      .mark span { color: var(--accent); }
+      nav { display: flex; flex-wrap: wrap; gap: 6px 18px; }
+      nav a { color: var(--muted); text-decoration: none; font-size: 15px; }
       nav a:hover { color: var(--ink); }
-      .hero { padding: 28px 0 8px; }
-      .eyebrow { color: var(--accent); font-family: "IBM Plex Mono", monospace; font-size: 13px; margin: 0 0 12px; }
-      h1 { font-size: clamp(40px, 7vw, 68px); line-height: 0.98; letter-spacing: -0.045em; margin: 0 0 16px; font-weight: 600; }
-      h2 { font-size: 28px; letter-spacing: -0.03em; margin: 0 0 12px; }
-      .lede { font-size: 20px; max-width: 40rem; margin: 0 0 18px; }
-      .cmd, pre { background: #0c0e0a; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; overflow: auto; font-family: "IBM Plex Mono", "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 14px; }
-      .cmd { white-space: pre-wrap; word-break: break-word; }
-      .term { background: #0c100e; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; margin: 28px 0 8px; }
-      .term-bar { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; background: #1c221e; color: #c6cec6; font-family: "IBM Plex Mono", "JetBrains Mono", monospace; font-size: 12px; }
-      .term-bar i { width: 11px; height: 11px; border-radius: 50%; display: block; }
-      .term-bar i:nth-child(1) { background: #ff5f56; }
-      .term-bar i:nth-child(2) { background: #ffbd2e; }
-      .term-bar i:nth-child(3) { background: #27c93f; }
-      .term-bar em { margin-left: 8px; font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .term pre { margin: 0; border: 0; border-radius: 0; background: transparent; padding: 16px 18px 18px; white-space: pre-wrap; word-break: break-word; font-size: 13.5px; line-height: 1.55; }
-      .term .ok { color: var(--ok); }
-      .term .bad { color: var(--bad); }
-      .term .dim { color: #8a948c; }
-      h1 { text-wrap: balance; }
-      .fine, figcaption, footer { color: var(--muted); }
-      figcaption { font-size: 14px; margin: -4px 0 8px; }
-      section { padding: 36px 0 8px; }
-      .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
-      article { border-top: 1px solid var(--line); padding-top: 12px; }
+      .hero { padding: 36px 0 12px; display: grid; grid-template-columns: 1.05fr 1fr; gap: 36px; align-items: center; }
+      .hero > *, .two > *, .tabs > *, .grid > *, .links > * { min-width: 0; }
+      .eyebrow { color: var(--accent); font-family: var(--mono); font-size: 13px; margin: 0 0 14px; letter-spacing: 0.02em; }
+      h1 { font-size: clamp(38px, 6vw, 62px); line-height: 1.0; letter-spacing: -0.045em; margin: 0 0 18px; font-weight: 650; text-wrap: balance; }
+      h2 { font-size: clamp(24px, 3.2vw, 30px); letter-spacing: -0.03em; margin: 0 0 12px; line-height: 1.15; }
       h3 { margin: 0 0 8px; font-size: 18px; }
-      article p, section > p { margin: 0 0 12px; color: var(--muted); }
-      .bands { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+      .lede { font-size: 19px; margin: 0 0 20px; color: #e5e1d4; }
+      .muted, .fine, figcaption, footer { color: var(--muted); }
+      .fine { font-size: 14px; }
+      .cmd, pre { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; overflow: auto; font-family: var(--mono); font-size: 14px; margin: 0 0 12px; }
+      .cmd { white-space: pre-wrap; word-break: break-word; }
+      .cmd .p { color: var(--muted); user-select: none; }
+      .ctas { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0 10px; }
+      .button { display: inline-flex; align-items: center; gap: 8px; background: var(--accent); color: #16180f; text-decoration: none; font-weight: 600; padding: 10px 16px; border-radius: 999px; }
+      .button.quiet { background: transparent; color: var(--ink); border: 1px solid #454b3b; }
+      .button.quiet:hover { border-color: var(--muted); }
+      .term { background: #0c100e; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; margin: 0 0 8px; box-shadow: 0 18px 50px rgba(0,0,0,0.35); }
+      .term-bar { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; background: #1c221e; color: #c6cec6; font-family: var(--mono); font-size: 12px; }
+      .term-bar i { width: 11px; height: 11px; border-radius: 50%; display: block; flex: none; }
+      .term-bar i:nth-child(1) { background: #ff5f56; } .term-bar i:nth-child(2) { background: #ffbd2e; } .term-bar i:nth-child(3) { background: #27c93f; }
+      .term-bar em { margin-left: 8px; font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .term pre { margin: 0; border: 0; border-radius: 0; background: transparent; padding: 16px 18px 18px; white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.55; }
+      .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); } .dim { color: #8a948c; } .acc { color: var(--accent); }
+      figcaption { font-size: 14px; margin: 4px 0 0; }
+      section { padding: 52px 0 8px; }
+      .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+      .two { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+      article { border-top: 1px solid var(--line); padding-top: 14px; }
+      article p, section > p, .two p { margin: 0 0 12px; color: var(--muted); }
+      ul.list { margin: 0; padding-left: 20px; color: var(--muted); }
+      ul.list li { margin: 0 0 8px; }
+      ul.list strong { color: var(--ink); font-weight: 600; }
+      .yes li::marker { content: "✓  "; color: var(--ok); }
+      .no li::marker { content: "✕  "; color: var(--bad); }
+      .bands { list-style: none; padding: 0; margin: 0 0 14px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
       .bands li { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
-      .bands strong { font-family: "IBM Plex Mono", monospace; font-size: 14px; }
+      .bands strong { font-family: var(--mono); font-size: 14px; }
       .bands span { font-size: 15px; line-height: 1.35; }
+      .tabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
+      .card { border: 1px solid var(--line); border-radius: 14px; padding: 18px; background: rgba(255,255,255,0.015); }
+      .card h3 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+      .card h3 small { font-family: var(--mono); font-size: 12px; color: var(--muted); font-weight: 400; }
+      .card p { color: var(--muted); margin: 0 0 10px; font-size: 15.5px; }
       table { width: 100%; border-collapse: collapse; font-size: 15px; }
-      th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+      th, td { text-align: left; padding: 9px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
       th { color: var(--muted); font-weight: 500; }
-      .ok { color: var(--ok); }
-      .bad { color: var(--bad); }
-      code { font-family: "IBM Plex Mono", monospace; font-size: 0.92em; }
-      .button { display: inline-block; background: var(--accent); color: #16180f; text-decoration: none; font-weight: 600; padding: 10px 14px; border-radius: 999px; margin-right: 8px; }
-      .button.quiet { background: transparent; color: var(--ink); border: 1px solid var(--line); }
-      footer { padding: 28px 0 48px; font-size: 14px; }
+      code { font-family: var(--mono); font-size: 0.9em; }
+      .callout { border-left: 3px solid var(--warn); padding: 4px 0 4px 16px; margin: 0 0 16px; }
+      .links { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+      .links a { display: block; border: 1px solid var(--line); border-radius: 12px; padding: 14px; text-decoration: none; }
+      .links a:hover { border-color: #454b3b; }
+      .links strong { display: block; margin-bottom: 4px; }
+      .links span { color: var(--muted); font-size: 14.5px; }
+      footer { padding: 52px 0 48px; font-size: 14px; border-top: 1px solid var(--line); margin-top: 52px; }
+      footer p { margin: 0 0 6px; }
       @media (max-width: 900px) {
-        .bands { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .hero, .two, .tabs { grid-template-columns: 1fr; }
+        .bands, .links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .grid { grid-template-columns: 1fr 1fr; }
       }
-      @media (max-width: 720px) {
-        .grid, .bands { grid-template-columns: 1fr; }
+      @media (max-width: 600px) {
+        .grid, .bands, .links { grid-template-columns: 1fr; }
         header { align-items: flex-start; flex-direction: column; gap: 10px; }
-        .term pre { font-size: 12.5px; }
+        .term pre { font-size: 12px; }
         td code { word-break: break-word; }
       }
     </style>
   </head>
   <body>
+    <a class="skip" href="#main">Skip to content</a>
     <header>
-      <a class="mark" href="__BASE__">__DISPLAY__</a>
-      <nav>
-        <a href="#checks">Checks</a>
-        <a href="#score">Score</a>
-        <a href="#results">Results</a>
+      <a class="mark" href="__BASE__">__DISPLAY__<span>.</span></a>
+      <nav aria-label="Main">
+        <a href="#checks">What it checks</a>
+        <a href="#install">Install</a>
+        <a href="#agents">Claude Code</a>
+        <a href="#limits">Limits</a>
+        <a href="#docs">Docs</a>
         <a href="__REPO__">GitHub</a>
       </nav>
     </header>
-    <main>
-      <section class="hero">
-        <p class="eyebrow">Devs, coding agents, and links from TikTok, Instagram, and YouTube</p>
-        <h1>Check the link before you clone it.</h1>
-        <p class="lede">__DISPLAY__ checks any link (a GitHub repo, website, npm/PyPI package, install command or social video) and tells you in plain English whether it's legit, suspicious or BS, with the evidence.</p>
-        <p>It is for developers and AI coding agents before they clone or install, and for anyone checking a link promoted on TikTok, Instagram, or YouTube. The check is aimed at fake-star repositories, malware forks, typosquats, and scam sites.</p>
-        <pre class="cmd"><code>npx __NAME__ https://github.com/vercel/next.js</code></pre>
-        <p class="fine">v0.1 beta. Nothing is cloned, installed, or executed.</p>
-      </section>
-      <div class="term" role="img" aria-label="__NAME__ reports no risk signals for vercel/next.js, risk 0 out of 100.">
-        <div class="term-bar"><i></i><i></i><i></i><em>__NAME__ https://github.com/vercel/next.js</em></div>
-        <pre>__NAME__ 0.1.0-beta.1
+    <main id="main">
+      <div class="hero">
+        <div>
+          <p class="eyebrow">Open-source supply-chain checks · v__VERSION__ public beta</p>
+          <h1>Check the link before your agent installs it.</h1>
+          <p class="lede">__DISPLAY__ looks at a GitHub repo, npm or PyPI package, install command or URL and tells you in plain English whether it is legit, suspicious or BS, with the evidence. Nothing is cloned, installed or executed.</p>
+          <pre class="cmd" aria-label="Run with npx"><code><span class="p">$ </span>npx __NAME__ "npm install crossenv"</code></pre>
+          <div class="ctas">
+            <a class="button" href="__REPO__">Star on GitHub</a>
+            <a class="button quiet" href="https://www.npmjs.com/package/__NAME__">View on npm</a>
+            <a class="button quiet" href="#agents">Add to Claude Code</a>
+          </div>
+          <p class="fine">MIT licensed. Node.js 20 or newer. A low score is a heuristic, never a guarantee.</p>
+        </div>
+        <figure style="margin:0">
+          <div class="term" role="img" aria-label="Claude Code's PreToolUse hook runs __NAME__ on npm install crossenv. __NAME__ blocks it with risk 75 out of 100 and exit code 2.">
+            <div class="term-bar"><i></i><i></i><i></i><em>Claude Code → Bash: npm install crossenv</em></div>
+            <pre><span class="dim"># PreToolUse hook, before the command runs</span>
+<span class="bad">__NAME__ blocked a high-risk target (75/100): crossenv</span>
 
-Target   https://github.com/vercel/next.js
-Kind     github
-Verdict  <span class="ok">No risk signals found (risk 0/100)</span>
-
-Summary
-  vercel/next.js looks legit (0/100). No risk signals fired.
-  This is a heuristic, not a guarantee.
-
-Evidence
-  <span class="dim">[info]</span> Files sampled
-         Read 8 text files from 70 tree entries.
-         Nothing was executed.
-  <span class="dim">[info]</span> Repository overview
-         Created 2016-10-05, 143937 stars.</pre>
+- package.typosquat: “crossenv” is edit distance 1
+  from “cross-env”. Confirm the name before installing.
+- package.security-holding: crossenv@0.0.2-security is
+  a security holding version. npm uses that version
+  when a name was taken down, usually after a malware
+  report.
+<span class="acc">__NAME__ status: HIGH_RISK</span>
+<span class="dim"># exit 2: Claude Code does not run the command</span></pre>
+          </div>
+          <figcaption>Real output from <code>__NAME__ hook</code> 0.2.0-beta.1, 9 December 2026, wrapped for width. Transcript: <a href="__REPO__/blob/main/docs/examples/hook-crossenv.txt">hook-crossenv.txt</a>.</figcaption>
+        </figure>
       </div>
-      <figcaption>Live run, 3 December 2026. The tree of next.js is sampled from the root. The note says so.</figcaption>
+
+      <section id="why">
+        <h2>Why it exists</h2>
+        <div class="two">
+          <p>Coding agents now run <code>git clone</code>, <code>npm install</code> and <code>curl | bash</code> on their own. One wrong letter in a package name, or a fork with bought stars, is enough to run someone else's install script on your machine.</p>
+          <p>__DISPLAY__ sits in front of those commands. It reads public metadata, scores what it finds, and stops the command when the score is at the block level. You see why, in short sentences, with links to the evidence.</p>
+        </div>
+      </section>
+
       <section id="checks">
-        <h2>What it looks at</h2>
+        <h2>What it checks</h2>
         <div class="grid">
           <article>
-            <h3>GitHub</h3>
-            <p>Age, install scripts, forks that drift from a popular parent, committed binaries, and release assets. Stargazer sampling needs <code>GITHUB_TOKEN</code>.</p>
-          </article>
-          <article>
-            <h3>The open web</h3>
-            <p>Domain age, TLS, redirect chains, and hostnames that fold into a known brand. Private and link-local addresses are refused before the request.</p>
+            <h3>GitHub repositories</h3>
+            <p>Repository age, install scripts, forks that drift from a popular parent, committed binaries, release assets and star bursts. Stargazer sampling needs a GitHub token.</p>
           </article>
           <article>
             <h3>npm and PyPI</h3>
-            <p>Registry metadata only. Age, maintainers, install scripts, and edit distance from popular package names. No tarball, no wheel.</p>
+            <p>Registry metadata only: age, maintainers, install scripts, yanked releases, security placeholder versions, and edit distance from popular package names.</p>
+          </article>
+          <article>
+            <h3>URLs and install commands</h3>
+            <p>Domain age, TLS, redirect chains and look-alike hostnames. <code>curl</code> or <code>wget</code> piped to a shell is screened. Private, loopback and link-local addresses are refused before any request.</p>
           </article>
         </div>
+        <div class="two" style="margin-top:28px">
+          <div>
+            <h3>What it does</h3>
+            <ul class="list yes">
+              <li>Reads public metadata and a small sample of text files.</li>
+              <li>Returns a score, a verdict and the evidence behind it.</li>
+              <li>Uses community YAML rules you can read and extend.</li>
+              <li>Optionally asks VirusTotal, Google Web Risk or URLScan search when you supply your own key.</li>
+            </ul>
+          </div>
+          <div>
+            <h3>What it does not do</h3>
+            <ul class="list no">
+              <li>Clone, install or execute the target.</li>
+              <li>Download npm tarballs or PyPI wheels, or read lockfiles in this version.</li>
+              <li>Send your code, reports or commands to a LinkVet server. There is none.</li>
+              <li>Log into social accounts, or submit scans and abuse reports.</li>
+            </ul>
+          </div>
+        </div>
       </section>
+
       <section id="score">
         <h2>The score is a sum</h2>
         <ol class="bands">
-          <li><strong>0</strong><span>No risk signals found</span></li>
-          <li><strong>1–24</strong><span>Legit</span></li>
-          <li><strong>25–59</strong><span>Suspicious</span></li>
-          <li><strong>60–100</strong><span>BS</span></li>
+          <li><strong>0</strong><span class="ok">No risk signals found</span></li>
+          <li><strong>1–24</strong><span class="ok">Legit</span></li>
+          <li><strong>25–59</strong><span class="warn">Suspicious</span></li>
+          <li><strong>60–100</strong><span class="bad">BS</span></li>
         </ol>
-        <p>Weights add up and stop at 100. Info rows do not count. A low score is a heuristic, not a promise. Pattern rules are YAML in the repository, so a new phrase does not need a release of the scanner.</p>
+        <p>Each signal has a weight. Weights add up and stop at 100. Info rows do not count. Exit codes are stable: 0 below the threshold, 1 at or above it, 2 for a usage error, 3 when the target is not found, 4 for a network failure.</p>
       </section>
-      <section id="results">
-        <h2>Recorded runs</h2>
-        <p>Same command, public targets, 3 December 2026. The three npm names are security placeholders npm left behind after malware reports. The score is about the name, not a live payload.</p>
-        <table>
-          <thead><tr><th>Target</th><th>Verdict</th><th>Score</th></tr></thead>
-          <tbody>
-            <tr><td><code>vercel/next.js</code></td><td class="ok">No risk signals</td><td>0</td></tr>
-            <tr><td><code>expressjs/express</code></td><td class="ok">No risk signals</td><td>0</td></tr>
-            <tr><td><code>sindresorhus/is</code></td><td class="ok">No risk signals</td><td>0</td></tr>
-            <tr><td><code>nodejs.org</code></td><td class="ok">No risk signals</td><td>0</td></tr>
-            <tr><td><code>github.com</code></td><td class="ok">No risk signals</td><td>0</td></tr>
-            <tr><td><code>developer.mozilla.org</code></td><td class="ok">No risk signals</td><td>0</td></tr>
-            <tr><td><code>npm install crossenv</code></td><td class="bad">BS</td><td>75</td></tr>
-            <tr><td><code>npm install electorn</code></td><td class="bad">BS</td><td>75</td></tr>
-            <tr><td><code>npm install lodahs</code></td><td class="bad">BS</td><td>75</td></tr>
-            <tr><td><code>githuib.com</code></td><td class="bad">BS</td><td>60</td></tr>
-          </tbody>
-        </table>
-        <div class="term" role="img" aria-label="__NAME__ scores npm install crossenv as BS, risk 75 out of 100.">
-          <div class="term-bar"><i></i><i></i><i></i><em>__NAME__ "npm install crossenv"</em></div>
-          <pre>__NAME__ 0.1.0-beta.1
 
-Target   https://www.npmjs.com/package/crossenv
-Kind     npm
-Verdict  <span class="bad">BS (risk 75/100)</span>
+      <section id="install">
+        <h2>Install</h2>
+        <div class="tabs">
+          <div class="card">
+            <h3>Command line <small>npm</small></h3>
+            <p>Run it once with <code>npx</code>, or install it globally.</p>
+            <pre><code><span class="dim"># no install</span>
+npx __NAME__ https://github.com/vercel/next.js
 
-Summary
-  crossenv is edit distance 1 from cross-env, and npm
-  serves crossenv@0.0.2-security, a holding version left
-  after the name was taken down.
-
-Evidence
-  <span class="bad">[risk 50]</span> Very close to a popular package
-  <span class="bad">[risk 25]</span> Security placeholder, usually after malware</pre>
-        </div>
-        <figcaption><code>crossenv</code> is one edit from <code>cross-env</code>, and npm serves a security holding version.</figcaption>
-      </section>
-      <section id="agents">
-        <h2>Hand it to an agent</h2>
-        <p>In Claude Code, install the plugin. It screens <code>git clone</code>, <code>npm</code> / <code>pnpm</code> / <code>yarn</code> and <code>pip</code> installs, and <code>curl | bash</code> before they run, blocks the high-risk ones, and adds a <code>check_link</code> tool and a <code>/__NAME__:inspect</code> skill. Node.js 20 or newer must be on your PATH.</p>
-        <pre class="cmd"><code>/plugin install __NAME__ --marketplace __REPO_SLUG__</code></pre>
-        <p class="fine">Or from a shell: <code>claude plugin marketplace add __REPO_SLUG__</code>, then <code>claude plugin install __NAME__@__NAME__</code>. Turn on strict mode with <code>/plugin configure __NAME__@__NAME__</code> to also block an install or clone whose check fails or times out, or that cannot be screened.</p>
-        <p>For other MCP clients, <code>__NAME__ mcp</code> serves one tool, <code>check_link</code>, over stdio. The <code>npx</code> setup below works once the npm package is published; until then, point <code>command</code> at <code>node</code> with <code>dist/cli.js mcp</code> from a checkout. A Claude Code hook can block a high-risk <code>git clone</code> or <code>npm install</code> before it runs.</p>
-        <pre><code>{
+<span class="dim"># or globally</span>
+npm install -g __NAME__
+__NAME__ "pip install requests"
+__NAME__ --json "npm install lodahs"</code></pre>
+          </div>
+          <div class="card" id="agents">
+            <h3>Claude Code plugin <small>hooks + MCP</small></h3>
+            <p>Screens <code>git clone</code>, <code>npm</code> / <code>pnpm</code> / <code>yarn</code>, <code>pip</code> and <code>curl | bash</code> before they run. Adds a <code>check_link</code> tool and a <code>/__NAME__:inspect</code> skill.</p>
+            <pre><code>/plugin install __NAME__ --marketplace __REPO_SLUG__</code></pre>
+            <p class="fine">From a shell: <code>claude plugin marketplace add __REPO_SLUG__</code>, then <code>claude plugin install __NAME__@__NAME__</code>. Strict mode also blocks an install whose check fails, times out or cannot be screened: <code>/plugin configure __NAME__@__NAME__</code>.</p>
+          </div>
+          <div class="card">
+            <h3>Any MCP client <small>stdio</small></h3>
+            <p>One tool, <code>check_link</code>, which takes <code>{ "link": "..." }</code> and returns the JSON report.</p>
+            <pre><code>{
   "mcpServers": {
     "__NAME__": {
       "command": "npx",
@@ -187,19 +258,64 @@ Evidence
     }
   }
 }</code></pre>
+          </div>
+          <div class="card">
+            <h3>Cursor and other hooks <small>shell</small></h3>
+            <p><code>__NAME__ hook</code> reads a Claude Code <code>PreToolUse</code> or Cursor <code>beforeShellExecution</code> payload. Exit 0 allows. Exit 2 blocks.</p>
+            <pre><code>__NAME__ hook --mode enforce --block suspicious</code></pre>
+            <p class="fine">Example configs are in <a href="__REPO__/tree/main/examples">examples/</a>.</p>
+          </div>
+        </div>
       </section>
-      <section class="cta">
-        <h2>Add a rule</h2>
-        <p>Copy one YAML file, give it a match and a non-match, and open a pull request. The first one takes about ten minutes.</p>
-        <p>
-          <a class="button" href="__REPO__/blob/main/CONTRIBUTING.md">Write a rule</a>
-          <a class="button quiet" href="__REPO__/blob/main/docs/good-first-issues.md">Good first issues</a>
-        </p>
+
+      <section id="results">
+        <h2>Recorded runs</h2>
+        <p>Public targets, same command. The three npm names are placeholders npm left after malware reports, so the score is about the name, not a live payload.</p>
+        <table>
+          <thead><tr><th>Target</th><th>Verdict</th><th>Score</th><th>Recorded</th></tr></thead>
+          <tbody>
+            <tr><td><code>npm install crossenv</code></td><td class="bad">BS</td><td>75</td><td>9 Dec 2026, 0.2.0-beta.1</td></tr>
+            <tr><td><code>npm install electorn</code></td><td class="bad">BS</td><td>75</td><td>9 Dec 2026, 0.2.0-beta.1</td></tr>
+            <tr><td><code>npm install lodahs</code></td><td class="bad">BS</td><td>75</td><td>9 Dec 2026, 0.2.0-beta.1</td></tr>
+            <tr><td><code>githuib.com</code></td><td class="bad">BS</td><td>60</td><td>3 Dec 2026, 0.1.0-beta.1</td></tr>
+            <tr><td><code>vercel/next.js</code></td><td class="ok">No risk signals</td><td>0</td><td>3 Dec 2026, 0.1.0-beta.1</td></tr>
+            <tr><td><code>expressjs/express</code></td><td class="ok">No risk signals</td><td>0</td><td>3 Dec 2026, 0.1.0-beta.1</td></tr>
+            <tr><td><code>nodejs.org</code></td><td class="ok">No risk signals</td><td>0</td><td>9 Dec 2026, 0.2.0-beta.1</td></tr>
+            <tr><td><code>github.com</code></td><td class="ok">No risk signals</td><td>0</td><td>9 Dec 2026, 0.2.0-beta.1</td></tr>
+          </tbody>
+        </table>
+        <p class="fine" style="margin-top:10px">Transcripts are in <a href="__REPO__/tree/main/docs/examples">docs/examples</a>. Measured accuracy on labeled sets is in <a href="__REPO__/blob/main/docs/ACCURACY.md">ACCURACY.md</a>.</p>
+      </section>
+
+      <section id="limits">
+        <h2>Security limitations</h2>
+        <p class="callout">__DISPLAY__ is a screening aid, not a sandbox. In some situations a command runs without being checked. Read the list before you rely on it.</p>
+        <ul class="list">
+          <li><strong>Hooks can fail open.</strong> If Node.js is missing, or the hook times out, Claude Code runs the command. Strict mode blocks Bash when Node is missing, but a hook that is killed mid-check still lets the command run.</li>
+          <li><strong>It is not a full shell parser.</strong> Wrappers, subshells, encoded scripts and package managers it does not query (such as <code>brew</code> or <code>cargo</code>) are not assessed. Advisory mode asks you; strict mode blocks them as not assessed, which does not mean malicious.</li>
+          <li><strong>It reads metadata, not code.</strong> A new malicious package with a clean name and history can score low.</li>
+          <li><strong>Upstream outages matter.</strong> GitHub and registry rate limits or failures produce <code>SCAN_FAILED</code>. Advisory mode warns; strict mode blocks.</li>
+        </ul>
+        <p style="margin-top:12px">The full list, with every hook state: <a href="__REPO__/blob/main/docs/claude-integration/SECURITY-LIMITATIONS.md">SECURITY-LIMITATIONS.md</a>.</p>
+      </section>
+
+      <section id="docs">
+        <h2>Docs, contributing and support</h2>
+        <div class="links">
+          <a href="__REPO__#readme"><strong>README</strong><span>Install, modes, flags and output.</span></a>
+          <a href="__REPO__/blob/main/plugins/__NAME__/README.md"><strong>Claude Code plugin</strong><span>Settings, strict and audit modes.</span></a>
+          <a href="__REPO__/blob/main/CONTRIBUTING.md"><strong>Write a rule</strong><span>One YAML file, a match and a non-match.</span></a>
+          <a href="__REPO__/blob/main/docs/good-first-issues.md"><strong>Good first issues</strong><span>Scoped tasks for new contributors.</span></a>
+          <a href="__REPO__/issues"><strong>Issues</strong><span>Bugs, false positives, questions.</span></a>
+          <a href="__REPO__/security/advisories/new"><strong>Report a vulnerability</strong><span>Private disclosure. See SECURITY.md.</span></a>
+          <a href="__REPO__/blob/main/CHANGELOG.md"><strong>Changelog</strong><span>What changed in each release.</span></a>
+          <a href="https://www.npmjs.com/package/__NAME__"><strong>npm package</strong><span><code>__NAME__@__VERSION__</code></span></a>
+        </div>
       </section>
     </main>
     <footer>
-      <p>__DISPLAY__ is MIT. It does not submit abuse reports, and it does not log into social accounts.</p>
-      <p>This site is <a href="__SITE__">__SITE__</a>. <code>linkvet.dev</code> is a possible later custom domain. It is not connected.</p>
+      <p>__DISPLAY__ is open source under the MIT license. It is a product of Synthos Inc.</p>
+      <p>Not affiliated with or endorsed by Anthropic, GitHub, npm or the Python Software Foundation. Scores are heuristics, not a guarantee and not legal advice.</p>
     </footer>
   </body>
 </html>

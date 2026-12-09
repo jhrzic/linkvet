@@ -25,7 +25,7 @@ linkvet --json "pip install requests" | jq .verdict
 
 ![linkvet on vercel/next.js](docs/screenshots/nextjs.png)
 
-The site is [jhrzic.github.io/linkvet](https://jhrzic.github.io/linkvet). A custom domain at `linkvet.dev` may come later. It is not in use.
+The site is [jhrzic.github.io/linkvet](https://jhrzic.github.io/linkvet). `linkvet.xyz` is the planned custom domain. It does not serve the site yet.
 
 ## Install
 

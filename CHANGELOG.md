@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The project site is rewritten for v0.2: supply-chain focus, a recorded Claude Code hook block (`docs/examples/hook-crossenv.txt`), what LinkVet does and does not check, install paths, security limitations, and docs and support links. It adds Open Graph and Twitter card tags with a 1200×630 image, a canonical URL, JSON-LD, a favicon, `robots.txt`, `sitemap.xml`, and a Content-Security-Policy meta tag, and it no longer loads Google Fonts. `SITE_URL` overrides the site's absolute URL at build time. `SECURITY.md` lists 0.2.x as the supported line.
+
 - The npm Publish workflow uses Trusted Publishing (GitHub Actions OIDC) instead of the `NPM_TOKEN` secret. It runs only when the repository owner starts it from an annotated `v*.*.*` tag on `main` whose version matches `package.json`, and it checks for Node 22.14+ and npm 11.5.1+ first. Tests and the build run in a job without OIDC access; a separate job checks the packed tarball against the build job's SHA-256, name and version, then publishes it with scripts disabled. See `docs/releasing.md`.
 
 ## 0.2.0-beta.1
