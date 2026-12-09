@@ -25,7 +25,7 @@ linkvet --json "pip install requests" | jq .verdict
 
 ![linkvet on vercel/next.js](docs/screenshots/nextjs.png)
 
-The product domain is [linkvet.xyz](https://linkvet.xyz). The project site is also published at [jhrzic.github.io/linkvet](https://jhrzic.github.io/linkvet).
+The product domain is [linkvet.xyz](https://linkvet.xyz). Its HTTPS setup is still in progress; until it serves, the site is at [jhrzic.github.io/linkvet](https://jhrzic.github.io/linkvet).
 
 ## Install
 
