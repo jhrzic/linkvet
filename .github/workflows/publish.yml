@@ -1,6 +1,8 @@
 name: Publish
 
 # Publishes to npm with Trusted Publishing (GitHub Actions OIDC). No npm token is used.
+# The build job has no OIDC permission. Only the publish job can mint the npm
+# credential, and it runs no project code: it publishes the tarball the build job packed.
 # Run it by hand ("Run workflow") and pick a release tag such as v0.3.0-beta.1 as the ref.
 # Any other ref, a lightweight tag, a tag not on main, or a version mismatch stops the run
 # before tests, the build, or npm are touched. See docs/releasing.md.
@@ -21,12 +23,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
-    name: npm publish --provenance
+  build:
+    name: Verify tag, test, build, pack
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write
+    outputs:
+      tarball: ${{ steps.pack.outputs.tarball }}
     steps:
       - name: Refuse anything but an annotated release tag on main
         env:
@@ -77,19 +80,6 @@ jobs:
           # No registry-url: it makes setup-node export a placeholder NODE_AUTH_TOKEN,
           # which can stop npm from using OIDC. npm's default registry is registry.npmjs.org.
           cache: npm
-      # Trusted Publishing needs npm 11.5.1 or later; Node 22 ships npm 10.
-      - run: npm install -g npm@11.21.3
-      - name: Refuse a Node or npm too old for Trusted Publishing
-        run: |
-          node -e '
-            const ok = (v, min) => { const a = v.split(".").map(Number), b = min.split(".").map(Number);
-              for (let i = 0; i < 3; i++) { if (a[i] !== b[i]) return a[i] > b[i]; } return true; };
-            const node = process.versions.node;
-            const npm = require("child_process").execSync("npm --version").toString().trim();
-            console.log(`node ${node}, npm ${npm}`);
-            if (!ok(node, "22.14.0")) { console.error("Node 22.14.0 or later is required"); process.exit(1); }
-            if (!ok(npm, "11.5.1")) { console.error("npm 11.5.1 or later is required"); process.exit(1); }
-          '
       - name: Refuse a confirmation or tag that does not match package.json
         env:
           CONFIRM: ${{ github.event.inputs.confirm }}
@@ -109,5 +99,59 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Pack the tarball to publish
+        id: pack
+        run: |
+          set -euo pipefail
+          mkdir -p pack
+          npm pack --pack-destination pack
+          tarball="$(cd pack && ls *.tgz)"
+          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
+          sha256sum "pack/$tarball"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: npm-tarball
+          path: pack/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: npm publish --provenance
+    needs: build
+    runs-on: ubuntu-latest
+    # Only this job can request the OIDC token npm exchanges for a publish credential.
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          # No registry-url: it makes setup-node export a placeholder NODE_AUTH_TOKEN,
+          # which can stop npm from using OIDC. npm's default registry is registry.npmjs.org.
+      # Trusted Publishing needs npm 11.5.1 or later; Node 22 ships npm 10.
+      - run: npm install -g --ignore-scripts npm@11.21.3
+      - name: Refuse a Node or npm too old for Trusted Publishing
+        run: |
+          node -e '
+            const ok = (v, min) => { const a = v.split(".").map(Number), b = min.split(".").map(Number);
+              for (let i = 0; i < 3; i++) { if (a[i] !== b[i]) return a[i] > b[i]; } return true; };
+            const node = process.versions.node;
+            const npm = require("child_process").execSync("npm --version").toString().trim();
+            console.log(`node ${node}, npm ${npm}`);
+            if (!ok(node, "22.14.0")) { console.error("Node 22.14.0 or later is required"); process.exit(1); }
+            if (!ok(npm, "11.5.1")) { console.error("npm 11.5.1 or later is required"); process.exit(1); }
+          '
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: npm-tarball
+          path: pack
       # No NODE_AUTH_TOKEN: npm authenticates through the workflow's OIDC token.
-      - run: npm publish --provenance --access public --tag beta
+      # --ignore-scripts: no package lifecycle script runs while the credential is available.
+      - name: npm publish
+        env:
+          TARBALL: ${{ needs.build.outputs.tarball }}
+        run: |
+          set -euo pipefail
+          sha256sum "./pack/$TARBALL"
+          npm publish "./pack/$TARBALL" --provenance --access public --tag beta --ignore-scripts

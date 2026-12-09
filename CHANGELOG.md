@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The npm Publish workflow uses Trusted Publishing (GitHub Actions OIDC) instead of the `NPM_TOKEN` secret. It runs only when the repository owner starts it from an annotated `v*.*.*` tag on `main` whose version matches `package.json`, and it checks for Node 22.14+ and npm 11.5.1+ first. See `docs/releasing.md`.
+- The npm Publish workflow uses Trusted Publishing (GitHub Actions OIDC) instead of the `NPM_TOKEN` secret. It runs only when the repository owner starts it from an annotated `v*.*.*` tag on `main` whose version matches `package.json`, and it checks for Node 22.14+ and npm 11.5.1+ first. Tests and the build run in a job without OIDC access; a separate job publishes the packed tarball with scripts disabled. See `docs/releasing.md`.
 
 ## 0.2.0-beta.1
 

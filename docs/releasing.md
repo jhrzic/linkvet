@@ -38,7 +38,7 @@ Leave the `NPM_TOKEN` repository secret in place until a release has gone out th
 
 - A GitHub-hosted runner (npm does not accept OIDC from self-hosted runners).
 - Node 22.14.0 or later and npm 11.5.1 or later. The workflow installs a pinned npm 11 on Node 22 and refuses to continue if either is older.
-- `id-token: write` on the publish job.
+- `id-token: write` on the publish job only. The workflow has two jobs: `build` checks the tag, runs `npm ci`, the tests and the build, and packs the tarball, with no OIDC permission. `publish` downloads that tarball and runs `npm publish ./pack/<tarball> --ignore-scripts`, so no project code runs while npm's credential can be minted.
 - No `registry-url` in `setup-node`: that input exports a placeholder `NODE_AUTH_TOKEN`, which can stop npm from using OIDC.
 
 ### Guards before anything is built
