@@ -31,5 +31,4 @@ jobs:
           name="$(node -p "require('./package.json').name")"
           test "$name" = "${{ github.event.inputs.confirm }}"
       - run: npm publish --provenance --access public --tag beta
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+       
