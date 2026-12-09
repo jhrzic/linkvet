@@ -9,7 +9,7 @@ Last updated: 9 December 2026, about 08:30 UTC. Each line says how it was checke
 | npm package | `linkvet@0.2.0-beta.1` is published. Both `latest` and `beta` dist-tags point to it, so a plain `npm install linkvet` installs the beta. | `npm view linkvet dist-tags` on 9 December 2026: `{ latest: '0.2.0-beta.1', beta: '0.2.0-beta.1' }`. Registry `time.modified` 2026-12-09T03:01:10Z. |
 | GitHub release | `v0.2.0-beta.1` pre-release, published 2026-12-09T02:34:19Z. Earlier: `v0.1.0-beta.1`, 2026-12-03. | `gh api repos/jhrzic/linkvet/releases` |
 | Claude Code plugin | On `main` in `plugins/linkvet/`. Installable from the repository's own marketplace: `/plugin install linkvet --marketplace jhrzic/linkvet`. | Marketplace install, hook block of `npm install lodahs`, and MCP `tools/list` verified in a throwaway config at `69f392f` (see `/mnt/project-files/linkvet/directory-validation-audit.md`, section 5). |
-| Plugin directory listing | **Submission failed** on 9 December 2026. Command hooks, a local MCP server, and executable scripts are only accepted from a Verified organization. Verified requires proving a domain with a DNS TXT record. | Portal result reported by John; analysis in the directory validation audit. Fixable items: [DIRECTORY-REMEDIATION.md](DIRECTORY-REMEDIATION.md). |
+| Plugin directory listing | **Submission failed** on 9 December 2026. Command hooks, a local MCP server, and executable scripts are only accepted from a Verified organization. Verified requires proving a domain with a DNS TXT record. | Portal result reported by John; analysis in the directory validation audit. Fixable items: [DIRECTORY-REMEDIATION.md](DIRECTORY-REMEDIATION.md), addressed in open [PR #73](https://github.com/jhrzic/linkvet/pull/73) (not merged; portal Validate not re-run). |
 | Domain | `linkvet.xyz` is reported as registered. **Not independently verified here**: the build container's network policy blocks RDAP and the domain itself. It is not yet used anywhere in the repository; the README still names `jhrzic.github.io/linkvet` and mentions `linkvet.dev` as a possible future domain. Not yet proven to Anthropic. | Coordinator brief, 9 December 2026. Registrar, renewal date and cost not recorded yet; see [COST-LEDGER.md](COST-LEDGER.md). |
 | Website | `https://jhrzic.github.io/linkvet` (GitHub Pages, built from `site/`). | README. |
 | CI | Lint, tests, build, CLI smoke, and site build on Node 20 and 22; privileged SSRF tests as a separate step; CodeQL and OpenSSF Scorecard. | `.github/workflows/`, STATUS.md in `docs/claude-integration/`. |
@@ -31,6 +31,6 @@ Last updated: 9 December 2026, about 08:30 UTC. Each line says how it was checke
 
 - Product Hunt launch and any outreach in [OUTREACH-PLAN.md](OUTREACH-PLAN.md).
 - Proving `linkvet.xyz` to Anthropic and requesting Verified status.
-- The directory remediation PR (it changes `plugins/` and the plugin build).
+- Merging the directory remediation PR #73 (it changes `plugins/` and the plugin build) and re-running Validate in the portal.
 - Any new tag, npm publish, or directory resubmission.
 - Any spending beyond what [COST-LEDGER.md](COST-LEDGER.md) records.

@@ -4,7 +4,29 @@ Source: the read-only directory validation audit of 9 December 2026 (baseline `m
 
 This file covers only the issues that can be fixed **without** Verified status and **without** weakening what LinkVet blocks. The hard gates (command hooks, local MCP server, executable file types, custom icon) need a Verified organization, which needs a proven domain. They are tracked in [LAUNCH-ROADMAP.md](LAUNCH-ROADMAP.md), phase 2.
 
-Effort estimates are for one engineer familiar with the repository, including tests and a `npm run build:plugin` rebuild. They are estimates, not measurements. All five items change `plugins/` or `scripts/build-plugin.mjs`, so they belong in one approved PR, not in this docs PR.
+Effort estimates are for one engineer familiar with the repository, including tests and a `npm run build:plugin` rebuild. They are estimates, not measurements. All five items change `plugins/` or `scripts/build-plugin.mjs`, so they belong in their own PR, not in this docs PR (now PR #73).
+
+## Status (9 December 2026)
+
+[PR #73](https://github.com/jhrzic/linkvet/pull/73) (commit `0936d2e`, baseline `69f392f`) addresses every code-fixable item below. It is open and not merged, so treat each "Fixed" as pending merge and CI. IDs are the audit's.
+
+| Audit ID | Item | Disposition |
+|---|---|---|
+| B1 | Bundle over 256 KiB | Fixed in PR #73: runtime split into 303 readable files, largest 131 KB |
+| B2 | ajv `new Function` | Fixed in PR #73: ajv not shipped, the SDK validator replaced by a fail-closed stand-in, zod set to jitless; `Function` constructions reachable from the hook went from 9 to 0 |
+| B3 | Environment credentials and intel code | Fixed in PR #73: no intel or LLM code in the plugin build; it reads only the plugin's `github_token` setting |
+| B6 | Skill Bash fallback | Fixed in PR #73: fallback removed |
+| W1 | `network.hosts` | Fixed in PR #73 |
+| W3 | Cache path | Fixed in PR #73: cache in `CLAUDE_PLUGIN_DATA` |
+| W5 | Rules directory from environment | Fixed in PR #73: `LINKVET_RULES_DIR` ignored in the plugin |
+| B4 | `node-guard.sh` environment read and Node probe | Reviewer hold, kept on purpose (administrator policy floor) |
+| B5 | Hook runs a Node file | Reviewer hold, kept on purpose |
+| W4 | TLS certificate probe | Kept by design (read-only) |
+| A1, A2, A3, likely A4, W2 | Command hooks, local MCP server, executable scripts, permission-shaping hook, custom icon | Pending Anthropic Verified status; cannot be fixed without removing protection |
+
+Evidence reported by the PR #73 author: `claude plugin validate --strict` and `--profile directory --strict` pass with no findings (Claude Code 2.1.340), 503 of 503 tests pass, and a git-sourced install into a throwaway config blocks `npm install lodahs` (75/100, exit 2). The portal's Validate has not been re-run; that needs John.
+
+The sections below are the original analysis, kept for the reasoning behind each fix.
 
 ## Summary
 
