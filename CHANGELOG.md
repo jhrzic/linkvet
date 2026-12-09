@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## 0.2.0-beta.1
 
 - The shell hook now flags more remote-script runs it used to miss in every mode: a downloaded file run after `cd` into its folder (`curl -o /tmp/i.sh … && cd /tmp && sh i.sh`), and stdin piped to an interpreter with a flag that does not supply the program (`| bash -e`, `| sh -p`, `| python3 -E`, `| perl -p`). `python3 -m pip install "$PKG"` is `NOT_COVERED` like `pip install "$PKG"`. A rule file that is not a regular file (a FIFO, for example) is refused instead of read. The plugin's Node guard treats an invalid `audit_only` value as strict.
