@@ -1,9 +1,9 @@
 import tls from "node:tls";
 import { fileURLToPath } from "node:url";
 
-import { envVar } from "./brand.js";
 import { errorMessage } from "./errors.js";
 import { createPinnedFetch } from "./pinned-fetch.js";
+import { rulesDirOverride } from "./runtime-config.js";
 import { assertPublicLiteral, classifyConnectError, createPinnedLookup, defaultResolveHost, normalizeHost } from "./ssrf.js";
 
 export interface TlsInspection {
@@ -127,7 +127,7 @@ export function defaultDeps(overrides: Partial<Deps> = {}): Deps {
     resolveHost,
     inspectTls: overrides.inspectTls ?? ((host, signal) => defaultInspectTls(host, timeoutMs, resolveHost, signal)),
     env,
-    rulesDir: overrides.rulesDir ?? (env[envVar("RULES_DIR")] || defaultRulesDir()),
+    rulesDir: overrides.rulesDir ?? (rulesDirOverride(env) || defaultRulesDir()),
     timeoutMs,
   };
 }

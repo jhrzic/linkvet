@@ -1,15 +1,21 @@
 // Settings and environment for the plugin entry point, linkvet.mjs.
 //
 // Credentials: the plugin does not pick up tokens or API keys that happen to be
-// in the environment Claude Code runs in. It removes them before LinkVet starts,
-// turns off the optional threat-intel and LLM-summary lookups, and uses only the
-// GitHub token the user gave the plugin through its `github_token` setting.
+// in the environment Claude Code runs in. The plugin runtime (server/lib) is built
+// without the threat-intel and LLM-summary code and reads only
+// LINKVET_PLUGIN_GITHUB_TOKEN, which this file sets from the `github_token` setting.
+// As a second layer it also removes the ambient names below before LinkVet starts.
+//
+// Cache: lookups are cached in the plugin's data folder (CLAUDE_PLUGIN_DATA), which
+// Claude Code removes when the plugin is uninstalled.
 //
 // Hook policy: `strict_mode` (enforce), `audit_only` (audit) and `block_on` map onto
 // `linkvet hook --mode` and `--block`. The stricter of the plugin setting and LINKVET_HOOK_MODE /
 // LINKVET_HOOK_BLOCK wins, so enabling the plugin never weakens a policy an
 // administrator set. An unrecognised value is passed through unchanged, and
 // LinkVet then blocks the command rather than falling back to advisory.
+
+import { join } from "node:path";
 
 const MODE_RANK = { audit: 0, advisory: 1, enforce: 2 };
 const BLOCK_RANK = { high: 0, suspicious: 1 };
@@ -79,7 +85,11 @@ export function pluginEnv(env, command) {
   for (const key of AMBIENT_CREDENTIALS) delete env[key];
   delete env.LINKVET_PLUGIN_GITHUB_TOKEN;
   env.LINKVET_DISABLE_INTEL = "1";
-  if (githubToken) env.GITHUB_TOKEN = githubToken;
+  if (githubToken) env.LINKVET_PLUGIN_GITHUB_TOKEN = githubToken;
+  // Keep the cache inside the plugin's data folder. An explicit LINKVET_CACHE_DIR still wins,
+  // including "" (no disk cache). Without CLAUDE_PLUGIN_DATA, the runtime's default applies.
+  const data = typeof env.CLAUDE_PLUGIN_DATA === "string" && env.CLAUDE_PLUGIN_DATA.trim() !== "" && !env.CLAUDE_PLUGIN_DATA.includes("${") ? env.CLAUDE_PLUGIN_DATA : undefined;
+  if (env.LINKVET_CACHE_DIR === undefined && data) env.LINKVET_CACHE_DIR = join(data, "cache");
   return env;
 }
 

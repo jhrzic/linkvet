@@ -19,7 +19,7 @@ claude plugin marketplace add jhrzic/linkvet
 claude plugin install linkvet@linkvet
 ```
 
-Node.js 20 or newer must be on your `PATH`. Nothing is downloaded from npm: the plugin ships its own bundled copy of LinkVet.
+Node.js 20 or newer must be on your `PATH`. Nothing is downloaded from npm: the plugin ships its own copy of LinkVet as readable files (see [Runtime files](#runtime-files)).
 
 ## What it adds
 
@@ -47,7 +47,7 @@ Advisory mode does not block on a failed check, so a GitHub or registry outage d
 
 ### Credentials
 
-The plugin does not use tokens or API keys that happen to be in the environment Claude Code runs in. Before LinkVet starts, the plugin removes `GITHUB_TOKEN`, `GH_TOKEN`, `VIRUSTOTAL_API_KEY`, `VT_API_KEY`, `GOOGLE_WEB_RISK_API_KEY`, `WEBRISK_API_KEY`, `URLSCAN_API_KEY`, `ANTHROPIC_API_KEY`, and `OPENAI_API_KEY` from its own process, and turns off the optional threat-intel lookups and the LLM-phrased summary. The only credential it uses is the `github_token` setting above. The standalone CLI still reads those variables as described in the [main README](https://github.com/jhrzic/linkvet#readme).
+The plugin does not use tokens or API keys that happen to be in the environment Claude Code runs in. Its runtime is built without the optional threat-intel lookups and the LLM-phrased summary, so it holds no code that reads their API keys or contacts those services, and its only credential is the `github_token` setting above. As a second layer, the plugin also removes `GITHUB_TOKEN`, `GH_TOKEN`, `VIRUSTOTAL_API_KEY`, `VT_API_KEY`, `GOOGLE_WEB_RISK_API_KEY`, `WEBRISK_API_KEY`, `URLSCAN_API_KEY`, `ANTHROPIC_API_KEY`, and `OPENAI_API_KEY` from its own process before LinkVet starts. The standalone CLI still reads those variables as described in the [main README](https://github.com/jhrzic/linkvet#readme).
 
 ## Network
 
@@ -59,14 +59,24 @@ Only when a command or a `check_link` call names a target, the plugin reads publ
 - the host of the URL being checked, for TLS, redirects, and the page text, after refusing private, loopback, and link-local addresses
 - `www.youtube.com` and `www.tiktok.com` oEmbed, for social video links
 
-What is sent is the target itself (a package name, a repository path, or a URL), plus the `github_token` to `api.github.com` if you set one. Commands that are not a clone or install are not sent anywhere. Successful registry and RDAP responses are cached on disk for four hours under `$XDG_CACHE_HOME/linkvet` when `XDG_CACHE_HOME` is an absolute path, or `~/.cache/linkvet` otherwise; `LINKVET_CACHE_DIR` overrides that location, and an empty value turns the cache off. LinkVet itself sends the report nowhere, but the `check_link` tool and the skill return it into your Claude conversation, so it goes wherever that conversation goes.
+What is sent is the target itself (a package name, a repository path, or a URL), plus the `github_token` to `api.github.com` if you set one. Commands that are not a clone or install are not sent anywhere. Successful registry and RDAP responses are cached on disk for four hours in the plugin's data folder (`~/.claude/plugins/data/<plugin id>/cache`), which Claude Code removes when you uninstall the plugin. `LINKVET_CACHE_DIR` overrides that location, and an empty value turns the cache off.
+
+`plugin.json` lists the fixed hosts above under `network.hosts`. That list cannot name the host of a URL you ask LinkVet to check, or the registry `rdap.org` refers to, so those are not in it. LinkVet itself sends the report nowhere, but the `check_link` tool and the skill return it into your Claude conversation, so it goes wherever that conversation goes.
 
 ## Limits
 
 - Strict mode is not a full shell parser. It fails closed on install and clone shapes the hook recognises but cannot screen. Package managers this version does not query (`brew`, `cargo`, `go install`, `apt-get`, `conda`, `composer`, `dotnet add package`, `npm exec`, `deno run npm:` and others) are blocked in strict mode and need your approval in advisory mode. The full list of forms, and the ones LinkVet does not see at all, is in SECURITY-LIMITATIONS.md.
 - If `node` is missing from `PATH`, the screening hook cannot start, and Claude Code runs the command without a LinkVet check. The runtime guard reports this at session start in both modes, and in strict mode blocks Bash commands until Node is back. The guard needs `sh`; where Claude Code cannot start it (PowerShell-only Windows, for example) nothing reports or blocks. A hook that is disabled, removed, or killed by its timeout also lets the command run. For protection that does not depend on the plugin, see [SECURITY-LIMITATIONS.md](https://github.com/jhrzic/linkvet/blob/main/docs/claude-integration/SECURITY-LIMITATIONS.md).
 - `LINKVET_HOOK_DEADLINE_MS` changes the screening budget (1 to 80000 ms). An invalid value blocks every command.
-- The bundled runtime is generated from this repository's `src/` by `npm run build:plugin`, and CI fails if the committed copy differs.
+- The plugin always uses the rules shipped in `server/rules`. `LINKVET_RULES_DIR` is ignored, so the environment cannot swap the rule set.
+
+## Runtime files
+
+`server/` is generated from this repository's `src/` by `npm run build:plugin`, and CI fails if the committed copy differs.
+
+- `server/lib/` has one readable ES module per source file in `src/`, compiled by TypeScript with comments kept. Three modules are replaced by their `src/plugin-build/` versions: `intel.js` and `llm.js` (no threat-intel or LLM code) and `runtime-config.js` (reads only the plugin's GitHub token, and never a rules folder from the environment).
+- `server/node_modules/` has the files of the npm packages the runtime loads (`@modelcontextprotocol/sdk`, `zod`, `zod-to-json-schema`, `yaml`), copied unchanged with their `package.json` and license. Versions are listed in `server/package.json`. The one exception is the SDK's `validation/ajv-provider.js`, replaced by `scripts/plugin-vendor/ajv-provider.js`: the upstream file compiles JSON Schemas into code with ajv, and the SDK uses it only for elicitation, which LinkVet never sends. The stand-in rejects every input, and ajv is not shipped.
+- The CLI sets zod to `jitless` before any schema is built, so the hook and the MCP server do not generate code at run time. Zod's code generator is still present in its files, unused.
 
 ## License
 

@@ -1,1 +1,1 @@
-plugins/linkvet/server/lib/linkvet.mjs linguist-generated=true -diff
+plugins/linkvet/server/** linguist-generated=true

@@ -1,6 +1,7 @@
 import { CheckError } from "../errors.js";
 import type { Deps } from "../deps.js";
 import { fetchLimited, parseJson } from "../http.js";
+import { TOKEN_SETTING_HINT, githubToken } from "../runtime-config.js";
 import { ageDays, asArray, asBool, asNumber, asRecord, asString, looksBinary, networkScriptReason, redact } from "../text.js";
 import type { CheckPartial, EvidenceItem, Scalar } from "../types.js";
 
@@ -78,7 +79,7 @@ export async function inspectGithub(target: GithubTarget, deps: Deps): Promise<C
   if (tree.length === 0) notes.push("File tree could not be loaded. Manifests and the README were still checked when available.");
   if (truncated) notes.push("The file tree was truncated. The scan covers the root and a sample, not every file.");
   if (starResponse && (starResponse.status === 401 || starResponse.status === 403)) {
-    notes.push("Stargazer sample was skipped. GitHub requires GITHUB_TOKEN before it will list who starred a repository.");
+    notes.push(`Stargazer sample was skipped. GitHub requires ${TOKEN_SETTING_HINT} before it will list who starred a repository.`);
   } else if (starResponse && starResponse.status !== 200) {
     notes.push("Stargazer sample could not be loaded.");
   }
@@ -512,18 +513,18 @@ async function githubFetch(url: string, deps: Deps, extra: { accept?: string; ma
     accept: extra.accept ?? "application/vnd.github+json",
     "x-github-api-version": "2022-11-28",
   };
-  const token = deps.env.GITHUB_TOKEN || deps.env.GH_TOKEN;
+  const token = githubToken(deps.env);
   if (token && new URL(url).hostname === "api.github.com") headers.authorization = `Bearer ${token}`;
   const response = await fetchLimited(url, deps, { headers, maxBytes: extra.maxBytes });
   if ((response.status === 403 || response.status === 429) && response.headers.get("x-ratelimit-remaining") === "0") {
-    throw new CheckError("GitHub API rate limit exceeded. Set GITHUB_TOKEN and try again.", 4, "rate-limit");
+    throw new CheckError(`GitHub API rate limit exceeded. Set ${TOKEN_SETTING_HINT} and try again.`, 4, "rate-limit");
   }
   return response;
 }
 
 function assertOk(response: { status: number }, label: string): void {
   if (response.status === 403 || response.status === 429) {
-    throw new CheckError(`${label} was refused by GitHub (HTTP ${response.status}). Set GITHUB_TOKEN if you are rate limited.`, 4, "upstream");
+    throw new CheckError(`${label} was refused by GitHub (HTTP ${response.status}). Set ${TOKEN_SETTING_HINT} if you are rate limited.`, 4, "upstream");
   }
   if (response.status >= 500 || response.status === 0) {
     throw new CheckError(`${label} could not be loaded (HTTP ${response.status}).`, 4, "upstream");
