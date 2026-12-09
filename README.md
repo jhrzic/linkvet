@@ -61,7 +61,7 @@ The plugin is separate from the npm package and ships its own bundled runtime. I
 /plugin install linkvet --marketplace jhrzic/linkvet
 ```
 
-See the [Claude Code plugin](#claude-code-plugin) section below for modes and configuration.
+See the [Claude Code plugin](#claude-code-plugin-1) section below for modes and configuration.
 
 ## Usage
 
@@ -188,9 +188,9 @@ claude plugin install linkvet@linkvet
 
 | Plugin setting | Equivalent hook mode | Behaviour |
 | --- | --- | --- |
-| *(default)* | `advisory` | Blocks high-risk screened targets; allows timeouts, check errors, and unscreened commands with a warning. |
-| `strict_mode: true` | `enforce` | Also blocks a screened install that fails, times out, or cannot be screened. `apt-get`, `brew`, and other unscreenable managers are blocked and flagged as not assessed. |
-| `audit_only: true` | `audit` | Never blocks. Logs risk findings to stderr only — useful for observing without enforcing. |
+| *(default)* | `advisory` | Blocks high-risk screened targets. Prompts for approval on unscreened recognized installs and clones; allows check errors, timeouts, and other commands with a warning. |
+| `strict_mode: true` | `enforce` | Also blocks a screened install or clone that fails, times out, or cannot be screened, and blocks malformed hook payloads. `apt-get`, `brew`, and other unscreenable managers are blocked and flagged as not assessed. |
+| `audit_only: true` | `audit` | Never blocks valid commands. Reports risk findings in Claude Code's hook message and to stderr without blocking — useful for observing without enforcing. |
 
 `block_on` chooses `high` (default) or `suspicious`. If `LINKVET_HOOK_MODE` or `LINKVET_HOOK_BLOCK` is already set in your environment, the stricter value wins. If `node` is not on your PATH, the hook cannot start. `node-guard.sh` warns at session start and blocks further installs in strict mode when Node is absent or below 20, or when the bundled runtime is missing — but a main hook killed while Node and the runtime are present still lets the command run. This is a documented fail-open limitation; see [SECURITY-LIMITATIONS.md](docs/claude-integration/SECURITY-LIMITATIONS.md) for the full list. Details in [plugins/linkvet/README.md](plugins/linkvet/README.md). Validation record: [docs/claude-integration/](docs/claude-integration/).
 
@@ -221,7 +221,7 @@ Three modes, set with `--mode` or `LINKVET_HOOK_MODE`:
 | --- | --- | --- |
 | `advisory` (default) | Interactive agents, where a GitHub or registry outage should not freeze the session | A screened target at the block threshold only. A parse error, a check error, a timeout, or a command the hook could not screen does not block. |
 | `enforce` | Agents that install untrusted packages, where a missed check is worse than a blocked install | The same threshold, plus a recognised install or clone whose check failed, timed out, or could not be screened, plus a malformed hook payload. Other commands are still allowed. |
-| `audit` | Observability and testing — log risk findings without ever blocking a command | Nothing. The hook always exits 0, but writes a warning to stderr for high-risk targets and unscreened commands. |
+| `audit` | Observability and testing — log risk findings without ever blocking a command | Nothing for a valid policy. Reports risk findings to stderr and in Claude Code's hook message without blocking. An invalid mode or block value still exits 2. |
 
 `--block` or `LINKVET_HOOK_BLOCK` is `high` by default. `suspicious` also blocks the suspicious verdict. The threshold is independent of the mode: advisory plus `suspicious` still allows a command when the check does not finish. Flags win over the environment variables.
 
