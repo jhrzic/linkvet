@@ -206,6 +206,12 @@ export function commandPipesToShell(command: string): boolean {
   for (let i = 0; i < lower.length; i += 1) {
     const char = lower[i]!;
     if (quote) {
+      // Inside double quotes a backslash escapes the next character (POSIX: " \\ $ ` and newline),
+      // so an escaped quote does not end the string.
+      if (quote === '"' && char === "\\" && i + 1 < lower.length) {
+        i += 1;
+        continue;
+      }
       if (char === quote) quote = null;
       continue;
     }
@@ -275,6 +281,17 @@ export function shellWords(input: string): string[] {
   for (let i = 0; i < input.length; i += 1) {
     const char = input[i]!;
     if (quote) {
+      // Inside double quotes a backslash escapes only " \\ $ ` and newline; before any other
+      // character it stays literal. An escaped quote does not end the string.
+      if (quote === '"' && char === "\\" && i + 1 < input.length) {
+        const next = input[i + 1]!;
+        if (next === "\n") {
+          // Line continuation: both characters disappear.
+        } else if ('"\\$`'.includes(next)) current += next;
+        else current += char + next;
+        i += 1;
+        continue;
+      }
       if (char === quote) quote = null;
       else current += char;
       continue;

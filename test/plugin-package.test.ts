@@ -67,7 +67,9 @@ describe("plugin runtime contents", () => {
 
   it("has no skill step that puts an untrusted target on a shell command line", () => {
     const skill = text(join(pluginDir, "skills", "inspect", "SKILL.md"));
-    expect(skill).not.toContain("linkvet.mjs\" check");
+    // Any form of a shell call to the entry script, quoted or not.
+    expect(skill).not.toMatch(/linkvet\.mjs\S*\s+\S*check/);
+    expect(skill).not.toMatch(/\bnode\s+\S*linkvet/);
     expect(skill).toContain("could not check the target");
   });
 });
@@ -118,8 +120,21 @@ describe("plugin runtime from an isolated copy (no repository node_modules)", ()
     const replies = result.stdout.trim().split("\n").map((line) => JSON.parse(line));
     expect(replies.find((r) => r.id === 1)?.result?.serverInfo?.name).toBe("linkvet");
     expect(replies.find((r) => r.id === 2)?.result?.tools?.map((t: { name: string }) => t.name)).toContain("check_link");
+    // The SDK reports a failed input check as a tool error naming the argument and zod's rule.
     const call = replies.find((r) => r.id === 3);
-    expect(call?.error ?? call?.result?.isError).toBeTruthy();
+    expect(call?.result?.isError).toBe(true);
+    expect(JSON.stringify(call?.result?.content)).toMatch(/Input validation error/);
+    expect(JSON.stringify(call?.result?.content)).toMatch(/link/);
+  });
+});
+
+describe("codegen trap fixture", () => {
+  it("catches the Function constructor, a function's constructor property, and eval", () => {
+    const probes = ["new Function('return 1')()", "(() => {}).constructor('return 1')()", "(async () => {}).constructor('return 1')", "eval('1')"];
+    for (const probe of probes) {
+      const result = spawnSync(process.execPath, ["--import", trap, "-e", probe], { encoding: "utf8" });
+      expect(result.stderr).toContain("LINKVET_TEST_CODEGEN");
+    }
   });
 });
 

@@ -229,8 +229,12 @@ describe("plugin hook process: rules and cancellation (bundled runtime, no netwo
   });
 
   it("always uses its shipped rules and ignores LINKVET_RULES_DIR", () => {
-    const result = runPluginHook(install, { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true", LINKVET_RULES_DIR: join(tmpdir(), "linkvet-no-rules-here"), LINKVET_HOOK_DEADLINE_MS: "300" });
+    // DNS never answers, so the check ends at the deadline without a network call. If the
+    // environment could replace the rules, the missing folder would be reported first.
+    const result = runPluginHook(install, { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true", LINKVET_RULES_DIR: join(tmpdir(), "linkvet-no-rules-here"), LINKVET_HOOK_DEADLINE_MS: "300" }, entryScript, ["--import", hangDns]);
+    expect(result.status).toBe(2);
     expect(result.stderr).not.toContain("The rules could not be loaded");
+    expect(result.stderr).toContain("status: SCAN_FAILED");
   });
 
   for (const [label, env, code] of [

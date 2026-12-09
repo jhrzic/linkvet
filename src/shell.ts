@@ -81,6 +81,12 @@ function splitShell(input: string, mode: "list" | "pipe"): string[] {
     const char = input[i]!;
     const next = input[i + 1];
     if (quote) {
+      // Inside double quotes a backslash escapes the next character (POSIX: " \ $ ` and newline),
+      // so an escaped quote does not end the string.
+      if (quote === '"' && char === "\\" && i + 1 < input.length) {
+        i += 1;
+        continue;
+      }
       if (char === quote) quote = null;
       continue;
     }

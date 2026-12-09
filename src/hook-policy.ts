@@ -377,6 +377,12 @@ function pipeStages(segment: string): string[] {
   for (let i = 0; i < segment.length; i += 1) {
     const char = segment[i]!;
     if (quote) {
+      // Inside double quotes a backslash escapes the next character (POSIX: " \\ $ ` and newline),
+      // so an escaped quote does not end the string.
+      if (quote === '"' && char === "\\" && i + 1 < segment.length) {
+        i += 1;
+        continue;
+      }
       if (char === quote) quote = null;
       continue;
     }
@@ -780,6 +786,13 @@ function unquotedText(input: string): string {
   for (let i = 0; i < input.length; i += 1) {
     const char = input[i]!;
     if (quote) {
+      // Inside double quotes a backslash escapes the next character (POSIX: " \\ $ ` and newline),
+      // so an escaped quote does not end the string.
+      if (quote === '"' && char === "\\" && i + 1 < input.length) {
+        out += "  ";
+        i += 1;
+        continue;
+      }
       if (char === quote) quote = null;
       out += " ";
       continue;
@@ -873,6 +886,12 @@ function parenBodies(input: string): string[] {
   for (let i = 0; i < input.length; i += 1) {
     const char = input[i]!;
     if (quote) {
+      // Inside double quotes a backslash escapes the next character (POSIX: " \\ $ ` and newline),
+      // so an escaped quote does not end the string.
+      if (quote === '"' && char === "\\" && i + 1 < input.length) {
+        i += 1;
+        continue;
+      }
       if (char === quote) quote = null;
       continue;
     }

