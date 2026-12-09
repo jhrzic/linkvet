@@ -298,7 +298,7 @@ describe("plugin hook timeouts and runtime guard", () => {
   });
 
   it("blocks every Bash call in strict mode when node is missing", () => {
-    for (const env of [{ CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" }, { LINKVET_HOOK_MODE: "enforce" }, { LINKVET_HOOK_MODE: "enforc" }]) {
+    for (const env of [{ CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" }, { LINKVET_HOOK_MODE: "enforce" }, { LINKVET_HOOK_MODE: "enforc" }, { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "false", CLAUDE_PLUGIN_OPTION_AUDIT_ONLY: "maybe" }]) {
       const result = runGuard("pretooluse", env, false);
       expect(result.status).toBe(2);
       expect(result.stderr).toContain("linkvet blocked the command");
@@ -306,9 +306,11 @@ describe("plugin hook timeouts and runtime guard", () => {
   });
 
   it("stays silent in advisory mode when node is missing (the session-start warning is the report)", () => {
-    const result = runGuard("pretooluse", { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "false" }, false);
-    expect(result.status).toBe(0);
-    expect(result.stderr).toBe("");
+    for (const env of [{ CLAUDE_PLUGIN_OPTION_STRICT_MODE: "false" }, { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "false", CLAUDE_PLUGIN_OPTION_AUDIT_ONLY: "True" }]) {
+      const result = runGuard("pretooluse", env, false);
+      expect(result.status).toBe(0);
+      expect(result.stderr).toBe("");
+    }
   });
 
   it("passes when node and the runtime are present", () => {

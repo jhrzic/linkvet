@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, cpSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -950,6 +951,8 @@ describe("rules loaded once per hook call", () => {
     ["malformed", (dir: string) => writeFileSync(join(dir, "broken.yaml"), "id: [unclosed\n")],
     ["invalid", (dir: string) => writeFileSync(join(dir, "zz-invalid.yaml"), "id: Not_Valid\nsignal: x\n")],
     ["oversized", (dir: string) => writeFileSync(join(dir, "zz-huge.yaml"), `# ${"x".repeat(MAX_RULE_FILE_BYTES)}\n`)],
+    // A FIFO would block a synchronous read forever; it must be refused, not read.
+    ["a FIFO", (dir: string) => execFileSync("mkfifo", [join(dir, "zz-fifo.yaml")])],
   ] as const) {
     it(`blocks in enforce and warns in advisory when the rules are ${label}`, async () => {
       const dir = tempRules();

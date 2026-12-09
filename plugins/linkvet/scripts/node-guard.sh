@@ -42,6 +42,16 @@ case "$opt" in
   "" | [Ff][Aa][Ll][Ss][Ee] | 0) ;;
   *) strict=1 ;;
 esac
+# audit_only: true/1 is audit and false/0 or unset is no change (neither blocks here);
+# any other value is an invalid setting, which the main hook would block on.
+audit_raw="${CLAUDE_PLUGIN_OPTION_AUDIT_ONLY:-}"
+audit_opt=$(trim "$audit_raw")
+if [ -n "$audit_raw" ]; then
+  case "$audit_opt" in
+    [Tt][Rr][Uu][Ee] | 1 | [Ff][Aa][Ll][Ss][Ee] | 0) ;;
+    *) strict=1 ;;
+  esac
+fi
 env_mode=$(trim "${LINKVET_HOOK_MODE:-}")
 case "$env_mode" in
   "" | [Aa][Dd][Vv][Ii][Ss][Oo][Rr][Yy] | [Aa][Uu][Dd][Ii][Tt]) ;;

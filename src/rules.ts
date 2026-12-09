@@ -151,7 +151,10 @@ export function loadRules(dir: string): Rule[] {
     const file = path.join(dir, name);
     let raw: unknown;
     try {
-      const size = statSync(file).size;
+      const stat = statSync(file);
+      // A FIFO or device named *.yaml would block the synchronous read below.
+      if (!stat.isFile()) throw new Error("not a regular file");
+      const size = stat.size;
       if (size > MAX_RULE_FILE_BYTES) throw new Error(`file is ${size} bytes (limit ${MAX_RULE_FILE_BYTES})`);
       raw = parseYaml(readFileSync(file, "utf8"), { maxAliasCount: 0, schema: "core" });
     } catch (err) {

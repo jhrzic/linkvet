@@ -37600,7 +37600,9 @@ function loadRules(dir) {
     const file3 = path.join(dir, name);
     let raw;
     try {
-      const size = statSync(file3).size;
+      const stat = statSync(file3);
+      if (!stat.isFile()) throw new Error("not a regular file");
+      const size = stat.size;
       if (size > MAX_RULE_FILE_BYTES) throw new Error(`file is ${size} bytes (limit ${MAX_RULE_FILE_BYTES})`);
       raw = (0, import_yaml.parse)(readFileSync(file3, "utf8"), { maxAliasCount: 0, schema: "core" });
     } catch (err) {
@@ -38226,8 +38228,9 @@ function classifyCommand(command) {
 var LEADING_ASSIGNMENTS = /^\s*(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|[^\s'"])*\s+)+/;
 function installArgsAreDynamic(segment) {
   return pipeStages(segment).some((stage) => {
-    if (PIPE_SHELLS.has(commandBase(stage))) return false;
-    const relevant = extractTargetsFromShell(stage).length > 0 || DOWNLOAD_WORDS.includes(commandBase(stage));
+    const extracted = extractTargetsFromShell(stage).length > 0;
+    if (PIPE_SHELLS.has(commandBase(stage)) && !extracted) return false;
+    const relevant = extracted || DOWNLOAD_WORDS.includes(commandBase(stage));
     const assignments = stage.match(LEADING_ASSIGNMENTS)?.[0] ?? "";
     if (relevant && /`|\$\(/.test(assignments.replace(/'[^']*'/g, ""))) return true;
     return relevant && expandingWords(stage.replace(LEADING_ASSIGNMENTS, ""));
@@ -38284,20 +38287,49 @@ function expandingWords(stage) {
 }
 function downloadThenRun(segments) {
   const downloaded = /* @__PURE__ */ new Set();
+  const unknownNames = /* @__PURE__ */ new Set();
+  let cwd = "";
+  const resolve2 = (path3) => {
+    if (path3.replace(/\\/g, "/").startsWith("/")) return normalizePath(path3);
+    return cwd === void 0 ? void 0 : normalizePath(cwd === "" ? path3 : `${cwd}/${path3}`);
+  };
+  const baseName = (path3) => path3.replace(/\\/g, "/").split("/").pop() ?? path3;
   const found = [];
   for (const segment of segments) {
     for (const stage of pipeStages(segment)) {
       const words = stripWrappers(shellWords(stage));
       const base = binBase(words[0] ?? "");
-      const ran = runsFile(words);
-      if (ran && downloaded.has(normalizePath(ran))) {
-        found.push(segment);
-        break;
+      if (base === "cd" || base === "pushd" || base === "popd") {
+        const dir = words.slice(1).find((word) => !word.startsWith("-"));
+        cwd = base !== "popd" && dir && !/[$`~*?]/.test(dir) ? resolve2(dir) : void 0;
+        continue;
       }
-      if (base === "curl" || base === "wget") for (const file3 of downloadOutputs(base, words.slice(1))) downloaded.add(normalizePath(file3));
+      const ran = runsFile(words);
+      if (ran) {
+        const path3 = resolve2(ran);
+        const hit = path3 === void 0 ? [...downloaded].some((file3) => baseName(file3) === baseName(ran)) || unknownNames.has(baseName(ran)) : downloaded.has(path3) || unknownNames.has(baseName(ran)) || [...downloaded].some((file3) => samePathMaybe(file3, path3));
+        if (hit) {
+          found.push(segment);
+          break;
+        }
+      }
+      if (base === "curl" || base === "wget") {
+        for (const file3 of downloadOutputs(base, words.slice(1))) {
+          const path3 = resolve2(file3);
+          if (path3 === void 0) unknownNames.add(baseName(file3));
+          else downloaded.add(path3);
+        }
+      }
     }
   }
   return found;
+}
+function samePathMaybe(a, b) {
+  const absA = a.startsWith("/");
+  if (absA === b.startsWith("/")) return false;
+  const [abs, rel] = absA ? [a, b] : [b, a];
+  if (rel.startsWith("..")) return abs.split("/").pop() === rel.split("/").pop();
+  return abs.endsWith(`/${rel}`);
 }
 var SCRIPT_RUNNERS = /* @__PURE__ */ new Set([...["bash", "sh", "zsh", "dash", "ash", "ksh"], "source", ".", "python", "python3", "node", "perl", "ruby", "pwsh", "powershell"]);
 function runsFile(words) {
@@ -38682,8 +38714,8 @@ function runsStdin(stage) {
       i += 1;
       continue;
     }
-    if (word === "-r" && base !== "php") continue;
-    if (["-c", "-e", "-E", "-m", "-r", "-p", "--eval", "--print", "-Command", "-File", "-command", "-file"].includes(word)) return false;
+    const codeFlags = CODE_FLAGS[interpreterFamily(base)];
+    if (codeFlags ? codeFlags.includes(word) : ALL_CODE_FLAGS.includes(word)) return false;
     if (/^-[A-Za-z]*c$/.test(word) && SHELL_BINS.has(base)) return false;
     if (!word.startsWith("-") && !(word.startsWith("+") && SHELL_BINS.has(base))) return false;
   }
@@ -38696,9 +38728,22 @@ var VALUE_OPTIONS = {
   perl: ["-I"],
   shell: ["-o", "+o", "-O", "+O"]
 };
+function interpreterFamily(base) {
+  return /^python[0-9.]*$/.test(base) ? "python" : base === "node" || base === "nodejs" ? "node" : base === "ruby" ? "ruby" : base === "perl" ? "perl" : base === "php" ? "php" : base === "pwsh" || base === "powershell" ? "pwsh" : SHELL_BINS.has(base) ? "shell" : "";
+}
+var CODE_FLAGS = {
+  shell: ["-c"],
+  python: ["-c", "-m"],
+  node: ["-e", "-p", "--eval", "--print"],
+  ruby: ["-e"],
+  perl: ["-e", "-E"],
+  php: ["-r"],
+  pwsh: ["-Command", "-File", "-command", "-file", "-c"]
+};
+var ALL_CODE_FLAGS = ["-c", "-e", "-E", "-m", "-r", "-p", "--eval", "--print", "-Command", "-File", "-command", "-file"];
 function optionTakesValue(base, word) {
-  const family = /^python[0-9.]*$/.test(base) ? "python" : base === "node" || base === "nodejs" ? "node" : base === "ruby" ? "ruby" : base === "perl" ? "perl" : SHELL_BINS.has(base) ? "shell" : "";
-  return family !== "" && VALUE_OPTIONS[family].includes(word);
+  const family = interpreterFamily(base);
+  return VALUE_OPTIONS[family]?.includes(word) ?? false;
 }
 function commandBase(stage) {
   return binBase(stripWrappers(shellWords(stage))[0] ?? "");

@@ -139,8 +139,10 @@ const LEADING_ASSIGNMENTS = /^\s*(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|[^
 
 function installArgsAreDynamic(segment: string): boolean {
   return pipeStages(segment).some((stage) => {
-    if (PIPE_SHELLS.has(commandBase(stage))) return false;
-    const relevant = extractTargetsFromShell(stage).length > 0 || DOWNLOAD_WORDS.includes(commandBase(stage));
+    const extracted = extractTargetsFromShell(stage).length > 0;
+    // A receiving shell (`| bash -s -- $X`) is not an install; `python3 -m pip install "$PKG"` is.
+    if (PIPE_SHELLS.has(commandBase(stage)) && !extracted) return false;
+    const relevant = extracted || DOWNLOAD_WORDS.includes(commandBase(stage));
     // `FOO=$X npm install lodash`: an expansion in a leading assignment does not change the package,
     // but a command substitution there (`FOO="$(npm install evil)" npm install lodash`) runs a command.
     const assignments = stage.match(LEADING_ASSIGNMENTS)?.[0] ?? "";
@@ -206,20 +208,60 @@ function expandingWords(stage: string): boolean {
  */
 function downloadThenRun(segments: string[]): string[] {
   const downloaded = new Set<string>();
+  // Base names of files saved or run while the working folder was not known (after `cd $X`).
+  const unknownNames = new Set<string>();
+  // The working folder relative to where the command started; undefined once it cannot be known.
+  let cwd: string | undefined = "";
+  const resolve = (path: string): string | undefined => {
+    if (path.replace(/\\/g, "/").startsWith("/")) return normalizePath(path);
+    return cwd === undefined ? undefined : normalizePath(cwd === "" ? path : `${cwd}/${path}`);
+  };
+  const baseName = (path: string): string => path.replace(/\\/g, "/").split("/").pop() ?? path;
   const found: string[] = [];
   for (const segment of segments) {
     for (const stage of pipeStages(segment)) {
       const words = stripWrappers(shellWords(stage));
       const base = binBase(words[0] ?? "");
-      const ran = runsFile(words);
-      if (ran && downloaded.has(normalizePath(ran))) {
-        found.push(segment);
-        break;
+      if (base === "cd" || base === "pushd" || base === "popd") {
+        const dir = words.slice(1).find((word) => !word.startsWith("-"));
+        // `cd /tmp` and `cd sub` are followed; `cd`, `cd -`, `cd ~`, `cd $X` and `popd` are not.
+        cwd = base !== "popd" && dir && !/[$`~*?]/.test(dir) ? resolve(dir) : undefined;
+        continue;
       }
-      if (base === "curl" || base === "wget") for (const file of downloadOutputs(base, words.slice(1))) downloaded.add(normalizePath(file));
+      const ran = runsFile(words);
+      if (ran) {
+        const path = resolve(ran);
+        const hit = path === undefined
+          ? [...downloaded].some((file) => baseName(file) === baseName(ran)) || unknownNames.has(baseName(ran))
+          : downloaded.has(path) || unknownNames.has(baseName(ran)) || [...downloaded].some((file) => samePathMaybe(file, path));
+        if (hit) {
+          found.push(segment);
+          break;
+        }
+      }
+      if (base === "curl" || base === "wget") {
+        for (const file of downloadOutputs(base, words.slice(1))) {
+          const path = resolve(file);
+          if (path === undefined) unknownNames.add(baseName(file));
+          else downloaded.add(path);
+        }
+      }
     }
   }
   return found;
+}
+
+/**
+ * The starting folder is not known, so a relative path and an absolute one may
+ * name the same file: `curl -o i.sh … && sh /tmp/i.sh` run from /tmp. Treat them
+ * as the same when the absolute path ends with the relative one.
+ */
+function samePathMaybe(a: string, b: string): boolean {
+  const absA = a.startsWith("/");
+  if (absA === b.startsWith("/")) return false;
+  const [abs, rel] = absA ? [a, b] : [b, a];
+  if (rel.startsWith("..")) return abs.split("/").pop() === rel.split("/").pop();
+  return abs.endsWith(`/${rel}`);
 }
 
 const SCRIPT_RUNNERS = new Set([...["bash", "sh", "zsh", "dash", "ash", "ksh"], "source", ".", "python", "python3", "node", "perl", "ruby", "pwsh", "powershell"]);
@@ -649,8 +691,10 @@ function runsStdin(stage: string): boolean {
       i += 1;
       continue;
     }
-    if (word === "-r" && base !== "php") continue;
-    if (["-c", "-e", "-E", "-m", "-r", "-p", "--eval", "--print", "-Command", "-File", "-command", "-file"].includes(word)) return false;
+    // Inline-code and module flags differ by interpreter: `bash -e` (errexit), `python3 -E` and
+    // `perl -p` still run the program from stdin, while `bash -c`, `python3 -m` or `perl -E` do not.
+    const codeFlags = CODE_FLAGS[interpreterFamily(base)];
+    if (codeFlags ? codeFlags.includes(word) : ALL_CODE_FLAGS.includes(word)) return false;
     if (/^-[A-Za-z]*c$/.test(word) && SHELL_BINS.has(base)) return false;
     // `+o` style options exist only for shells; `python3 +summarize.py` names a script file.
     if (!word.startsWith("-") && !(word.startsWith("+") && SHELL_BINS.has(base))) return false;
@@ -666,13 +710,31 @@ const VALUE_OPTIONS: Record<string, readonly string[]> = {
   shell: ["-o", "+o", "-O", "+O"],
 };
 
-function optionTakesValue(base: string, word: string): boolean {
-  const family = /^python[0-9.]*$/.test(base) ? "python"
+function interpreterFamily(base: string): string {
+  return /^python[0-9.]*$/.test(base) ? "python"
     : base === "node" || base === "nodejs" ? "node"
       : base === "ruby" ? "ruby"
         : base === "perl" ? "perl"
-          : SHELL_BINS.has(base) ? "shell" : "";
-  return family !== "" && VALUE_OPTIONS[family]!.includes(word);
+          : base === "php" ? "php"
+            : base === "pwsh" || base === "powershell" ? "pwsh"
+              : SHELL_BINS.has(base) ? "shell" : "";
+}
+
+const CODE_FLAGS: Record<string, readonly string[]> = {
+  shell: ["-c"],
+  python: ["-c", "-m"],
+  node: ["-e", "-p", "--eval", "--print"],
+  ruby: ["-e"],
+  perl: ["-e", "-E"],
+  php: ["-r"],
+  pwsh: ["-Command", "-File", "-command", "-file", "-c"],
+};
+// For an interpreter with no table, any of these flags may name the program, as before.
+const ALL_CODE_FLAGS = ["-c", "-e", "-E", "-m", "-r", "-p", "--eval", "--print", "-Command", "-File", "-command", "-file"];
+
+function optionTakesValue(base: string, word: string): boolean {
+  const family = interpreterFamily(base);
+  return VALUE_OPTIONS[family]?.includes(word) ?? false;
 }
 
 function commandBase(stage: string): string {
