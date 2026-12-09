@@ -2,16 +2,25 @@
 
 **LinkVet checks any link (a GitHub repo, website, npm/PyPI package, install command or social video) and tells you in plain English whether it's legit, suspicious or BS, with the evidence.**
 
-It is for developers and AI coding agents before they clone or install, and for anyone checking a link promoted on TikTok, Instagram, or YouTube. The check is aimed at fake-star repositories, malware forks, typosquats, and scam sites. This is a v0.1 beta. A low score is a heuristic, not a guarantee.
+It is for developers and AI coding agents before they clone or install, and for anyone checking a link promoted on TikTok, Instagram, or YouTube. The check is aimed at fake-star repositories, malware forks, typosquats, and scam sites. This is a v0.2 public beta. A low score is a heuristic, not a guarantee.
 
+<!-- Demo GIF recorded with linkvet 0.1.0-beta.1; re-recording with 0.2.0-beta.1 is tracked in issue #70 -->
 ![LinkVet demo](docs/demo.gif)
 
 [![CI](https://github.com/jhrzic/linkvet/actions/workflows/ci.yml/badge.svg)](https://github.com/jhrzic/linkvet/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/jhrzic/linkvet/badge)](https://scorecard.dev/viewer/?uri=github.com/jhrzic/linkvet)
 
+## Quick Start
+
 ```bash
+# No install needed
 npx linkvet https://github.com/vercel/next.js
+
+# Or install globally
+npm install -g linkvet
+linkvet "npm install crossenv"
+linkvet --json "pip install requests" | jq .verdict
 ```
 
 ![linkvet on vercel/next.js](docs/screenshots/nextjs.png)
@@ -22,10 +31,15 @@ The site is [jhrzic.github.io/linkvet](https://jhrzic.github.io/linkvet). A cust
 
 Node.js 20 or newer.
 
-The npm package is a public beta: `linkvet@0.2.0-beta.1`, published 9 December 2026 under the `beta` dist-tag (also `latest` for now).
+### npm CLI
+
+`linkvet@0.2.0-beta.1` is published to npm under the `beta` dist-tag (also `latest` as the first version). Use it from the command line or as an MCP server.
 
 ```bash
+# Run without installing
 npx linkvet <link>
+
+# Install globally
 npm install -g linkvet
 ```
 
@@ -36,10 +50,18 @@ git clone https://github.com/jhrzic/linkvet.git
 cd linkvet
 npm ci
 npm run build
-npm link
+npm link     # puts linkvet on your PATH from this checkout
 ```
 
-`npm link` puts the `linkvet` command on your PATH from this checkout. `npx github:jhrzic/linkvet` also works once this repository is the GitHub repo of that name.
+### Claude Code plugin
+
+The plugin is separate from the npm package and ships its own bundled runtime. Install it inside Claude Code — it does **not** require the npm package.
+
+```text
+/plugin install linkvet --marketplace jhrzic/linkvet
+```
+
+See the [Claude Code plugin](#claude-code-plugin) section below for modes and configuration.
 
 ## Usage
 
@@ -112,7 +134,7 @@ Info rows are shown and do not add weight. The signal list is in [docs/signals.m
 
 ## Live results from 3 December 2026
 
-These are real `linkvet` runs, not the unit fixtures, except the last row.
+These are real `linkvet` runs from v0.1.0-beta.1, not the unit fixtures, except the last row. Scores are consistent with v0.2.0-beta.1 for these targets.
 
 | Target | Verdict | Score |
 | --- | --- | --- |
@@ -147,7 +169,9 @@ The sets, the split, the train before/after table, and the misses are in [docs/A
 
 ## Claude Code plugin
 
-The plugin screens `git clone`, `npm` / `pnpm` / `yarn` installs, `pip install`, and `curl … | bash` before Claude Code runs them, and blocks the high-risk ones. In the default advisory mode, a command it cannot screen or check is allowed with a warning. It also adds the `check_link` MCP tool and a `/linkvet:inspect` skill. It ships its own bundled copy of LinkVet, so it does not need the npm package. Node.js 20 or newer must be on your PATH.
+The plugin screens `git clone`, `npm` / `pnpm` / `yarn` installs, `pip install`, and `curl … | bash` before Claude Code runs them, and blocks the high-risk ones. It also adds the `check_link` MCP tool and a `/linkvet:inspect` skill. It ships its own bundled copy of LinkVet — **the npm package is not required**. Node.js 20 or newer must be on your PATH.
+
+Install from inside Claude Code:
 
 ```text
 /plugin install linkvet --marketplace jhrzic/linkvet
@@ -160,7 +184,15 @@ claude plugin marketplace add jhrzic/linkvet
 claude plugin install linkvet@linkvet
 ```
 
-Strict mode is off by default. Turn it on with `/plugin configure linkvet@linkvet` to also block a recognised install or clone when its check fails, times out, or cannot be screened. `block_on` chooses `high` (default) or `suspicious`. If `LINKVET_HOOK_MODE` or `LINKVET_HOOK_BLOCK` is already set, the stricter value wins. If `node` is not on your PATH, the hook cannot start and Claude Code runs the command unchecked, even in strict mode. Details are in [plugins/linkvet/README.md](plugins/linkvet/README.md), and the validation record is in [docs/claude-integration/](docs/claude-integration/).
+**Modes** (default is `advisory`):
+
+| Plugin setting | Equivalent hook mode | Behaviour |
+| --- | --- | --- |
+| *(default)* | `advisory` | Blocks high-risk screened targets; allows timeouts, check errors, and unscreened commands with a warning. |
+| `strict_mode: true` | `enforce` | Also blocks a screened install that fails, times out, or cannot be screened. `apt-get`, `brew`, and other unscreenable managers are blocked and flagged as not assessed. |
+| `audit_only: true` | `audit` | Never blocks. Logs risk findings to stderr only — useful for observing without enforcing. |
+
+`block_on` chooses `high` (default) or `suspicious`. If `LINKVET_HOOK_MODE` or `LINKVET_HOOK_BLOCK` is already set in your environment, the stricter value wins. If `node` is not on your PATH, the hook cannot start and Claude Code runs the command unchecked — `node-guard.sh` warns at session start and blocks in strict mode when Node is missing. Details and known limitations are in [plugins/linkvet/README.md](plugins/linkvet/README.md) and [SECURITY-LIMITATIONS.md](docs/claude-integration/SECURITY-LIMITATIONS.md). Validation record: [docs/claude-integration/](docs/claude-integration/).
 
 ## MCP
 
@@ -183,12 +215,13 @@ Claude Code and Cursor can run `linkvet hook` before a shell command. The hook s
 
 A redirect is not a package name, so `npm install some-pkg > log 2>&1` checks `some-pkg` only, and `tee` in `npm install some-pkg | tee log` is not a package. A package after the redirect is still checked, so `npm install lodash 2>/dev/null express` checks both. Another install after `|` or `&` is still checked, so `npm install lodash & npm install other` checks both. Quoted names such as `"left|right"` stay intact. `curl | bash` stays one install-script target.
 
-Two modes, set with `--mode` or `LINKVET_HOOK_MODE`:
+Three modes, set with `--mode` or `LINKVET_HOOK_MODE`:
 
 | Mode | When to use it | What it blocks |
 | --- | --- | --- |
 | `advisory` (default) | Interactive agents, where a GitHub or registry outage should not freeze the session | A screened target at the block threshold only. A parse error, a check error, a timeout, or a command the hook could not screen does not block. |
 | `enforce` | Agents that install untrusted packages, where a missed check is worse than a blocked install | The same threshold, plus a recognised install or clone whose check failed, timed out, or could not be screened, plus a malformed hook payload. Other commands are still allowed. |
+| `audit` | Observability and testing — log risk findings without ever blocking a command | Nothing. The hook always exits 0, but writes a warning to stderr for high-risk targets and unscreened commands. |
 
 `--block` or `LINKVET_HOOK_BLOCK` is `high` by default. `suspicious` also blocks the suspicious verdict. The threshold is independent of the mode: advisory plus `suspicious` still allows a command when the check does not finish. Flags win over the environment variables.
 
@@ -244,7 +277,7 @@ Thanks to the people helping build LinkVet:
 - [Zyad Haddad](https://github.com/Trighap52) (@Trighap52) — registry lookup cache ([#14](https://github.com/jhrzic/linkvet/issues/14), PR [#55](https://github.com/jhrzic/linkvet/pull/55), merged with co-author credit in [#58](https://github.com/jhrzic/linkvet/pull/58))
 - [Muneer Alam](https://github.com/Muneer320) (@Muneer320) — Cursor shell hooks ([#18](https://github.com/jhrzic/linkvet/issues/18), PR [#20](https://github.com/jhrzic/linkvet/pull/20), merged with co-author credit in [#59](https://github.com/jhrzic/linkvet/pull/59))
 
-New here? See [CONTRIBUTING.md](CONTRIBUTING.md) and [good first issues](https://github.com/jhrzic/linkvet/labels/good%20first%20issue).
+New here? See [CONTRIBUTING.md](CONTRIBUTING.md) and [good first issues](https://github.com/jhrzic/linkvet/labels/good%20first%20issue). A first rule takes about 10 minutes — you add a YAML pattern to `rules/` with examples and the CI verifies it. No TypeScript required for that path.
 
 ## License
 
