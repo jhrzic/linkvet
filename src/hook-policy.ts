@@ -1,6 +1,6 @@
 import { envVar, PRODUCT_NAME } from "./brand.js";
 import { packageArgs, shellWords } from "./parse.js";
-import { extractTargetsFromShell, shellSegments } from "./shell.js";
+import { extractTargetsFromShell, shellSegments, substitutionEnd } from "./shell.js";
 import type { Verdict } from "./types.js";
 
 /**
@@ -381,6 +381,13 @@ function pipeStages(segment: string): string[] {
       // so an escaped quote does not end the string.
       if (quote === '"' && char === "\\" && i + 1 < segment.length) {
         i += 1;
+        continue;
+      }
+      if (quote === '"' && char === "$" && segment[i + 1] === "(") {
+        const end = substitutionEnd(segment, i + 2);
+        if (end >= 0) {
+          i = end;
+        }
         continue;
       }
       if (char === quote) quote = null;
@@ -793,6 +800,14 @@ function unquotedText(input: string): string {
         i += 1;
         continue;
       }
+      if (quote === '"' && char === "$" && input[i + 1] === "(") {
+        const end = substitutionEnd(input, i + 2);
+        if (end >= 0) {
+          out += " ".repeat(end - i + 1);
+          i = end;
+        }
+        continue;
+      }
       if (char === quote) quote = null;
       out += " ";
       continue;
@@ -892,6 +907,13 @@ function parenBodies(input: string): string[] {
         i += 1;
         continue;
       }
+      if (quote === '"' && char === "$" && input[i + 1] === "(") {
+        const end = substitutionEnd(input, i + 2);
+        if (end >= 0) {
+          i = end;
+        }
+        continue;
+      }
       if (char === quote) quote = null;
       continue;
     }
@@ -929,7 +951,9 @@ function wrappedBodies(input: string, open: string, close: string): string[] {
     const start = input.indexOf(open, from);
     if (start < 0) break;
     const bodyStart = start + open.length;
-    const end = input.indexOf(close, bodyStart);
+    // `$(` bodies can hold quoted `)`; find the real end. Backticks keep the plain search.
+    const matched = open === "$(" ? substitutionEnd(input, bodyStart) : -1;
+    const end = matched >= 0 ? matched : input.indexOf(close, bodyStart);
     if (end < 0) break;
     const body = input.slice(bodyStart, end);
     if (body.trim()) bodies.push(body);

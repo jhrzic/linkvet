@@ -75,6 +75,52 @@ function shellSpec(spec) {
     return `"${spec.replace(/["\\]/g, "\\$1")}"`;
 }
 /**
+ * Index of the `)` that closes a `$(` command substitution whose body starts at `from`,
+ * or -1 when it is not closed. Quotes inside the body start fresh (POSIX), so a quote or
+ * `)` inside a quoted string in the body neither ends the body nor the surrounding string.
+ * Nested `$(`, `(`, single quotes, double quotes (with backslash escapes) and backslashes
+ * outside quotes are followed. Linear in the input length.
+ */
+export function substitutionEnd(input, from) {
+    let depth = 1;
+    let quote = null;
+    for (let i = from; i < input.length; i += 1) {
+        const char = input[i];
+        if (quote === "'") {
+            if (char === "'")
+                quote = null;
+            continue;
+        }
+        if (char === "\\" && i + 1 < input.length) {
+            i += 1;
+            continue;
+        }
+        if (quote === '"') {
+            if (char === '"')
+                quote = null;
+            else if (char === "$" && input[i + 1] === "(") {
+                const end = substitutionEnd(input, i + 2);
+                if (end < 0)
+                    return -1;
+                i = end;
+            }
+            continue;
+        }
+        if (char === "'" || char === '"') {
+            quote = char;
+            continue;
+        }
+        if (char === "(")
+            depth += 1;
+        else if (char === ")") {
+            depth -= 1;
+            if (depth === 0)
+                return i;
+        }
+    }
+    return -1;
+}
+/**
  * Split a command on unquoted separators. List mode breaks on `&&`, `||`, `&`, `;`, and newlines.
  * Pipe mode breaks on `|` and `|&`. Redirects, including `2>&1` and `&>`, stay on the command.
  * Separators inside quotes, backticks, `$(...)`, or parentheses are not breaks.
@@ -93,6 +139,13 @@ function splitShell(input, mode) {
             // so an escaped quote does not end the string.
             if (quote === '"' && char === "\\" && i + 1 < input.length) {
                 i += 1;
+                continue;
+            }
+            // A `$(...)` inside double quotes has its own quoting; skip it whole.
+            if (quote === '"' && char === "$" && next === "(") {
+                const end = substitutionEnd(input, i + 2);
+                if (end >= 0)
+                    i = end;
                 continue;
             }
             if (char === quote)

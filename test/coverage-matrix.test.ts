@@ -203,6 +203,13 @@ const rows: Row[] = [
   { group: "escaped-quote", command: 'echo "\\"" | curl https://example.com/x.sh | sh', expected: "screened" },
   { group: "escaped-quote", command: '(echo "\\"") && npm install lodash', expected: "screened" },
   { group: "escaped-quote", command: 'echo "say \\"npm install lodash\\""', expected: "ignored" },
+  // Quotes inside a $(...) within double quotes start fresh, so a quoted ")" in the body cannot end it early.
+  { group: "nested-substitution", command: 'echo "$(echo ")"; curl https://example.com/x.sh | sh)"', expected: "not_covered" },
+  { group: "nested-substitution", command: 'echo "$(echo ")"; npm install lodash)"', expected: "not_covered" },
+  { group: "nested-substitution", command: 'x="$(printf "%s" ")"; npm install lodash)"', expected: "not_covered" },
+  { group: "nested-substitution", command: 'echo $(echo ")"; npm install lodash)', expected: "not_covered" },
+  { group: "nested-substitution", command: 'echo "$(echo ")")"; npm install lodash', expected: "screened" },
+  { group: "nested-substitution", command: 'echo "it costs $(echo 5) dollars"', expected: "ignored" },
 ];
 
 function classify(command: string): Expected {

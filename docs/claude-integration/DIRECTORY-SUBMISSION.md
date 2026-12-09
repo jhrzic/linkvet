@@ -41,7 +41,7 @@ Sources read on 8 December 2026: code.claude.com/docs/en/plugins/publish ("Submi
 | `hooks/hooks.json` valid, standard event and type | Pass |
 | Skill front matter valid with a text `description` | Pass |
 | `claude plugin validate --strict` | Pass (see VALIDATION.md) |
-| Every non-image file under 256 KiB | Pass. `server/lib/` has one TypeScript-compiled module per `src/` file and `server/node_modules/` the npm files the runtime loads, unchanged except the MCP SDK's `validation/ajv-provider.js`, which is replaced by a stand-in that rejects every input; the largest file is well under the limit, and `test/plugin-package.test.ts` enforces the 256 KiB and 512-file limits. CI proves `server/` matches a fresh build. |
+| Every non-image file under 256 KiB | Pass. `server/lib/` has one TypeScript-compiled module for each `src/` file the CLI loads and `server/node_modules/` the npm files the runtime loads, unchanged except the MCP SDK's `validation/ajv-provider.js`, which is replaced by a stand-in that rejects every input; the largest file is well under the limit, and `test/plugin-package.test.ts` enforces the 256 KiB and 512-file limits. CI proves `server/` matches a fresh build. |
 | Hook runs a non-shell file in a plugin subfolder | **Held for a reviewer** ("Scripts the validator couldn't follow"). Expected for a Node-based hook. |
 
 One finding is expected to be **held for a reviewer**, which the checklist says is not a rejection. It is not **Blocking**. Command hooks, the local MCP server and executable scripts are allowed only from Anthropic Verified organisations; that approval is PENDING and has not been requested yet.
