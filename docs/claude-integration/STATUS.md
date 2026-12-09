@@ -1,6 +1,6 @@
 # Claude Code integration status
 
-Last updated: 9 December 2026, 01:45 UTC. Plugin merged in PR #65 (`e808ab6`). P0 hardening on branch `claude/project-thread-kgkhcq`. Plan: [ROADMAP.md](ROADMAP.md). Limits: [SECURITY-LIMITATIONS.md](SECURITY-LIMITATIONS.md).
+Last updated: 9 December 2026, 04:30 UTC. Plugin merged in PR #65 (`e808ab6`). P0 hardening on branch `claude/project-thread-kgkhcq`. Plan: [ROADMAP.md](ROADMAP.md). Limits: [SECURITY-LIMITATIONS.md](SECURITY-LIMITATIONS.md).
 
 ## Completed
 
