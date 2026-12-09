@@ -4,7 +4,7 @@
 
 It is for developers and AI coding agents before they clone or install, and for anyone checking a link promoted on TikTok, Instagram, or YouTube. The check is aimed at fake-star repositories, malware forks, typosquats, and scam sites. This is a v0.2 public beta. A low score is a heuristic, not a guarantee.
 
-<!-- Demo GIF recorded with linkvet 0.1.0-beta.1; re-recording with 0.2.0-beta.1 is tracked in issue #70 -->
+<!-- Demo GIF recorded with linkvet 0.1.0-beta.1; re-recording with 0.2.0-beta.1 is a pending follow-up -->
 ![LinkVet demo](docs/demo.gif)
 
 [![CI](https://github.com/jhrzic/linkvet/actions/workflows/ci.yml/badge.svg)](https://github.com/jhrzic/linkvet/actions/workflows/ci.yml)
@@ -134,7 +134,7 @@ Info rows are shown and do not add weight. The signal list is in [docs/signals.m
 
 ## Live results from 3 December 2026
 
-These are real `linkvet` runs from v0.1.0-beta.1, not the unit fixtures, except the last row. Scores are consistent with v0.2.0-beta.1 for these targets.
+These are real `linkvet` runs from v0.1.0-beta.1, not the unit fixtures, except the last row. They have not been re-run on v0.2.0-beta.1.
 
 | Target | Verdict | Score |
 | --- | --- | --- |
@@ -192,7 +192,7 @@ claude plugin install linkvet@linkvet
 | `strict_mode: true` | `enforce` | Also blocks a screened install that fails, times out, or cannot be screened. `apt-get`, `brew`, and other unscreenable managers are blocked and flagged as not assessed. |
 | `audit_only: true` | `audit` | Never blocks. Logs risk findings to stderr only — useful for observing without enforcing. |
 
-`block_on` chooses `high` (default) or `suspicious`. If `LINKVET_HOOK_MODE` or `LINKVET_HOOK_BLOCK` is already set in your environment, the stricter value wins. If `node` is not on your PATH, the hook cannot start and Claude Code runs the command unchecked — `node-guard.sh` warns at session start and blocks in strict mode when Node is missing. Details and known limitations are in [plugins/linkvet/README.md](plugins/linkvet/README.md) and [SECURITY-LIMITATIONS.md](docs/claude-integration/SECURITY-LIMITATIONS.md). Validation record: [docs/claude-integration/](docs/claude-integration/).
+`block_on` chooses `high` (default) or `suspicious`. If `LINKVET_HOOK_MODE` or `LINKVET_HOOK_BLOCK` is already set in your environment, the stricter value wins. If `node` is not on your PATH, the hook cannot start. `node-guard.sh` warns at session start and blocks further installs in strict mode when Node is absent or below 20, or when the bundled runtime is missing — but a main hook killed while Node and the runtime are present still lets the command run. This is a documented fail-open limitation; see [SECURITY-LIMITATIONS.md](docs/claude-integration/SECURITY-LIMITATIONS.md) for the full list. Details in [plugins/linkvet/README.md](plugins/linkvet/README.md). Validation record: [docs/claude-integration/](docs/claude-integration/).
 
 ## MCP
 
