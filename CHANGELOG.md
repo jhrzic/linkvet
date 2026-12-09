@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The npm Publish workflow uses Trusted Publishing (GitHub Actions OIDC) instead of the `NPM_TOKEN` secret. It runs only when the repository owner starts it from an annotated `v*.*.*` tag on `main` whose version matches `package.json`, and it checks for Node 22.14+ and npm 11.5.1+ first. Tests and the build run in a job without OIDC access; a separate job checks the packed tarball against the build job's SHA-256, name and version, then publishes it with scripts disabled. See `docs/releasing.md`.
+
 ## 0.2.0-beta.1
 
 - The shell hook now flags more remote-script runs it used to miss in every mode: a downloaded file run after `cd` into its folder (`curl -o /tmp/i.sh … && cd /tmp && sh i.sh`), and stdin piped to an interpreter with a flag that does not supply the program (`| bash -e`, `| sh -p`, `| python3 -E`, `| perl -p`). `python3 -m pip install "$PKG"` is `NOT_COVERED` like `pip install "$PKG"`. A rule file that is not a regular file (a FIFO, for example) is refused instead of read. The plugin's Node guard treats an invalid `audit_only` value as strict.

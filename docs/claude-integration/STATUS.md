@@ -1,6 +1,6 @@
 # Claude Code integration status
 
-Last updated: 9 December 2026, 01:45 UTC. Plugin merged in PR #65 (`e808ab6`). P0 hardening on branch `claude/project-thread-kgkhcq`. Plan: [ROADMAP.md](ROADMAP.md). Limits: [SECURITY-LIMITATIONS.md](SECURITY-LIMITATIONS.md).
+Last updated: 9 December 2026, 04:30 UTC. Plugin merged in PR #65 (`e808ab6`). P0 hardening on branch `claude/project-thread-kgkhcq`. Plan: [ROADMAP.md](ROADMAP.md). Limits: [SECURITY-LIMITATIONS.md](SECURITY-LIMITATIONS.md).
 
 ## Completed
 
@@ -13,7 +13,7 @@ Last updated: 9 December 2026, 01:45 UTC. Plugin merged in PR #65 (`e808ab6`). P
 | 5 | Security inspection skill + configurable strict mode | `skills/inspect/SKILL.md`; `strict_mode`, `block_on`, `github_token` settings; stricter-of plugin/env | `882c2e2`, `4590954`, `c602929` |
 | 6 | Validation | See [VALIDATION.md](VALIDATION.md). Unit, process and MCP tests, lint, typecheck; `validate --strict` and marketplace validation; marketplace install, hook block/allow, strict mode, failure handling and the MCP tool driven directly. A real headless Claude Code session passed all 11 checks on 8 December 2026 at 0cc0a75 (inspect-skill after a scoring fix in the script). | all |
 | 6a | Defects found and fixed | MCP server exited on connect (`4da0c79`); symlink fail-open in CLI and plugin hook (`c602929`); ambient credential use (`4590954`) | as listed |
-| 7 | Adoption and security metrics | See [METRICS.md](METRICS.md). npm: not published. Scorecard 6.6. 3 external co-authors, 0 external PRs merged directly. Criticality: not verified. | n/a |
+| 7 | Adoption and security metrics | See [METRICS.md](METRICS.md). npm: `linkvet@0.2.0-beta.1` published 9 December (METRICS.md predates it). Scorecard 6.6. 3 external co-authors, 0 external PRs merged directly. Criticality: not verified. | n/a |
 | 8 | README and GitHub Pages install instructions | README "Claude Code plugin" section; `site/index.template.html` agents section; `site/build.mjs` `__REPO_SLUG__` | `4590954` |
 | 9 | Versioned release prepared | Versions at `0.2.0-beta.1`; notes and steps in [RELEASE.md](RELEASE.md); directory form in [DIRECTORY-SUBMISSION.md](DIRECTORY-SUBMISSION.md) | `4590954`, `c602929` |
 | 10 | Claude for Open Source application drafted | [OSS-APPLICATION.md](OSS-APPLICATION.md) | `c602929` |
@@ -32,8 +32,8 @@ Last updated: 9 December 2026, 01:45 UTC. Plugin merged in PR #65 (`e808ab6`). P
 | Dismiss CodeQL alert `js/disabling-certificate-validation` (TLS probe, `src/deps.ts`) as won't fix | John | Security tab |
 | Review and merge the P0 hardening PR | John | Review |
 | Rebuild plugin runtime if PR #62 merges first | Claude | `npm run build:plugin`; CI enforces it |
-| Tag `v0.2.0-beta.1` and publish the GitHub pre-release | John's approval | [RELEASE.md](RELEASE.md) |
-| npm publish via the Publish workflow | John's approval | `NPM_TOKEN` secret |
+| ~~Tag `v0.2.0-beta.1` and publish the GitHub pre-release~~ | Done: tag pushed 9 December; GitHub pre-release published | [RELEASE.md](RELEASE.md) |
+| ~~npm publish via the Publish workflow~~ | Done: `linkvet@0.2.0-beta.1` published 9 December 03:01 UTC with `NPM_TOKEN`. Note: first publish assigned `latest` as well as `beta` (npm default for a new package); `npm install linkvet` currently installs the beta. Later releases are planned to use Trusted Publishing (OIDC), not yet verified by a real publish. | [releasing.md](../releasing.md) |
 | Confirm the plugin icon, then submit to the plugin directory | John | Paid claude.ai plan; claude.ai/directory/manage |
 | Submit the Claude for Open Source application | John's approval | Recommended to wait for real adoption; see OSS-APPLICATION.md |
 | Rule-pack tuning raised by the automated review (weights, false positives, missed variants) | Follow-up PRs on `rules/` | n/a |

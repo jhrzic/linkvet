@@ -1,6 +1,6 @@
-# Release v0.2.0-beta.1 (prepared, not published)
+# Release v0.2.0-beta.1 (published)
 
-Nothing in this file has been run. Tagging, the GitHub release, and the npm publish all need John's approval.
+This was the plan, kept for the record. `v0.2.0-beta.1` was tagged at `5fa068d`, and `linkvet@0.2.0-beta.1` was published to npm on 9 December 2026 through `publish.yml` with the `NPM_TOKEN` secret. Later releases are planned to use Trusted Publishing, which is not yet verified by a real publish; see [../releasing.md](../releasing.md). The Preconditions and Steps below are the plan as written before the release; step 4's note about `--tag beta` was fixed in PR #68.
 
 ## Preconditions
 
