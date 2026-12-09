@@ -30,6 +30,7 @@ jobs:
       contents: read
     outputs:
       tarball: ${{ steps.pack.outputs.tarball }}
+      sha256: ${{ steps.pack.outputs.sha256 }}
     steps:
       - name: Refuse anything but an annotated release tag on main
         env:
@@ -105,9 +106,16 @@ jobs:
           set -euo pipefail
           mkdir -p pack
           npm pack --pack-destination pack
+          count="$(find pack -maxdepth 1 -name '*.tgz' | wc -l)"
+          if [ "$count" != "1" ]; then
+            echo "::error::Expected one tarball, found $count."
+            exit 1
+          fi
           tarball="$(cd pack && ls *.tgz)"
+          sha256="$(sha256sum "pack/$tarball" | cut -d' ' -f1)"
           echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
-          sha256sum "pack/$tarball"
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+          echo "$tarball sha256 $sha256"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: npm-tarball
@@ -146,12 +154,40 @@ jobs:
         with:
           name: npm-tarball
           path: pack
+      # The tarball must be exactly the one the build job packed, for the tag being released.
+      # Its package.json may not point npm at another registry.
+      - name: Refuse a tarball that is not the verified build output
+        env:
+          TARBALL: ${{ needs.build.outputs.tarball }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+          CONFIRM: ${{ github.event.inputs.confirm }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          files="$(ls -A pack)"
+          if [ "$files" != "$TARBALL" ]; then
+            echo "::error::pack/ should hold only $TARBALL; it holds: $files"
+            exit 1
+          fi
+          actual="$(sha256sum "./pack/$TARBALL" | cut -d' ' -f1)"
+          if [ -z "$SHA256" ] || [ "$actual" != "$SHA256" ]; then
+            echo "::error::$TARBALL sha256 $actual does not match the build job's $SHA256."
+            exit 1
+          fi
+          tar -xzOf "./pack/$TARBALL" package/package.json > /tmp/package.json
+          node -e '
+            const p = JSON.parse(require("fs").readFileSync("/tmp/package.json", "utf8"));
+            const fail = (m) => { console.error("::error::" + m); process.exit(1); };
+            if (p.name !== process.env.CONFIRM) fail(`tarball name ${p.name} is not ${process.env.CONFIRM}`);
+            if ("v" + p.version !== process.env.TAG) fail(`tarball version ${p.version} does not match ${process.env.TAG}`);
+            const reg = p.publishConfig && p.publishConfig.registry;
+            if (reg !== undefined && reg.replace(/\/$/, "") !== "https://registry.npmjs.org") fail(`publishConfig.registry is ${reg}`);
+            console.log(`${p.name}@${p.version} sha256 ${process.env.SHA256}`);
+          '
       # No NODE_AUTH_TOKEN: npm authenticates through the workflow's OIDC token.
       # --ignore-scripts: no package lifecycle script runs while the credential is available.
       - name: npm publish
         env:
           TARBALL: ${{ needs.build.outputs.tarball }}
-        run: |
-          set -euo pipefail
-          sha256sum "./pack/$TARBALL"
-          npm publish "./pack/$TARBALL" --provenance --access public --tag beta --ignore-scripts
+          NPM_CONFIG_IGNORE_SCRIPTS: "true"
+        run: npm publish "./pack/$TARBALL" --provenance --access public --tag beta --ignore-scripts

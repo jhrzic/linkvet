@@ -22,14 +22,14 @@ The site is [jhrzic.github.io/linkvet](https://jhrzic.github.io/linkvet). A cust
 
 Node.js 20 or newer.
 
-The npm package is not published yet. Until it is, the two commands below do not work; use a checkout as shown after them, or the [Claude Code plugin](#claude-code-plugin).
+The npm package is a public beta: `linkvet@0.2.0-beta.1`, published 9 December 2026 under the `beta` dist-tag (also `latest` for now).
 
 ```bash
-npx linkvet <link>        # after the npm release
-npm install -g linkvet    # after the npm release
+npx linkvet <link>
+npm install -g linkvet
 ```
 
-From a checkout, before the package is what you want on npm:
+From a checkout:
 
 ```bash
 git clone https://github.com/jhrzic/linkvet.git

@@ -41,6 +41,24 @@ Leave the `NPM_TOKEN` repository secret in place until a release has gone out th
 - `id-token: write` on the publish job only. The workflow has two jobs: `build` checks the tag, runs `npm ci`, the tests and the build, and packs the tarball, with no OIDC permission. `publish` downloads that tarball and runs `npm publish ./pack/<tarball> --ignore-scripts`, so no project code runs while npm's credential can be minted.
 - No `registry-url` in `setup-node`: that input exports a placeholder `NODE_AUTH_TOKEN`, which can stop npm from using OIDC.
 
+### Where the publish credential can be requested
+
+GitHub gives the OIDC request token (`ACTIONS_ID_TOKEN_REQUEST_URL` / `_TOKEN`) to every step of a job that has `id-token: write`, and any step there could exchange it with npm. So only the `publish` job has that permission, and it runs only:
+
+- `actions/setup-node` and `actions/download-artifact`, pinned by commit SHA;
+- `npm install -g --ignore-scripts npm@11.21.3` (an exact npm version, with no install scripts);
+- the workflow's own inline checks;
+- `npm publish ./pack/<tarball> --ignore-scripts` with `NPM_CONFIG_IGNORE_SCRIPTS=true`.
+
+It does not check out the repository, so no project `.npmrc`, `package.json` scripts, dependencies, tests or build code are present. `npm publish` of a tarball with scripts ignored runs no `prepublishOnly`, `prepack`, `prepare`, `publish` or `postpublish` script from the package. Before publishing, the job checks that the tarball is the only file it received, that its SHA-256 matches the hash the build job recorded, that its `package.json` name and version match the confirmation and the tag, and that `publishConfig.registry` (if present) is the public npm registry. The path starts with `./` because npm reads `pack/<file>` as a GitHub `owner/repo` spec.
+
+Exposure that remains:
+
+- Code in the `build` job (dev dependencies installed by `npm ci`, tests, the TypeScript build) can change what goes into the tarball. It cannot publish, but what it packs is what gets published. The lockfile and `npm ci` are the control here, as in any build.
+- The pinned actions, the npm CLI from the registry, and the runner image run in the `publish` job. They are trusted like any publish toolchain.
+- Anyone who can push an annotated `v*` tag to a commit on `main` and start the workflow as the repository owner can publish. A tag ruleset (below) narrows who can create tags.
+- Until the `NPM_TOKEN` secret is deleted and npm is set to disallow tokens, that token is a second way to publish. It is not referenced by any workflow.
+
 ### Guards before anything is built
 
 The workflow is started by hand and stops, before tests or `npm publish`, unless all of these hold:

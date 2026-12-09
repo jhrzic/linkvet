@@ -8,8 +8,8 @@ LinkVet meets none of the published thresholds today (see [METRICS.md](METRICS.m
 
 | Threshold | LinkVet, 8 December 2026 |
 | --- | --- |
-| 500+ dependent repos / 100+ dependent packages | 0. Not on npm yet. |
-| 200,000+ monthly downloads | 0. Not on npm yet. |
+| 500+ dependent repos / 100+ dependent packages | 0 on 8 December, before the npm release. `linkvet@0.2.0-beta.1` was published 9 December; not measured since. |
+| 200,000+ monthly downloads | 0 on 8 December, before the npm release. Not measured since. |
 | 20+ unique external contributors with merged PRs (12 months) | 3 external contributors, credited as co-authors on merged maintainer PRs; 0 external PRs merged directly. |
 | OpenSSF criticality score 0.4+ | Not verified; no published score found. |
 
