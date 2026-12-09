@@ -32,7 +32,8 @@ mkdirSync(path.join(dist, "screenshots"), { recursive: true });
 writeFileSync(path.join(dist, "index.html"), html);
 copyFileSync(path.join(here, "og.png"), path.join(dist, "og.png"));
 copyFileSync(path.join(here, "favicon.svg"), path.join(dist, "favicon.svg"));
-writeFileSync(path.join(dist, "robots.txt"), `User-agent: *\nAllow: /\nSitemap: ${site}/sitemap.xml\n`);
+// robots.txt only counts at a host root, so skip it on a project path such as /linkvet/.
+if (base === "/") writeFileSync(path.join(dist, "robots.txt"), `User-agent: *\nAllow: /\nSitemap: ${site}/sitemap.xml\n`);
 writeFileSync(
   path.join(dist, "sitemap.xml"),
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${site}/</loc></url>\n</urlset>\n`,

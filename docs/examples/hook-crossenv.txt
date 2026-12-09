@@ -1,4 +1,4 @@
-# Recorded 2026-12-09T08:07:14Z with linkvet 0.2.0-beta.1, Claude Code PreToolUse payload on stdin
+# Recorded 2026-12-09T08:07:14Z with linkvet 0.2.0-beta.1, hand-written PreToolUse-shaped payload on stdin (not captured from a Claude Code session)
 $ echo '{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"npm install crossenv"}}' | linkvet hook
 linkvet blocked a high-risk target (75/100): crossenv
 crossenv scored 75/100 (BS). 2 risk signal(s); strongest is package.typosquat (50): “crossenv” is edit distance 1 from “cross-env”. Confirm the name before installing. Do not clone, install, or enter credentials until a person has reviewed it.

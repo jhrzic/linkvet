@@ -152,9 +152,9 @@
           <p class="fine">MIT licensed. Node.js 20 or newer. A low score is a heuristic, never a guarantee.</p>
         </div>
         <figure style="margin:0">
-          <div class="term" role="img" aria-label="Claude Code's PreToolUse hook runs __NAME__ on npm install crossenv. __NAME__ blocks it with risk 75 out of 100 and exit code 2.">
-            <div class="term-bar"><i></i><i></i><i></i><em>Claude Code → Bash: npm install crossenv</em></div>
-            <pre><span class="dim"># PreToolUse hook, before the command runs</span>
+          <div class="term" role="img" aria-label="__NAME__ hook receives a PreToolUse payload for npm install crossenv. __NAME__ blocks it with risk 75 out of 100 and exit code 2.">
+            <div class="term-bar"><i></i><i></i><i></i><em>PreToolUse payload → __NAME__ hook: npm install crossenv</em></div>
+            <pre><span class="dim"># Bash PreToolUse payload for: npm install crossenv</span>
 <span class="bad">__NAME__ blocked a high-risk target (75/100): crossenv</span>
 
 - package.typosquat: “crossenv” is edit distance 1
@@ -164,9 +164,9 @@
   when a name was taken down, usually after a malware
   report.
 <span class="acc">__NAME__ status: HIGH_RISK</span>
-<span class="dim"># exit 2: Claude Code does not run the command</span></pre>
+<span class="dim"># exit 2: Claude Code treats this as a block</span></pre>
           </div>
-          <figcaption>Real output from <code>__NAME__ hook</code> 0.2.0-beta.1, 9 December 2026, wrapped for width. Transcript: <a href="__REPO__/blob/main/docs/examples/hook-crossenv.txt">hook-crossenv.txt</a>.</figcaption>
+          <figcaption>Real output from <code>__NAME__ hook</code> 0.2.0-beta.1, 9 December 2026, with a hand-written payload in the shape Claude Code sends. Abridged: the summary line is omitted and lines are wrapped. Full transcript: <a href="__REPO__/blob/main/docs/examples/hook-crossenv.txt">hook-crossenv.txt</a>.</figcaption>
         </figure>
       </div>
 
@@ -280,11 +280,11 @@ __NAME__ --json "npm install lodahs"</code></pre>
             <tr><td><code>githuib.com</code></td><td class="bad">BS</td><td>60</td><td>3 Dec 2026, 0.1.0-beta.1</td></tr>
             <tr><td><code>vercel/next.js</code></td><td class="ok">No risk signals</td><td>0</td><td>3 Dec 2026, 0.1.0-beta.1</td></tr>
             <tr><td><code>expressjs/express</code></td><td class="ok">No risk signals</td><td>0</td><td>3 Dec 2026, 0.1.0-beta.1</td></tr>
-            <tr><td><code>nodejs.org</code></td><td class="ok">No risk signals</td><td>0</td><td>9 Dec 2026, 0.2.0-beta.1</td></tr>
-            <tr><td><code>github.com</code></td><td class="ok">No risk signals</td><td>0</td><td>9 Dec 2026, 0.2.0-beta.1</td></tr>
+            <tr><td><code>nodejs.org</code></td><td class="ok">No risk signals</td><td>0</td><td>3 Dec 2026, 0.1.0-beta.1</td></tr>
+            <tr><td><code>github.com</code></td><td class="ok">No risk signals</td><td>0</td><td>3 Dec 2026, 0.1.0-beta.1</td></tr>
           </tbody>
         </table>
-        <p class="fine" style="margin-top:10px">Transcripts are in <a href="__REPO__/tree/main/docs/examples">docs/examples</a>. Measured accuracy on labeled sets is in <a href="__REPO__/blob/main/docs/ACCURACY.md">ACCURACY.md</a>.</p>
+        <p class="fine" style="margin-top:10px">Transcripts: 0.2.0-beta.1 runs in <a href="__REPO__/tree/main/docs/examples/v0.2">docs/examples/v0.2</a>, 0.1.0-beta.1 runs in <a href="__REPO__/tree/main/docs/examples">docs/examples</a>. Measured accuracy on labeled sets is in <a href="__REPO__/blob/main/docs/ACCURACY.md">ACCURACY.md</a>.</p>
       </section>
 
       <section id="limits">
