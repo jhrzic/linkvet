@@ -49,7 +49,7 @@ Behaviour under `claude -p` and `--permission-mode bypassPermissions`. Every hoo
 | --- | --- | --- |
 | Hook exits 2 (HIGH_RISK, strict NOT_COVERED or SCAN_FAILED, invalid setting) | Blocked; `bypassPermissions` does not skip it. | Verified (live, `7e45977`) |
 | Advisory ask | The call was refused and the reason went to Claude (no one to approve). | Verified (live, `7e45977`) |
-| Advisory or audit `systemMessage` | Present in the stream-json transcript. | Verified for advisory (live, `7e45977`); audit pending the focused run |
+| Advisory or audit `systemMessage` | Present in the stream-json transcript. | Verified for advisory (live, `7e45977`) and audit (live, focused run at `8543b8e`) |
 | Node guard without node, strict | Blocked. | Verified (live, `7e45977`) |
 | Ask in an interactive session with `bypassPermissions` | Not tested. Whether bypass mode shows the prompt or skips it is not stated in the hooks reference. | Unknown |
 | Ask with `-p` but without `bypassPermissions` | Not tested separately. | Unknown |
