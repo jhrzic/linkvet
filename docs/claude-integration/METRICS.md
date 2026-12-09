@@ -6,7 +6,7 @@ Update, 9 December 2026: `linkvet@0.2.0-beta.1` is now published on npm (03:01 U
 
 | Metric | Value | Source and method |
 | --- | --- | --- |
-| npm package `linkvet` published | **No** on 8 December; **yes** from 9 December (`0.2.0-beta.1`) | `npm view linkvet` returned `E404 'linkvet@*' is not in this registry`. |
+| npm package `linkvet` published | **No** on 8 December; **yes** from 9 December (`0.2.0-beta.1`) | 8 December: `npm view linkvet` returned `E404 'linkvet@*' is not in this registry`. 9 December: `npm view linkvet dist-tags` returned `beta` and `latest` at `0.2.0-beta.1`. |
 | npm downloads | **None possible** (unpublished on 8 December) | Follows from the 404. The npm downloads API was not reachable from the build container, so no API response is recorded. |
 | npm dependents / downstream packages | **0 verified on npm** (unpublished on 8 December) | Follows from the 404. deps.dev was not reachable from the build container: not verified there. |
 | GitHub code search for other `package.json` files naming `linkvet` | **0** | `gh api search/code q='"linkvet" filename:package.json -repo:jhrzic/linkvet'` returned `total_count: 0`. Code search covers default branches only. |

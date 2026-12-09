@@ -48,9 +48,9 @@ GitHub gives the OIDC request token (`ACTIONS_ID_TOKEN_REQUEST_URL` / `_TOKEN`) 
 - `actions/setup-node` and `actions/download-artifact`, pinned by commit SHA;
 - `npm install -g --ignore-scripts npm@11.21.3` (an exact npm version, with no install scripts);
 - the workflow's own inline checks;
-- `npm publish ./pack/<tarball> --ignore-scripts` with `NPM_CONFIG_IGNORE_SCRIPTS=true`.
+- `npm publish ./pack/<tarball> --provenance --access public --tag beta --ignore-scripts` with `NPM_CONFIG_IGNORE_SCRIPTS=true`.
 
-It does not check out the repository, so no project `.npmrc`, `package.json` scripts, dependencies, tests or build code are present. `npm publish` of a tarball with scripts ignored runs no `prepublishOnly`, `prepack`, `prepare`, `publish` or `postpublish` script from the package. Before publishing, the job checks that the tarball is the only file it received, that its SHA-256 matches the hash the build job recorded, that its `package.json` name and version match the confirmation and the tag, and that `publishConfig.registry` (if present) is the public npm registry. The path starts with `./` because npm reads `pack/<file>` as a GitHub `owner/repo` spec.
+It does not check out the repository, so the project's `.npmrc`, dependencies, tests and build code are not there. The tarball does contain `package/package.json`, including its `scripts` entries; `--ignore-scripts` stops npm from running any of them (`prepublishOnly`, `prepack`, `prepare`, `publish`, `postpublish`) but does not remove them from the package. Before publishing, the job checks that the tarball is the only file it received, that its SHA-256 matches the hash the build job recorded, that its `package.json` name and version match the confirmation and the tag, and that `publishConfig.registry` (if present) is the public npm registry. The path starts with `./` because npm reads `pack/<file>` as a GitHub `owner/repo` spec.
 
 Exposure that remains:
 
