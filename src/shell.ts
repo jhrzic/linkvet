@@ -74,35 +74,38 @@ function shellSpec(spec: string): string {
  * outside quotes are followed. Linear in the input length.
  */
 export function substitutionEnd(input: string, from: number): number {
-  let depth = 1;
-  let quote: "'" | '"' | null = null;
+  // One frame per open `$(`. Iterative, so deep nesting cannot overflow the call stack.
+  const frames: Array<{ depth: number; quote: "'" | '"' | null }> = [{ depth: 1, quote: null }];
   for (let i = from; i < input.length; i += 1) {
+    const frame = frames[frames.length - 1]!;
     const char = input[i]!;
-    if (quote === "'") {
-      if (char === "'") quote = null;
+    if (frame.quote === "'") {
+      if (char === "'") frame.quote = null;
       continue;
     }
     if (char === "\\" && i + 1 < input.length) {
       i += 1;
       continue;
     }
-    if (quote === '"') {
-      if (char === '"') quote = null;
+    if (frame.quote === '"') {
+      if (char === '"') frame.quote = null;
       else if (char === "$" && input[i + 1] === "(") {
-        const end = substitutionEnd(input, i + 2);
-        if (end < 0) return -1;
-        i = end;
+        frames.push({ depth: 1, quote: null });
+        i += 1;
       }
       continue;
     }
     if (char === "'" || char === '"') {
-      quote = char;
+      frame.quote = char;
       continue;
     }
-    if (char === "(") depth += 1;
+    if (char === "(") frame.depth += 1;
     else if (char === ")") {
-      depth -= 1;
-      if (depth === 0) return i;
+      frame.depth -= 1;
+      if (frame.depth === 0) {
+        frames.pop();
+        if (frames.length === 0) return i;
+      }
     }
   }
   return -1;

