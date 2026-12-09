@@ -2,7 +2,7 @@
 
 Versions follow semantic versioning. Unreleased notes go at the top of [CHANGELOG.md](../CHANGELOG.md).
 
-`v0.1.0-beta.1` was tagged and released as a GitHub pre-release on 3 December 2026. It is not published to npm. The next prepared version is `0.2.0-beta.1` (see [claude-integration/RELEASE.md](claude-integration/RELEASE.md)). Cut a tag from the changelog only when a release is actually going out.
+`v0.1.0-beta.1` was tagged and released as a GitHub pre-release on 3 December 2026 and was not published to npm. `linkvet@0.2.0-beta.1` was published to npm on 9 December 2026 from commit `5fa068d` (tag `v0.2.0-beta.1`) with the `NPM_TOKEN` secret, before the move to Trusted Publishing. Cut a tag from the changelog only when a release is actually going out.
 
 The package name and the GitHub repository name are still easy to change: edit [`brand.json`](../brand.json) and the `name` / `bin` fields in `package.json` together. A release under a name should wait until that pair is the name you want on npm.
 
@@ -15,8 +15,48 @@ git push origin v0.2.0-beta.1
 
 Publish the GitHub release from that tag with the changelog section as the notes.
 
-## npm provenance
+## npm publish (Trusted Publishing)
 
-`.github/workflows/publish.yml` publishes to npm with `--provenance` when it is run. It needs the `NPM_TOKEN` repository secret and GitHub's `id-token: write` permission, which the workflow already requests. The workflow checks that the typed confirmation matches `package.json` `name` before it publishes.
+`.github/workflows/publish.yml` publishes to npm with GitHub Actions OIDC ("Trusted Publishing"). It uses no npm token: npm exchanges the run's OIDC token for a short-lived publish credential, and records provenance. The workflow still passes `--provenance` and publishes under the `beta` dist-tag.
+
+### One-time setup on npmjs.com
+
+On npmjs.com, open the `linkvet` package, then **Settings**, then **Trusted Publisher**, and choose **GitHub Actions**. Enter exactly:
+
+| Field | Value |
+| --- | --- |
+| Organization or user | `jhrzic` |
+| Repository | `linkvet` |
+| Workflow filename | `publish.yml` |
+| Environment name | leave empty |
+
+The values are case-sensitive and must match `repository.url` in `package.json` (`git+https://github.com/jhrzic/linkvet.git`). A connection cannot be edited; delete and recreate it to change a field. npm says a newly created trusted publisher must complete its first successful publish within 2 days, so set it up close to the next release.
+
+Leave the `NPM_TOKEN` repository secret in place until a release has gone out through OIDC. After that, revoke the token on npmjs.com, delete the secret, and consider setting **Publishing access** to "Require two-factor authentication and disallow tokens" (this does not affect trusted publishers).
+
+### What the workflow requires
+
+- A GitHub-hosted runner (npm does not accept OIDC from self-hosted runners).
+- Node 22.14.0 or later and npm 11.5.1 or later. The workflow installs a pinned npm 11 on Node 22 and refuses to continue if either is older.
+- `id-token: write` on the publish job.
+- No `registry-url` in `setup-node`: that input exports a placeholder `NODE_AUTH_TOKEN`, which can stop npm from using OIDC.
+
+### Guards before anything is built
+
+The workflow is started by hand and stops, before tests or `npm publish`, unless all of these hold:
+
+- It was started by the repository owner.
+- It was started from a tag (not a branch) named `vMAJOR.MINOR.PATCH` or `vMAJOR.MINOR.PATCH-prerelease`.
+- The tag is annotated (`git tag -a`) and points at the commit the run checked out.
+- That commit is on `main`.
+- The tag matches `v` + `package.json` `version`, and the typed confirmation matches `package.json` `name`.
+
+For more protection, add a tag ruleset in GitHub (Settings, Rules, Rulesets, target tags `v*`) that restricts who can create, update, or delete release tags.
+
+### Running a release
+
+1. Merge the release PR, then tag the merge commit on `main` as shown above and push the tag.
+2. In Actions, open **Publish**, choose **Run workflow**, set "Use workflow from" to the tag (for example `v0.3.0-beta.1`), and type `linkvet`.
+3. Check the run log, then `npm view linkvet dist-tags` and the provenance badge on npmjs.com.
 
 Do not publish from a laptop with a copied token. The Actions run is the path that records provenance.

@@ -33,7 +33,7 @@ Last updated: 9 December 2026, 01:45 UTC. Plugin merged in PR #65 (`e808ab6`). P
 | Review and merge the P0 hardening PR | John | Review |
 | Rebuild plugin runtime if PR #62 merges first | Claude | `npm run build:plugin`; CI enforces it |
 | Tag `v0.2.0-beta.1` and publish the GitHub pre-release | John's approval | [RELEASE.md](RELEASE.md) |
-| npm publish via the Publish workflow | John's approval | `NPM_TOKEN` secret |
+| npm publish via the Publish workflow | `0.2.0-beta.1` published 9 December with `NPM_TOKEN`; later releases need John's approval | Trusted Publishing (OIDC), see [releasing.md](../releasing.md) |
 | Confirm the plugin icon, then submit to the plugin directory | John | Paid claude.ai plan; claude.ai/directory/manage |
 | Submit the Claude for Open Source application | John's approval | Recommended to wait for real adoption; see OSS-APPLICATION.md |
 | Rule-pack tuning raised by the automated review (weights, false positives, missed variants) | Follow-up PRs on `rules/` | n/a |
