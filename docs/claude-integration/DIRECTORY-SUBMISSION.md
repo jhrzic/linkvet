@@ -16,7 +16,7 @@ Sources read on 8 December 2026: code.claude.com/docs/en/plugins/publish ("Submi
 | Short description | Checks git clone, npm/pnpm/yarn, pip and curl \| bash targets before Claude Code runs them, and blocks high-risk ones. Adds a check_link MCP tool and a security inspection skill. |
 | Category | Security |
 | Icon | `plugins/linkvet/.claude-plugin/icon.png` (1024×1024 PNG). The directory keeps the first icon it sees, so John should confirm this icon before the first save. |
-| Homepage | https://jhrzic.github.io/linkvet |
+| Homepage | https://linkvet.xyz |
 | Documentation | https://github.com/jhrzic/linkvet/tree/main/plugins/linkvet#readme |
 | Support | https://github.com/jhrzic/linkvet/issues |
 | License | MIT (`license` in `plugin.json`, `LICENSE` in `plugins/linkvet/server/`) |
