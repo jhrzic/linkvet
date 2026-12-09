@@ -32,8 +32,8 @@ Last updated: 9 December 2026, 04:30 UTC. Plugin merged in PR #65 (`e808ab6`). P
 | Dismiss CodeQL alert `js/disabling-certificate-validation` (TLS probe, `src/deps.ts`) as won't fix | John | Security tab |
 | Review and merge the P0 hardening PR | John | Review |
 | Rebuild plugin runtime if PR #62 merges first | Claude | `npm run build:plugin`; CI enforces it |
-| ~~Tag `v0.2.0-beta.1` and publish the GitHub pre-release~~ | Done — tag pushed 9 December; GitHub pre-release published | [RELEASE.md](RELEASE.md) |
-| ~~npm publish via the Publish workflow~~ | Done — `linkvet@0.2.0-beta.1` published 9 December 03:01 UTC with `NPM_TOKEN`. Note: first publish assigned `latest` as well as `beta` (npm default for a new package); `npm install linkvet` currently installs the beta. Later releases use Trusted Publishing (OIDC). | [releasing.md](../releasing.md) |
+| ~~Tag `v0.2.0-beta.1` and publish the GitHub pre-release~~ | Done: tag pushed 9 December; GitHub pre-release published | [RELEASE.md](RELEASE.md) |
+| ~~npm publish via the Publish workflow~~ | Done: `linkvet@0.2.0-beta.1` published 9 December 03:01 UTC with `NPM_TOKEN`. Note: first publish assigned `latest` as well as `beta` (npm default for a new package); `npm install linkvet` currently installs the beta. Later releases are planned to use Trusted Publishing (OIDC), not yet verified by a real publish. | [releasing.md](../releasing.md) |
 | Confirm the plugin icon, then submit to the plugin directory | John | Paid claude.ai plan; claude.ai/directory/manage |
 | Submit the Claude for Open Source application | John's approval | Recommended to wait for real adoption; see OSS-APPLICATION.md |
 | Rule-pack tuning raised by the automated review (weights, false positives, missed variants) | Follow-up PRs on `rules/` | n/a |

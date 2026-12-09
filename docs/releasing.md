@@ -52,12 +52,6 @@ GitHub gives the OIDC request token (`ACTIONS_ID_TOKEN_REQUEST_URL` / `_TOKEN`) 
 
 It does not check out the repository, so the project's `.npmrc`, dependencies, tests and build code are not there. The tarball does contain `package/package.json`, including its `scripts` entries; `--ignore-scripts` stops npm from running any of them (`prepublishOnly`, `prepack`, `prepare`, `publish`, `postpublish`) but does not remove them from the package. Before publishing, the job checks that the tarball is the only file it received, that its SHA-256 matches the hash the build job recorded, that its `package.json` name and version match the confirmation and the tag, and that `publishConfig.registry` (if present) is the public npm registry. The path starts with `./` because npm reads `pack/<file>` as a GitHub `owner/repo` spec.
 
-### `latest` dist-tag for the first publish
-
-npm automatically assigns `latest` to the first version published to a new package, even when `--tag beta` is passed. As a result, `npm install linkvet` currently installs `0.2.0-beta.1`. This is expected for a new package and does not need to be corrected before a stable release. When a stable `v1.0.0` is published, that run will omit `--tag beta` (or the beta tag will be explicitly removed), and `latest` will point to the stable version. Until then, the beta is intentionally the default install.
-
-To promote a future stable release: publish it without `--tag beta`, or run `npm dist-tag add linkvet@<version> latest` after publishing.
-
 Exposure that remains:
 
 - Code in the `build` job (dev dependencies installed by `npm ci`, tests, the TypeScript build) can change what goes into the tarball. It cannot publish, but what it packs is what gets published. The lockfile and `npm ci` are the control here, as in any build.
@@ -82,5 +76,11 @@ For more protection, add a tag ruleset in GitHub (Settings, Rules, Rulesets, tar
 1. Merge the release PR, then tag the merge commit on `main` as shown above and push the tag.
 2. In Actions, open **Publish**, choose **Run workflow**, set "Use workflow from" to the tag (for example `v0.3.0-beta.1`), and type `linkvet`.
 3. Check the run log, then `npm view linkvet dist-tags` and the provenance badge on npmjs.com.
+
+### `latest` dist-tag for the first publish
+
+npm assigns `latest` to the first version of a new package, even when `--tag beta` is passed. So `npm install linkvet` currently installs `0.2.0-beta.1`, and `latest` and `beta` both point to it. That is expected and needs no fix before a stable release.
+
+The workflow always publishes with `--tag beta`, so a stable release needs a workflow change first (drop `--tag beta` for non-prerelease versions), or run `npm dist-tag add linkvet@<version> latest` from an authorized account after publishing.
 
 Do not publish from a laptop with a copied token. The Actions run is the path that records provenance.
