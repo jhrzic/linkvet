@@ -2,6 +2,7 @@ import tls from "node:tls";
 import { fileURLToPath } from "node:url";
 
 import { envVar } from "./brand.js";
+import { errorMessage } from "./errors.js";
 import { createPinnedFetch } from "./pinned-fetch.js";
 import { assertPublicLiteral, classifyConnectError, createPinnedLookup, defaultResolveHost, normalizeHost } from "./ssrf.js";
 
@@ -18,8 +19,10 @@ export interface TlsInspection {
 export interface Deps {
   fetch: typeof fetch;
   now: () => Date;
-  resolveHost: (hostname: string) => Promise<string[]>;
-  inspectTls: (hostname: string) => Promise<TlsInspection>;
+  /** The signal, when given, aborts the lookup; callers must not rely on it being honoured. */
+  resolveHost: (hostname: string, signal?: AbortSignal) => Promise<string[]>;
+  /** The signal, when given, cancels the probe and destroys its socket. */
+  inspectTls: (hostname: string, signal?: AbortSignal) => Promise<TlsInspection>;
   env: NodeJS.ProcessEnv;
   rulesDir: string;
   timeoutMs: number;
@@ -29,11 +32,24 @@ export function defaultRulesDir(): string {
   return fileURLToPath(new URL("../rules", import.meta.url));
 }
 
+type TlsConnect = (options: tls.ConnectionOptions) => tls.TLSSocket;
+
+const ABORTED: TlsInspection = { authorized: false, authorizationError: "aborted", connectError: true };
+
+/**
+ * Opens one TLS connection to read the certificate. The probe settles exactly
+ * once: on the handshake, an error, `timeoutMs` (a hard limit, not only an idle
+ * timeout), or `signal` aborting. Every path except the handshake destroys the
+ * socket at once; the handshake path ends it. Events after settling are ignored.
+ */
 export function defaultInspectTls(
   hostname: string,
   timeoutMs: number,
-  resolveHost: typeof defaultResolveHost = defaultResolveHost,
+  resolveHost: (hostname: string, signal?: AbortSignal) => Promise<string[]> = defaultResolveHost,
+  signal?: AbortSignal,
+  connect: TlsConnect = tls.connect,
 ): Promise<TlsInspection> {
+  if (signal?.aborted) return Promise.resolve({ ...ABORTED });
   try {
     assertPublicLiteral(hostname);
   } catch (err) {
@@ -45,23 +61,42 @@ export function defaultInspectTls(
     });
   }
   const host = normalizeHost(hostname);
-  const lookup = createPinnedLookup(resolveHost);
+  const lookup = createPinnedLookup((name) => resolveHost(name, signal));
   return new Promise((resolve) => {
     let settled = false;
-    const done = (value: TlsInspection) => {
+    let socket: tls.TLSSocket | undefined;
+    const cleanup = () => {
+      clearTimeout(hardTimer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const done = (value: TlsInspection, destroy: boolean) => {
       if (settled) return;
       settled = true;
+      cleanup();
+      if (destroy) socket?.destroy();
       resolve(value);
     };
-    const socket = tls.connect({
-      host,
-      port: 443,
-      servername: host,
-      lookup,
-      rejectUnauthorized: false,
-      timeout: timeoutMs,
-    });
+    const onAbort = () => done({ ...ABORTED }, true);
+    const hardTimer = setTimeout(() => done({ authorized: false, authorizationError: "timeout", connectError: true }, true), timeoutMs);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      socket = connect({
+        host,
+        port: 443,
+        servername: host,
+        lookup,
+        // Deliberate, and unchanged from main: the probe sends no data and only reads the
+        // certificate, so an expired or self-signed one can be reported (socket.authorized
+        // and authorizationError below) instead of ending the check with an error.
+        rejectUnauthorized: false,
+        timeout: timeoutMs,
+      });
+    } catch (err) {
+      done({ authorized: false, authorizationError: errorMessage(err), connectError: true }, false);
+      return;
+    }
     socket.once("secureConnect", () => {
+      if (settled || !socket) return;
       const cert = socket.getPeerCertificate();
       const issuer = cert.issuer?.O;
       const subjectCn = cert.subject?.CN;
@@ -72,17 +107,13 @@ export function defaultInspectTls(
         validTo: cert.valid_to,
         issuer: typeof issuer === "string" ? issuer : undefined,
         subjectCn: typeof subjectCn === "string" ? subjectCn : undefined,
-      });
+      }, false);
       socket.end();
+      // A peer that never answers the close must not hold the socket open.
+      socket.setTimeout(1_000, () => socket?.destroy());
     });
-    socket.once("error", (err) => {
-      socket.destroy();
-      done({ authorized: false, authorizationError: err.message, connectError: true });
-    });
-    socket.once("timeout", () => {
-      socket.destroy();
-      done({ authorized: false, authorizationError: "timeout", connectError: true });
-    });
+    socket.on("error", (err) => done({ authorized: false, authorizationError: err.message, connectError: true }, true));
+    socket.once("timeout", () => done({ authorized: false, authorizationError: "timeout", connectError: true }, true));
   });
 }
 
@@ -94,7 +125,7 @@ export function defaultDeps(overrides: Partial<Deps> = {}): Deps {
     fetch: overrides.fetch ?? createPinnedFetch(resolveHost),
     now: overrides.now ?? (() => new Date()),
     resolveHost,
-    inspectTls: overrides.inspectTls ?? ((host) => defaultInspectTls(host, timeoutMs, resolveHost)),
+    inspectTls: overrides.inspectTls ?? ((host, signal) => defaultInspectTls(host, timeoutMs, resolveHost, signal)),
     env,
     rulesDir: overrides.rulesDir ?? (env[envVar("RULES_DIR")] || defaultRulesDir()),
     timeoutMs,

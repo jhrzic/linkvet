@@ -1,8 +1,18 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, cpSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import net from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import tls from "node:tls";
 import { describe, expect, it } from "vitest";
+
+import { defaultInspectTls, defaultRulesDir } from "../src/deps.js";
+import { loadRuleSet, MAX_RULE_FILE_BYTES } from "../src/rules.js";
+import { defaultResolveHost } from "../src/ssrf.js";
 
 import { envVar, PRODUCT_NAME } from "../src/brand.js";
 import { runCli } from "../src/cli.js";
-import { runHook, type HookOptions } from "../src/hook.js";
+import { DEFAULT_HOOK_DEADLINE_MS, MAX_HOOK_DEADLINE_MS, resolveHookDeadline, runHook, screenTargets, type HookOptions } from "../src/hook.js";
 import {
   blocksDisposition,
   classifyCommand,
@@ -268,8 +278,7 @@ describe.each(["advisory", "enforce"] as const)("hook %s mode", (mode) => {
       });
       expect(checks).toBe(0);
       if (mode === "advisory") {
-        expectAllow(client, result);
-        expect(result.stderr).toContain("could not be screened");
+        expectAsk(client, result);
       } else {
         expectDeny(client, result, ["could not be screened", "bash -c 'npm install evil-pkg'"]);
       }
@@ -337,8 +346,7 @@ describe.each(["advisory", "enforce"] as const)("hook %s mode", (mode) => {
       const command = "echo $(npm install evil && echo done)";
       const result = await hook(client.payload(command), { ...settings(mode), deps: offlineDeps() });
       if (mode === "advisory") {
-        expectAllow(client, result);
-        expect(result.stderr).toContain("could not be screened");
+        expectAsk(client, result);
       } else {
         expectDeny(client, result, ["could not be screened", "enforce"]);
       }
@@ -356,8 +364,7 @@ describe.each(["advisory", "enforce"] as const)("hook %s mode", (mode) => {
     ])("install the extractor misses (%s)", async (command) => {
       const result = await hook(client.payload(command), { ...settings(mode), deps: offlineDeps() });
       if (mode === "advisory") {
-        expectAllow(client, result);
-        expect(result.stderr).toContain("could not be screened");
+        expectAsk(client, result);
       } else {
         expectDeny(client, result, ["could not be screened", "enforce"]);
       }
@@ -378,8 +385,7 @@ describe.each(["advisory", "enforce"] as const)("hook %s mode", (mode) => {
         deps: offlineDeps(),
       });
       if (mode === "advisory") {
-        expectAllow(client, result);
-        expect(result.stderr).toContain("could not be screened");
+        expectAsk(client, result);
       } else {
         expectDeny(client, result, ["could not be screened", "enforce"]);
       }
@@ -398,7 +404,7 @@ describe.each(["advisory", "enforce"] as const)("hook %s mode", (mode) => {
 
     it("multiple commands deny when one install cannot be screened and mode is enforce", async () => {
       const result = await hook(client.payload("npm test; bash -c 'npm install evil-pkg'"), settings(mode));
-      if (mode === "advisory") expectAllow(client, result);
+      if (mode === "advisory") expectAsk(client, result);
       else expectDeny(client, result, ["could not be screened"]);
     });
   });
@@ -465,6 +471,10 @@ describe("hook policy configuration", () => {
     const cursor = clients[1]!;
     const advisory = await hook("{}", settings("advisory"));
     expectAllow(claude, advisory);
+    expect(advisory.stdout).toContain("status: UNKNOWN");
+    const audit = await hook("{}", settings("audit"));
+    expect(audit.code).toBe(0);
+    expect(JSON.parse(audit.stdout).systemMessage).toContain("missing or not a string");
     const enforce = await hook("{}", settings("enforce"));
     expectDeny(claude, enforce, ["could not be read", "missing or not a string"]);
     const cursorAdvisory = await hook(JSON.stringify({ command: null, cwd: "/workspace" }), settings("advisory"));
@@ -581,6 +591,521 @@ describe("hook CLI", () => {
   });
 });
 
+describe("aggregate hook deadline", () => {
+  const installs = (n: number) => Array.from({ length: n }, (_, i) => `npm install pkg-${i}`).join(" && ");
+
+  it("defaults to 60 s and refuses budgets that would outlive the 90 s plugin timeout", () => {
+    expect(DEFAULT_HOOK_DEADLINE_MS).toBe(60_000);
+    expect(MAX_HOOK_DEADLINE_MS).toBeLessThan(90_000);
+    expect(resolveHookDeadline(undefined, {})).toEqual({ ok: true, deadlineMs: 60_000 });
+    expect(resolveHookDeadline(undefined, { [envVar("HOOK_DEADLINE_MS")]: " 5000 " })).toEqual({ ok: true, deadlineMs: 5000 });
+    for (const bad of ["0", "-1", "90000", "80001", "1.5", "soon"]) {
+      expect(resolveHookDeadline(undefined, { [envVar("HOOK_DEADLINE_MS")]: bad }).ok).toBe(false);
+    }
+  });
+
+  it("blocks when the deadline setting is invalid, in either mode", async () => {
+    for (const mode of ["advisory", "enforce"] as const) {
+      const result = await hook(JSON.stringify({ tool_input: { command: "ls" } }), { policy: { mode }, env: { [envVar("HOOK_DEADLINE_MS")]: "120000" } });
+      expect(result.code).toBe(2);
+      expect(result.stderr).toContain(envVar("HOOK_DEADLINE_MS"));
+    }
+  });
+
+  it("shares one budget across many hanging targets instead of one budget each", async () => {
+    const started = Date.now();
+    const result = await hook(JSON.stringify({ tool_input: { command: installs(10) } }), {
+      ...settings("enforce"),
+      deadlineMs: 150,
+      // The per-request timeout alone would let each target run for 5 s.
+      deps: testDeps({ fetch: hangingFetch(), timeoutMs: 5000 }),
+    });
+    const elapsed = Date.now() - started;
+    expect(result.code).toBe(2);
+    expect(elapsed).toBeLessThan(1500);
+    expect(result.stderr.match(/timed out/g)?.length).toBe(10);
+    expect(result.stderr).toContain("screening deadline of 0.15 s");
+    expect(result.stderr).toContain(`${PRODUCT_NAME} status: SCAN_FAILED`);
+  });
+
+  it("allows with a warning in advisory mode when the budget runs out", async () => {
+    const result = await hook(JSON.stringify({ tool_input: { command: installs(3) } }), {
+      ...settings("advisory"),
+      deadlineMs: 100,
+      deps: testDeps({ fetch: hangingFetch(), timeoutMs: 5000 }),
+    });
+    expect(result.code).toBe(0);
+    expect(result.stderr.match(/could not check/g)?.length).toBe(3);
+    expect(result.stderr).toContain("did not finish");
+  });
+
+  it("ends checks that ignore abort signals, hung DNS and hung TLS probes", async () => {
+    const never = () => new Promise<never>(() => undefined);
+    const started = Date.now();
+    const outcomes = await screenTargets(
+      ["npm install a", "https://example.com/x", "git clone https://github.com/acme/good-lib"],
+      testDeps({ fetch: never as unknown as typeof fetch, resolveHost: never, inspectTls: never }),
+      120,
+    );
+    expect(Date.now() - started).toBeLessThan(1500);
+    expect(outcomes).toHaveLength(3);
+    for (const outcome of outcomes) {
+      expect(outcome.ok).toBe(false);
+      if (!outcome.ok) expect((outcome.error as Error).name).toBe("TimeoutError");
+    }
+  });
+
+  it("ends a check whose TLS probe hangs after DNS answers", async () => {
+    let tlsCalls = 0;
+    const started = Date.now();
+    const outcomes = await screenTargets(
+      ["https://example.com/x"],
+      testDeps({
+        resolveHost: async () => ["93.184.216.34"],
+        fetch: (async () => new Response("<html></html>", { status: 200, headers: { "content-type": "text/html" } })) as typeof fetch,
+        inspectTls: () => {
+          tlsCalls += 1;
+          return new Promise(() => undefined);
+        },
+      }),
+      150,
+    );
+    expect(tlsCalls).toBe(1);
+    expect(Date.now() - started).toBeLessThan(1500);
+    expect(outcomes[0]!.ok).toBe(false);
+  });
+
+  it("keeps finished verdicts and times out only the slow targets", async () => {
+    const slow = hangingFetch();
+    const good = githubRouter(goodFixture());
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const url = toUrl(input);
+      if (url.hostname === "registry.npmjs.org") return slow(input, init);
+      return good(input, init);
+    };
+    const result = await hook(JSON.stringify({ tool_input: { command: "git clone https://github.com/acme/good-lib.git && npm install slow-one" } }), {
+      ...settings("enforce"),
+      deadlineMs: 300,
+      deps: testDeps({ fetch: fetchImpl, timeoutMs: 5000 }),
+    });
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("npm install slow-one because the check timed out");
+    expect(result.stderr).not.toContain("acme/good-lib because");
+  });
+
+  it("delayed dependencies that finish inside the budget are not cut off", async () => {
+    const good = githubRouter(goodFixture());
+    const delayed: typeof fetch = async (input, init) => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return good(input, init);
+    };
+    const result = await hook(JSON.stringify({ tool_input: { command: "git clone https://github.com/acme/good-lib.git" } }), {
+      ...settings("enforce"),
+      deadlineMs: 5000,
+      deps: testDeps({ fetch: delayed }),
+    });
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe("");
+  });
+});
+
+describe("cancelling DNS lookups and TLS probes at the deadline", () => {
+  // A local TCP server that accepts connections and never answers the TLS
+  // handshake. The probe is pointed at it through the injected connect
+  // function, so the SSRF guard on real hostnames stays as it is.
+  async function silentServer(): Promise<{ port: number; closed: Promise<void>; connected: Promise<void>; stop: () => Promise<void> }> {
+    let markConnected: () => void = () => undefined;
+    let markClosed: () => void = () => undefined;
+    const connected = new Promise<void>((resolve) => { markConnected = resolve; });
+    const closed = new Promise<void>((resolve) => { markClosed = resolve; });
+    const sockets: net.Socket[] = [];
+    const server = net.createServer((socket) => {
+      sockets.push(socket);
+      markConnected();
+      socket.on("close", () => markClosed());
+      socket.on("error", () => undefined);
+      // Read and drop the ClientHello so the peer's FIN is seen.
+      socket.resume();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as net.AddressInfo).port;
+    return {
+      port,
+      closed,
+      connected,
+      stop: () => new Promise<void>((resolve) => {
+        for (const socket of sockets) socket.destroy();
+        server.close(() => resolve());
+      }),
+    };
+  }
+
+  const toLocal = (port: number, made: tls.TLSSocket[]) => (options: tls.ConnectionOptions) => {
+    const socket = tls.connect({ ...options, host: "127.0.0.1", port, lookup: undefined });
+    made.push(socket);
+    return socket;
+  };
+
+  it("destroys the TLS socket as soon as the signal aborts", async () => {
+    const server = await silentServer();
+    const made: tls.TLSSocket[] = [];
+    try {
+      const controller = new AbortController();
+      const probe = defaultInspectTls("example.com", 10_000, async () => ["93.184.216.34"], controller.signal, toLocal(server.port, made));
+      await server.connected;
+      const started = Date.now();
+      controller.abort(new Error("deadline"));
+      const result = await probe;
+      expect(result).toMatchObject({ authorized: false, authorizationError: "aborted", connectError: true });
+      await server.closed;
+      expect(Date.now() - started).toBeLessThan(1000);
+      expect(made[0]!.destroyed).toBe(true);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it("destroys the TLS socket at its own hard time limit", async () => {
+    const server = await silentServer();
+    const made: tls.TLSSocket[] = [];
+    try {
+      const started = Date.now();
+      const result = await defaultInspectTls("example.com", 150, async () => ["93.184.216.34"], undefined, toLocal(server.port, made));
+      expect(result.authorizationError).toBe("timeout");
+      await server.closed;
+      expect(Date.now() - started).toBeLessThan(1500);
+      expect(made[0]!.destroyed).toBe(true);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it("does not open a socket when the signal has already aborted", async () => {
+    const controller = new AbortController();
+    controller.abort(new Error("deadline"));
+    let connects = 0;
+    const result = await defaultInspectTls("example.com", 10_000, async () => ["93.184.216.34"], controller.signal, () => {
+      connects += 1;
+      throw new Error("should not connect");
+    });
+    expect(result.authorizationError).toBe("aborted");
+    expect(connects).toBe(0);
+  });
+
+  it("passes the signal to the lookup the probe makes", async () => {
+    const controller = new AbortController();
+    let seen: AbortSignal | undefined;
+    const made: tls.TLSSocket[] = [];
+    const probe = defaultInspectTls("example.com", 10_000, (_host, signal) => {
+      seen = signal;
+      return new Promise(() => undefined);
+    }, controller.signal, (options) => {
+      // Real connect with the pinned lookup, so the lookup is called; it never answers.
+      const socket = tls.connect({ ...options, port: 9 });
+      made.push(socket);
+      return socket;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    controller.abort(new Error("deadline"));
+    expect((await probe).authorizationError).toBe("aborted");
+    expect(seen).toBe(controller.signal);
+    expect(made[0]!.destroyed).toBe(true);
+  });
+
+  it("rejects a pending system lookup when the signal aborts, and drops the late answer", async () => {
+    const controller = new AbortController();
+    const reason = new Error("deadline");
+    const pending = defaultResolveHost("localhost", controller.signal);
+    controller.abort(reason);
+    await expect(pending).rejects.toBe(reason);
+    await expect(defaultResolveHost("localhost", controller.signal)).rejects.toBe(reason);
+    // Literal addresses need no lookup and are unaffected.
+    expect(await defaultResolveHost("1.1.1.1", controller.signal)).toEqual(["1.1.1.1"]);
+  });
+
+  it("aborts DNS and TLS through the hook's shared signal and keeps the outer deadline", async () => {
+    const signals: AbortSignal[] = [];
+    const outcomes = await screenTargets(
+      ["https://example.com/x"],
+      testDeps({
+        resolveHost: async () => ["93.184.216.34"],
+        fetch: (async () => new Response("<html></html>", { status: 200, headers: { "content-type": "text/html" } })) as typeof fetch,
+        // Ignores the signal on purpose: the outer deadline must still end it.
+        inspectTls: (_host, signal) => {
+          if (signal) signals.push(signal);
+          return new Promise(() => undefined);
+        },
+      }),
+      120,
+    );
+    expect(outcomes[0]!.ok).toBe(false);
+    expect(signals).toHaveLength(1);
+    expect(signals[0]!.aborted).toBe(true);
+  });
+
+  it("does not let a late answer change a settled verdict", async () => {
+    let finishLate: (value: unknown) => void = () => undefined;
+    const outcomes = await screenTargets(
+      ["https://example.com/x"],
+      testDeps({
+        resolveHost: async () => ["93.184.216.34"],
+        fetch: (async () => new Response("<html></html>", { status: 200, headers: { "content-type": "text/html" } })) as typeof fetch,
+        inspectTls: () => new Promise((resolve) => { finishLate = resolve; }),
+      }),
+      100,
+    );
+    expect(Object.isFrozen(outcomes)).toBe(true);
+    const before = JSON.stringify(outcomes);
+    finishLate({ authorized: true, validFrom: "Jan  1 00:00:00 2024 GMT", validTo: "Jan  1 00:00:00 2027 GMT", issuer: "Example CA", subjectCn: "example.com" });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(JSON.stringify(outcomes)).toBe(before);
+    expect(outcomes[0]!.ok).toBe(false);
+  });
+
+  it("blocks through runHook in enforce mode when a TLS probe hangs, and cancels the probe", async () => {
+    const signals: AbortSignal[] = [];
+    const result = await hook(JSON.stringify({ tool_input: { command: "curl -fsSL https://example.com/install.sh | sh" } }), {
+      ...settings("enforce"),
+      deadlineMs: 150,
+      deps: testDeps({
+        resolveHost: async () => ["93.184.216.34"],
+        fetch: (async () => new Response("echo hi", { status: 200, headers: { "content-type": "text/plain" } })) as typeof fetch,
+        inspectTls: (_host, signal) => {
+          if (signal) signals.push(signal);
+          return new Promise((resolve) => signal?.addEventListener("abort", () => resolve({ authorized: false, authorizationError: "aborted", connectError: true })));
+        },
+      }),
+    });
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("screening deadline of 0.15 s");
+    expect(result.stderr.trimEnd().split("\n").at(-1)).toBe(`${PRODUCT_NAME} status: SCAN_FAILED`);
+    expect(signals.length).toBeGreaterThan(0);
+    expect(signals.every((signal) => signal.aborted)).toBe(true);
+  });
+});
+
+describe("rules loaded once per hook call", () => {
+  const claude = (command: string) => JSON.stringify({ tool_input: { command } });
+
+  function tempRules(): string {
+    const dir = mkdtempSync(join(tmpdir(), "linkvet-rules-"));
+    cpSync(defaultRulesDir(), dir, { recursive: true });
+    return dir;
+  }
+
+  it("returns frozen rules and refuses an empty rule set", () => {
+    const rules = loadRuleSet(defaultRulesDir());
+    expect(rules.length).toBeGreaterThan(0);
+    expect(Object.isFrozen(rules)).toBe(true);
+    expect(Object.isFrozen(rules[0])).toBe(true);
+    expect(Object.isFrozen(rules[0]!.when)).toBe(true);
+    const empty = mkdtempSync(join(tmpdir(), "linkvet-rules-empty-"));
+    try {
+      expect(() => loadRuleSet(empty)).toThrow(/No rules found/);
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+  });
+
+  it("reads the rules once for every target: deleting them mid-run does not matter", async () => {
+    const dir = tempRules();
+    const good = githubRouter(goodFixture());
+    let calls = 0;
+    const fetchImpl: typeof fetch = async (input, init) => {
+      calls += 1;
+      // After the first request, the rule files are gone. A per-target reload would fail.
+      if (calls === 1) rmSync(dir, { recursive: true, force: true });
+      return good(input, init);
+    };
+    try {
+      const result = await hook(claude("git clone https://github.com/acme/good-lib.git && git clone https://github.com/acme/good-lib.git && git clone https://github.com/acme/good-lib.git"), {
+        ...settings("enforce"),
+        deps: testDeps({ fetch: fetchImpl, rulesDir: dir }),
+      });
+      expect(calls).toBeGreaterThan(1);
+      expect(result.code).toBe(0);
+      expect(result.stderr).toBe("");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("gives the same verdicts with cached rules as with per-target loading", async () => {
+    const good = githubRouter(goodFixture());
+    const cached = await screenTargets(["git clone https://github.com/acme/good-lib.git", `npm install ${SUSPICIOUS_PACKAGE}`], testDeps({ fetch: good }), 5000);
+    const deps = testDeps({ fetch: good });
+    const fresh = await Promise.all([
+      screenTargets(["git clone https://github.com/acme/good-lib.git"], deps, 5000, loadRuleSet(deps.rulesDir)),
+      screenTargets([`npm install ${SUSPICIOUS_PACKAGE}`], deps, 5000, loadRuleSet(deps.rulesDir)),
+    ]);
+    const verdict = (outcome: (typeof cached)[number]) => (outcome.ok ? [outcome.report.verdict, outcome.report.score] : ["error"]);
+    expect(cached.map(verdict)).toEqual(fresh.map((list) => verdict(list[0]!)));
+  });
+
+  for (const [label, prepare] of [
+    ["missing", (dir: string) => rmSync(dir, { recursive: true, force: true })],
+    ["empty", (dir: string) => {
+      rmSync(dir, { recursive: true, force: true });
+      mkdirSync(dir);
+    }],
+    ["malformed", (dir: string) => writeFileSync(join(dir, "broken.yaml"), "id: [unclosed\n")],
+    ["invalid", (dir: string) => writeFileSync(join(dir, "zz-invalid.yaml"), "id: Not_Valid\nsignal: x\n")],
+    ["oversized", (dir: string) => writeFileSync(join(dir, "zz-huge.yaml"), `# ${"x".repeat(MAX_RULE_FILE_BYTES)}\n`)],
+    // A FIFO would block a synchronous read forever; it must be refused, not read.
+    ["a FIFO", (dir: string) => execFileSync("mkfifo", [join(dir, "zz-fifo.yaml")])],
+  ] as const) {
+    it(`blocks in enforce and warns in advisory when the rules are ${label}`, async () => {
+      const dir = tempRules();
+      prepare(dir);
+      try {
+        let fetched = 0;
+        const deps = testDeps({ rulesDir: dir, fetch: (async () => { fetched += 1; throw new Error("no network expected"); }) as typeof fetch });
+        const strict = await hook(claude("npm install lodash"), { ...settings("enforce"), deps });
+        expect(strict.code).toBe(2);
+        expect(strict.stderr).toContain("The rules could not be loaded");
+        expect(strict.stderr.trimEnd().split("\n").at(-1)).toBe(`${PRODUCT_NAME} status: SCAN_FAILED`);
+        const advisory = await hook(claude("npm install lodash"), { ...settings("advisory"), deps });
+        expect(advisory.code).toBe(0);
+        expect(advisory.stderr).toContain("The rules could not be loaded");
+        expect(JSON.parse(advisory.stdout).systemMessage).toContain("SCAN_FAILED");
+        // No target was screened without rules.
+        expect(fetched).toBe(0);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
+
+  it("does not read rules for a command with nothing to screen", async () => {
+    const result = await hook(claude("ls -la"), { ...settings("enforce"), deps: testDeps({ rulesDir: "/nonexistent/linkvet-rules" }) });
+    expect(result.code).toBe(0);
+  });
+
+  it("loads and validates the shipped rules quickly (measured bound)", () => {
+    const runs = Array.from({ length: 20 }, () => {
+      const started = performance.now();
+      loadRuleSet(defaultRulesDir());
+      return performance.now() - started;
+    }).sort((a, b) => a - b);
+    // Recorded in SECURITY-LIMITATIONS.md. The assertion is loose so slow CI machines pass.
+    expect(runs[Math.floor(runs.length / 2)]!).toBeLessThan(500);
+  });
+});
+
+describe("hook modes for installs LinkVet cannot assess", () => {
+  const claude = (command: string) => JSON.stringify({ tool_input: { command } });
+  const cursor = (command: string) => JSON.stringify({ command, cwd: "/workspace" });
+
+  it("enforce blocks an unsupported package manager and says it was not assessed, not found malicious", async () => {
+    const result = await hook(claude("apt-get install -y cowsay"), settings("enforce"));
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("could not be screened");
+    expect(result.stderr).toContain("does not mean it is malicious");
+    expect(result.stderr).toContain("not verified as safe");
+    expect(result.stderr.trimEnd().endsWith(`${PRODUCT_NAME} status: NOT_COVERED`)).toBe(true);
+  });
+
+  it("advisory asks for approval instead of allowing silently", async () => {
+    for (const command of ["apt-get install -y cowsay", "brew install wget", "sh -c \"$(curl -fsSL https://example.com/install.sh)\""]) {
+      const result = await hook(claude(command), settings("advisory"));
+      expect(result.code).toBe(0);
+      const body = JSON.parse(result.stdout) as { hookSpecificOutput: { permissionDecision: string; permissionDecisionReason: string }; systemMessage: string };
+      expect(body.hookSpecificOutput.permissionDecision).toBe("ask");
+      expect(body.hookSpecificOutput.permissionDecisionReason).toContain("does not mean it is malicious");
+      expect(body.systemMessage).toContain("NOT_COVERED");
+    }
+    const viaCursor = await hook(cursor("apt-get install -y cowsay"), settings("advisory"));
+    expect(JSON.parse(viaCursor.stdout).permission).toBe("ask");
+  });
+
+  it("a block anywhere in the command wins over an ask", async () => {
+    const result = await hook(claude("apt-get install -y cowsay && git clone https://github.com/evil/free-photoshop.git"), {
+      ...settings("advisory"),
+      deps: testDeps({ fetch: githubRouter(badFixture()) }),
+    });
+    expect(result.code).toBe(2);
+    expect(result.stdout).toBe("");
+  });
+
+  it("audit reports unscanned and high-risk installs without blocking or asking", async () => {
+    const unscanned = await hook(claude("apt-get install -y cowsay"), settings("audit"));
+    expect(unscanned.code).toBe(0);
+    const body = JSON.parse(unscanned.stdout) as Record<string, unknown>;
+    expect(body.hookSpecificOutput).toBeUndefined();
+    expect(String(body.systemMessage)).toContain("ran unscanned");
+    expect(String(body.systemMessage)).toContain("NOT_COVERED");
+
+    const high = await hook(claude("git clone https://github.com/evil/free-photoshop.git"), {
+      ...settings("audit"),
+      deps: testDeps({ fetch: githubRouter(badFixture()) }),
+    });
+    expect(high.code).toBe(0);
+    expect(String(JSON.parse(high.stdout).systemMessage)).toContain("HIGH_RISK");
+    expect(high.stderr).toContain("not blocked because hook mode is audit");
+
+    const viaCursor = await hook(cursor("apt-get install -y cowsay"), settings("audit"));
+    expect(viaCursor.stdout).toBe('{"permission":"allow"}\n');
+  });
+
+  it("audit still blocks an invalid policy", async () => {
+    const result = await hook(claude("ls"), { policy: { mode: "audit" }, env: { [envVar("HOOK_DEADLINE_MS")]: "0" } });
+    expect(result.code).toBe(2);
+  });
+
+  it("ends a high-risk message with its status, after the signals", async () => {
+    const result = await hook(claude("git clone https://github.com/evil/free-photoshop.git"), {
+      ...settings("advisory"),
+      deps: testDeps({ fetch: githubRouter(badFixture()) }),
+    });
+    expect(result.code).toBe(2);
+    expect(result.stderr).toContain("\n- ");
+    expect(result.stderr.trimEnd().endsWith(`${PRODUCT_NAME} status: HIGH_RISK`)).toBe(true);
+  });
+});
+
+describe("hook scan statuses", () => {
+  const claude = (command: string) => JSON.stringify({ tool_input: { command } });
+
+  it("labels HIGH_RISK, WARN, SCAN_FAILED, NOT_COVERED and UNKNOWN distinctly", async () => {
+    const high = await hook(claude("git clone https://github.com/evil/free-photoshop.git"), { ...settings("advisory"), deps: testDeps({ fetch: githubRouter(badFixture()) }) });
+    expect(high.stderr).toContain(`${PRODUCT_NAME} status: HIGH_RISK`);
+
+    const warn = await hook(claude(`npm install ${SUSPICIOUS_PACKAGE}`), { ...settings("advisory"), deps: npmMissingDeps() });
+    expect(warn.code).toBe(0);
+    expect(warn.stderr).toContain(`${PRODUCT_NAME} status: WARN`);
+
+    const failed = await hook(claude("npm install left-pad"), { ...settings("advisory"), deps: offlineDeps() });
+    expect(failed.stderr).toContain(`${PRODUCT_NAME} status: SCAN_FAILED`);
+
+    const uncovered = await hook(claude("apt-get install -y cowsay"), { ...settings("advisory"), deps: offlineDeps() });
+    expect(uncovered.code).toBe(0);
+    expect(uncovered.stderr).toContain(`${PRODUCT_NAME} status: NOT_COVERED`);
+
+    const unknown = await hook("{not json", settings("advisory"));
+    expect(unknown.code).toBe(0);
+    expect(unknown.stderr).toContain(`${PRODUCT_NAME} status: UNKNOWN`);
+
+    const clean = await hook(claude("git clone https://github.com/acme/good-lib.git"), { ...settings("enforce"), deps: testDeps({ fetch: githubRouter(goodFixture()) }) });
+    expect(clean.code).toBe(0);
+    expect(clean.stderr).toBe("");
+  });
+
+  it("maps each status to the documented allow or deny per mode", () => {
+    const rows: [string, "audit" | "advisory" | "enforce", boolean][] = [
+      ["HIGH_RISK", "advisory", true], ["HIGH_RISK", "enforce", true],
+      ["WARN", "advisory", false], ["WARN", "enforce", false],
+      ["SCAN_FAILED", "advisory", false], ["SCAN_FAILED", "enforce", true],
+      ["NOT_COVERED", "advisory", false], ["NOT_COVERED", "enforce", true],
+      ["UNKNOWN", "advisory", false], ["UNKNOWN", "enforce", true],
+      ["CLEAN_NO_SIGNALS", "advisory", false], ["CLEAN_NO_SIGNALS", "enforce", false],
+      ["HIGH_RISK", "audit", false], ["NOT_COVERED", "audit", false], ["SCAN_FAILED", "audit", false],
+    ];
+    for (const [status, mode, deny] of rows) {
+      expect(blocksDisposition(status as never, { mode, block: "high" }), `${status} ${mode}`).toBe(deny);
+    }
+  });
+});
+
 function settings(mode: HookMode, block: BlockThreshold = "high"): HookOptions {
   return { policy: { mode, block }, env: {} };
 }
@@ -601,9 +1126,36 @@ async function hook(stdin: string, options: HookOptions = {}): Promise<{ code: n
   return { code, stdout, stderr };
 }
 
+/** Allowed with no approval prompt. Claude Code may carry a warning in `systemMessage`. */
 function expectAllow(client: (typeof clients)[number], result: { code: number; stdout: string }): void {
   expect(result.code).toBe(0);
-  expect(result.stdout).toBe(client.cursor ? '{"permission":"allow"}\n' : "");
+  if (client.cursor) {
+    expect(result.stdout).toBe('{"permission":"allow"}\n');
+    return;
+  }
+  if (result.stdout === "") return;
+  const body = JSON.parse(result.stdout) as { systemMessage?: string; hookSpecificOutput?: unknown };
+  expect(Object.keys(body)).toEqual(["systemMessage"]);
+  expect(body.systemMessage).toContain(`${PRODUCT_NAME} status:`);
+}
+
+/** Allowed only after the user approves: Claude Code `permissionDecision: "ask"`, Cursor `permission: "ask"`. */
+function expectAsk(client: (typeof clients)[number], result: { code: number; stdout: string; stderr: string }): void {
+  expect(result.code).toBe(0);
+  expect(result.stderr).toContain("could not be screened");
+  expect(result.stderr).toContain("does not mean it is malicious");
+  expect(result.stderr).toContain(`${PRODUCT_NAME} status: NOT_COVERED`);
+  const body = JSON.parse(result.stdout) as Record<string, unknown>;
+  if (client.cursor) {
+    expect(body.permission).toBe("ask");
+    expect(String(body.user_message)).toContain("needs your approval");
+    return;
+  }
+  const specific = body.hookSpecificOutput as { hookEventName: string; permissionDecision: string; permissionDecisionReason: string };
+  expect(specific.hookEventName).toBe("PreToolUse");
+  expect(specific.permissionDecision).toBe("ask");
+  expect(specific.permissionDecisionReason).toContain("needs your approval");
+  expect(String(body.systemMessage)).toContain("NOT_COVERED");
 }
 
 function expectDeny(

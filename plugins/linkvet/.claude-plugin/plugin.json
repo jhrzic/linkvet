@@ -27,7 +27,13 @@
     "strict_mode": {
       "type": "boolean",
       "title": "Strict mode",
-      "description": "Off (advisory): block only installs and clones that LinkVet scores at the block level; allow when a check fails or cannot run. On (enforce): also block a recognised install or clone when the check fails, times out, or the command shape cannot be screened, and block a malformed hook payload.",
+      "description": "Off (advisory): block installs and clones that LinkVet scores at the block level, ask you to approve one it cannot screen, and warn when a check fails. On (enforce): also block a recognised install or clone when the check fails, times out, or the command shape or package manager cannot be screened, and block a malformed hook payload. A block for an unscreenable install means LinkVet could not assess it, not that it is malicious.",
+      "default": false
+    },
+    "audit_only": {
+      "type": "boolean",
+      "title": "Audit only",
+      "description": "Report what LinkVet finds, including unscanned installs, without blocking or asking. Strict mode, or LINKVET_HOOK_MODE set to advisory or enforce, overrides this.",
       "default": false
     },
     "block_on": {

@@ -145,11 +145,29 @@ export function createPinnedLookup(resolveHost: ResolveHost): LookupFunction {
   return pinnedLookup as LookupFunction;
 }
 
-export async function defaultResolveHost(hostname: string): Promise<string[]> {
+/**
+ * System lookup (getaddrinfo). Node offers no way to cancel it: it runs on a
+ * libuv worker thread until the OS resolver answers or gives up. With a signal,
+ * the promise rejects as soon as the signal aborts and the late answer is
+ * dropped; the thread itself is only released when the resolver returns or the
+ * process exits.
+ */
+export async function defaultResolveHost(hostname: string, signal?: AbortSignal): Promise<string[]> {
   const host = normalizeHost(hostname);
   if (isIP(host)) return [host];
-  const records = await lookup(host, { all: true, verbatim: true });
-  return records.map((record) => record.address);
+  if (!signal) return (await lookup(host, { all: true, verbatim: true })).map((record) => record.address);
+  if (signal.aborted) throw signal.reason;
+  let onAbort: () => void = () => undefined;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    const records = await Promise.race([lookup(host, { all: true, verbatim: true }), aborted]);
+    return records.map((record) => record.address);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
 }
 
 export type HostStatus =

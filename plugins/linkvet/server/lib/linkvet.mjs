@@ -14619,17 +14619,6 @@ function envVar(suffix) {
 import tls from "node:tls";
 import { fileURLToPath } from "node:url";
 
-// src/pinned-fetch.ts
-import http from "node:http";
-import https from "node:https";
-import { isIP as isIP2 } from "node:net";
-import { Readable } from "node:stream";
-import zlib from "node:zlib";
-
-// src/ssrf.ts
-import { lookup } from "node:dns/promises";
-import { BlockList, isIP } from "node:net";
-
 // src/errors.ts
 var CheckError = class extends Error {
   exitCode;
@@ -14646,7 +14635,16 @@ function errorMessage(err) {
   return String(err);
 }
 
+// src/pinned-fetch.ts
+import http from "node:http";
+import https from "node:https";
+import { isIP as isIP2 } from "node:net";
+import { Readable } from "node:stream";
+import zlib from "node:zlib";
+
 // src/ssrf.ts
+import { lookup } from "node:dns/promises";
+import { BlockList, isIP } from "node:net";
 var blocked = new BlockList();
 blocked.addSubnet("0.0.0.0", 8, "ipv4");
 blocked.addSubnet("10.0.0.0", 8, "ipv4");
@@ -14759,11 +14757,22 @@ function createPinnedLookup(resolveHost) {
   }
   return pinnedLookup;
 }
-async function defaultResolveHost(hostname3) {
+async function defaultResolveHost(hostname3, signal) {
   const host = normalizeHost(hostname3);
   if (isIP(host)) return [host];
-  const records = await lookup(host, { all: true, verbatim: true });
-  return records.map((record2) => record2.address);
+  if (!signal) return (await lookup(host, { all: true, verbatim: true })).map((record2) => record2.address);
+  if (signal.aborted) throw signal.reason;
+  let onAbort = () => void 0;
+  const aborted2 = new Promise((_, reject) => {
+    onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  try {
+    const records = await Promise.race([lookup(host, { all: true, verbatim: true }), aborted2]);
+    return records.map((record2) => record2.address);
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
 }
 async function publicHostStatus(hostname3, resolveHost) {
   const host = normalizeHost(hostname3);
@@ -14994,7 +15003,9 @@ function discard(message) {
 function defaultRulesDir() {
   return fileURLToPath(new URL("../rules", import.meta.url));
 }
-function defaultInspectTls(hostname3, timeoutMs, resolveHost = defaultResolveHost) {
+var ABORTED = { authorized: false, authorizationError: "aborted", connectError: true };
+function defaultInspectTls(hostname3, timeoutMs, resolveHost = defaultResolveHost, signal, connect = tls.connect) {
+  if (signal?.aborted) return Promise.resolve({ ...ABORTED });
   try {
     assertPublicLiteral(hostname3);
   } catch (err) {
@@ -15006,23 +15017,42 @@ function defaultInspectTls(hostname3, timeoutMs, resolveHost = defaultResolveHos
     });
   }
   const host = normalizeHost(hostname3);
-  const lookup2 = createPinnedLookup(resolveHost);
+  const lookup2 = createPinnedLookup((name) => resolveHost(name, signal));
   return new Promise((resolve2) => {
     let settled = false;
-    const done = (value) => {
+    let socket;
+    const cleanup = () => {
+      clearTimeout(hardTimer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const done = (value, destroy) => {
       if (settled) return;
       settled = true;
+      cleanup();
+      if (destroy) socket?.destroy();
       resolve2(value);
     };
-    const socket = tls.connect({
-      host,
-      port: 443,
-      servername: host,
-      lookup: lookup2,
-      rejectUnauthorized: false,
-      timeout: timeoutMs
-    });
+    const onAbort = () => done({ ...ABORTED }, true);
+    const hardTimer = setTimeout(() => done({ authorized: false, authorizationError: "timeout", connectError: true }, true), timeoutMs);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      socket = connect({
+        host,
+        port: 443,
+        servername: host,
+        lookup: lookup2,
+        // Deliberate, and unchanged from main: the probe sends no data and only reads the
+        // certificate, so an expired or self-signed one can be reported (socket.authorized
+        // and authorizationError below) instead of ending the check with an error.
+        rejectUnauthorized: false,
+        timeout: timeoutMs
+      });
+    } catch (err) {
+      done({ authorized: false, authorizationError: errorMessage(err), connectError: true }, false);
+      return;
+    }
     socket.once("secureConnect", () => {
+      if (settled || !socket) return;
       const cert = socket.getPeerCertificate();
       const issuer = cert.issuer?.O;
       const subjectCn = cert.subject?.CN;
@@ -15033,17 +15063,12 @@ function defaultInspectTls(hostname3, timeoutMs, resolveHost = defaultResolveHos
         validTo: cert.valid_to,
         issuer: typeof issuer === "string" ? issuer : void 0,
         subjectCn: typeof subjectCn === "string" ? subjectCn : void 0
-      });
+      }, false);
       socket.end();
+      socket.setTimeout(1e3, () => socket?.destroy());
     });
-    socket.once("error", (err) => {
-      socket.destroy();
-      done({ authorized: false, authorizationError: err.message, connectError: true });
-    });
-    socket.once("timeout", () => {
-      socket.destroy();
-      done({ authorized: false, authorizationError: "timeout", connectError: true });
-    });
+    socket.on("error", (err) => done({ authorized: false, authorizationError: err.message, connectError: true }, true));
+    socket.once("timeout", () => done({ authorized: false, authorizationError: "timeout", connectError: true }, true));
   });
 }
 function defaultDeps(overrides = {}) {
@@ -15054,7 +15079,7 @@ function defaultDeps(overrides = {}) {
     fetch: overrides.fetch ?? createPinnedFetch(resolveHost),
     now: overrides.now ?? (() => /* @__PURE__ */ new Date()),
     resolveHost,
-    inspectTls: overrides.inspectTls ?? ((host) => defaultInspectTls(host, timeoutMs, resolveHost)),
+    inspectTls: overrides.inspectTls ?? ((host, signal) => defaultInspectTls(host, timeoutMs, resolveHost, signal)),
     env,
     rulesDir: overrides.rulesDir ?? (env[envVar("RULES_DIR")] || defaultRulesDir()),
     timeoutMs
@@ -37541,6 +37566,20 @@ function normalizeContext(input2) {
     primaryUrl: input2.primaryUrl
   };
 }
+var MAX_RULE_FILES = 500;
+var MAX_RULE_FILE_BYTES = 256 * 1024;
+function loadRuleSet(dir) {
+  const rules = loadRules(dir);
+  if (rules.length === 0) throw new CheckError(`No rules found in ${dir}`, 2, "bad-rules");
+  return Object.freeze(rules.map((rule) => deepFreeze(rule)));
+}
+function deepFreeze(value) {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value)) deepFreeze(child);
+  }
+  return value;
+}
 function loadRules(dir) {
   let names;
   try {
@@ -37548,6 +37587,9 @@ function loadRules(dir) {
       throw new CheckError(`Rules path is not a directory: ${dir}`, 2, "bad-rules");
     }
     names = readdirSync(dir).filter((name) => name.endsWith(".yaml") || name.endsWith(".yml")).sort();
+    if (names.length > MAX_RULE_FILES) {
+      throw new CheckError(`Too many rule files in ${dir}: ${names.length} (limit ${MAX_RULE_FILES})`, 2, "bad-rules");
+    }
   } catch (err) {
     if (err instanceof CheckError) throw err;
     throw new CheckError(`Could not read rules from ${dir}: ${errorMessage(err)}`, 2, "bad-rules");
@@ -37558,6 +37600,10 @@ function loadRules(dir) {
     const file3 = path.join(dir, name);
     let raw;
     try {
+      const stat = statSync(file3);
+      if (!stat.isFile()) throw new Error("not a regular file");
+      const size = stat.size;
+      if (size > MAX_RULE_FILE_BYTES) throw new Error(`file is ${size} bytes (limit ${MAX_RULE_FILE_BYTES})`);
       raw = (0, import_yaml.parse)(readFileSync(file3, "utf8"), { maxAliasCount: 0, schema: "core" });
     } catch (err) {
       throw new CheckError(`Could not parse ${name}: ${errorMessage(err)}`, 2, "bad-rules");
@@ -37705,9 +37751,9 @@ var SCHEMA_VERSION = 1;
 // src/engine.ts
 var MAX_SPECS = 8;
 var MAX_LINKS = 3;
-async function checkLink(input2, overrides = {}) {
+async function checkLink(input2, overrides = {}, options = {}) {
   const deps = defaultDeps(overrides);
-  const rules = loadRules(deps.rulesDir);
+  const rules = options.rules ?? loadRules(deps.rulesDir);
   const report = await inspect(input2, deps, rules, 0);
   return applySummary(report, deps);
 }
@@ -37984,6 +38030,9 @@ function wrap(text) {
   return `  ${text}`;
 }
 
+// src/hook.ts
+import { setMaxListeners } from "node:events";
+
 // src/shell.ts
 function shellSegments(command) {
   return splitShell(command, "list").map((part) => part.trim()).filter((part) => part.length > 0);
@@ -38135,8 +38184,8 @@ function resolveHookPolicy(input2 = {}) {
   const env = input2.env ?? {};
   const mode = pick2(input2.mode, env[envVar("HOOK_MODE")], "advisory");
   const block = pick2(input2.block, env[envVar("HOOK_BLOCK")], "high");
-  if (mode !== "advisory" && mode !== "enforce") {
-    return { ok: false, message: `${envVar("HOOK_MODE")} must be advisory or enforce (got ${JSON.stringify(mode)}).` };
+  if (mode !== "audit" && mode !== "advisory" && mode !== "enforce") {
+    return { ok: false, message: `${envVar("HOOK_MODE")} must be audit, advisory or enforce (got ${JSON.stringify(mode)}).` };
   }
   if (block !== "high" && block !== "suspicious") {
     return { ok: false, message: `${envVar("HOOK_BLOCK")} must be high or suspicious (got ${JSON.stringify(block)}).` };
@@ -38149,6 +38198,7 @@ function dispositionFromReport(report) {
   return readExplicitDisposition(report) ?? "CLEAN_NO_SIGNALS";
 }
 function blocksDisposition(disposition, policy) {
+  if (policy.mode === "audit") return false;
   if (disposition === "HIGH_RISK") return true;
   if (disposition === "WARN") return policy.block === "suspicious";
   if (disposition === "SCAN_FAILED" || disposition === "NOT_COVERED" || disposition === "UNKNOWN") {
@@ -38156,13 +38206,228 @@ function blocksDisposition(disposition, policy) {
   }
   return false;
 }
+var DYNAMIC_TEXT = /\$[({A-Za-z_0-9@*#?!-]|`/;
 function classifyCommand(command) {
-  const targets = extractTargetsFromShell(command);
+  const targets = [];
   const uncovered = [];
-  for (const segment of shellSegments(command)) {
+  const segments = shellSegments(command);
+  for (const segment of segments) {
+    const found = extractTargetsFromShell(segment);
+    if (found.length === 0) continue;
+    if (installArgsAreDynamic(segment)) uncovered.push(segment);
+    else targets.push(...found);
+  }
+  for (const segment of segments) {
     if (segmentHasUncoveredInstall(segment)) uncovered.push(segment);
   }
-  return { targets, uncovered };
+  for (const segment of downloadThenRun(segments)) {
+    if (!uncovered.includes(segment)) uncovered.push(segment);
+  }
+  return { targets, uncovered: [...new Set(uncovered)] };
+}
+var LEADING_ASSIGNMENTS = /^\s*(?:[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|[^\s'"])*\s+)+/;
+function installArgsAreDynamic(segment) {
+  return pipeStages(segment).some((stage) => {
+    const extracted = extractTargetsFromShell(stage).length > 0;
+    if (PIPE_SHELLS.has(commandBase(stage)) && !extracted) return false;
+    const relevant = extracted || DOWNLOAD_WORDS.includes(commandBase(stage));
+    const assignments = stage.match(LEADING_ASSIGNMENTS)?.[0] ?? "";
+    if (relevant && /`|\$\(/.test(assignments.replace(/'[^']*'/g, ""))) return true;
+    return relevant && expandingWords(stage.replace(LEADING_ASSIGNMENTS, ""));
+  });
+}
+function expandingWords(stage) {
+  const words = [];
+  let text = "";
+  let dynamic = false;
+  let quote = null;
+  const flush = () => {
+    if (text) words.push({ text, dynamic });
+    text = "";
+    dynamic = false;
+  };
+  for (let i = 0; i < stage.length; i += 1) {
+    const char = stage[i];
+    if (quote === "'") {
+      if (char === "'") quote = null;
+      else text += char;
+      continue;
+    }
+    if (char === "\\" && i + 1 < stage.length) {
+      text += stage[i + 1];
+      i += 1;
+      continue;
+    }
+    if (quote === '"' && char === '"') {
+      quote = null;
+      continue;
+    }
+    if (!quote && (char === "'" || char === '"')) {
+      quote = char;
+      continue;
+    }
+    if (!quote && /\s/.test(char)) {
+      flush();
+      continue;
+    }
+    if (char === "`" || char === "$" && /[({A-Za-z_0-9@*#?!-]/.test(stage[i + 1] ?? "")) dynamic = true;
+    text += char;
+  }
+  flush();
+  for (let i = 0; i < words.length; i += 1) {
+    const word = words[i];
+    if (/^[0-9]*(?:>>?|<)$/.test(word.text) || word.text === "&>") {
+      i += 1;
+      continue;
+    }
+    if (/^[0-9]*(?:>>?|<|&>)/.test(word.text)) continue;
+    if (word.dynamic) return true;
+  }
+  return false;
+}
+function downloadThenRun(segments) {
+  const downloaded = /* @__PURE__ */ new Set();
+  const unknownNames = /* @__PURE__ */ new Set();
+  let cwd = "";
+  const resolve2 = (path3) => {
+    if (path3.replace(/\\/g, "/").startsWith("/")) return normalizePath(path3);
+    return cwd === void 0 ? void 0 : normalizePath(cwd === "" ? path3 : `${cwd}/${path3}`);
+  };
+  const baseName = (path3) => path3.replace(/\\/g, "/").split("/").pop() ?? path3;
+  const found = [];
+  for (const segment of segments) {
+    for (const stage of pipeStages(segment)) {
+      const words = stripWrappers(shellWords(stage));
+      const base = binBase(words[0] ?? "");
+      if (base === "cd" || base === "pushd" || base === "popd") {
+        const dir = words.slice(1).find((word) => !word.startsWith("-"));
+        cwd = base !== "popd" && dir && !/[$`~*?]/.test(dir) ? resolve2(dir) : void 0;
+        continue;
+      }
+      const ran = runsFile(words);
+      if (ran) {
+        const path3 = resolve2(ran);
+        const hit = path3 === void 0 ? [...downloaded].some((file3) => baseName(file3) === baseName(ran)) || unknownNames.has(baseName(ran)) : downloaded.has(path3) || unknownNames.has(baseName(ran)) || [...downloaded].some((file3) => samePathMaybe(file3, path3));
+        if (hit) {
+          found.push(segment);
+          break;
+        }
+      }
+      if (base === "curl" || base === "wget") {
+        for (const file3 of downloadOutputs(base, words.slice(1))) {
+          const path3 = resolve2(file3);
+          if (path3 === void 0) unknownNames.add(baseName(file3));
+          else downloaded.add(path3);
+        }
+      }
+    }
+  }
+  return found;
+}
+function samePathMaybe(a, b) {
+  const absA = a.startsWith("/");
+  if (absA === b.startsWith("/")) return false;
+  const [abs, rel] = absA ? [a, b] : [b, a];
+  if (rel.startsWith("..")) return abs.split("/").pop() === rel.split("/").pop();
+  return abs.endsWith(`/${rel}`);
+}
+var SCRIPT_RUNNERS = /* @__PURE__ */ new Set([...["bash", "sh", "zsh", "dash", "ash", "ksh"], "source", ".", "python", "python3", "node", "perl", "ruby", "pwsh", "powershell"]);
+function runsFile(words) {
+  const first = words[0] ?? "";
+  if (/^\.{0,2}\//.test(first) && !first.endsWith("/")) return first;
+  if (!SCRIPT_RUNNERS.has(binBase(first))) return void 0;
+  const args = words.slice(1);
+  for (let i = 0; i < args.length; i += 1) {
+    const word = args[i];
+    if (/^[0-9]*<$/.test(word)) return args[i + 1];
+    if (/^[0-9]*</.test(word) && !word.startsWith("<<") && !word.startsWith("<(")) return word.replace(/^[0-9]*</, "");
+    if (!word.startsWith("-")) return word;
+  }
+  return void 0;
+}
+function downloadOutputs(base, args) {
+  const files = [];
+  const urls = args.filter((arg) => /^https?:\/\//i.test(arg));
+  let wantRemote = false;
+  const remoteName = () => {
+    wantRemote = true;
+  };
+  let explicit = false;
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === ">" || arg === ">>") {
+      if (args[i + 1]) files.push(args[i + 1]);
+      explicit = true;
+      continue;
+    }
+    if (base === "curl") {
+      if (arg === "--output") {
+        if (args[i + 1]) files.push(args[i + 1]);
+        explicit = true;
+        continue;
+      }
+      if (arg.startsWith("--output=")) {
+        files.push(arg.slice(9));
+        explicit = true;
+        continue;
+      }
+      if (arg === "--remote-name" || arg === "--remote-name-all") {
+        remoteName();
+        explicit = true;
+        continue;
+      }
+      if (/^-[A-Za-z]/.test(arg)) {
+        for (let j = 1; j < arg.length; j += 1) {
+          const letter = arg[j];
+          if (letter === "O") {
+            remoteName();
+            explicit = true;
+            continue;
+          }
+          if (letter === "o") {
+            files.push(arg.slice(j + 1) || args[i + 1] || "");
+            explicit = true;
+            break;
+          }
+          if (!/[A-Za-z]/.test(letter)) break;
+        }
+      }
+    } else {
+      if (arg === "--output-document") {
+        if (args[i + 1]) files.push(args[i + 1]);
+        explicit = true;
+        continue;
+      }
+      if (arg.startsWith("--output-document=")) {
+        files.push(arg.slice(18));
+        explicit = true;
+        continue;
+      }
+      if (/^-[A-Za-z]*O/.test(arg)) {
+        const rest = arg.slice(arg.indexOf("O") + 1);
+        files.push(rest || args[i + 1] || "");
+        explicit = true;
+      }
+    }
+  }
+  if (!explicit && base === "wget") remoteName();
+  if (wantRemote) {
+    for (const url2 of urls) {
+      const name = url2.split(/[?#]/)[0].split("/").pop();
+      if (name) files.push(name);
+    }
+  }
+  return files.filter((file3) => file3 && file3 !== "-");
+}
+function normalizePath(path3) {
+  const absolute = path3.replace(/\\/g, "/").startsWith("/");
+  const parts = [];
+  for (const part of path3.replace(/\\/g, "/").split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === ".." && parts.length > 0 && parts.at(-1) !== "..") parts.pop();
+    else if (!(part === ".." && absolute)) parts.push(part);
+  }
+  return (absolute ? "/" : "") + parts.join("/");
 }
 function segmentHasUncoveredInstall(segment) {
   const extracted = extractTargetsFromShell(segment);
@@ -38217,33 +38482,53 @@ function isTimeoutError(err) {
   }
   return false;
 }
+function withStatus(effect) {
+  if (!effect.text || !effect.status) return effect;
+  return { ...effect, text: `${effect.text}
+${PRODUCT_NAME} status: ${effect.status}` };
+}
 function invalidPolicyAction(message) {
   return {
     deny: true,
+    status: "UNKNOWN",
     text: `${PRODUCT_NAME} blocked the command because the hook policy is invalid. ${message}`
   };
 }
 function malformedAction(policy, kind) {
   if (policy.mode !== "enforce") {
-    if (kind === "json") return { deny: false, text: `${PRODUCT_NAME} hook: could not parse stdin, allowing the command` };
-    return { deny: false, text: "" };
+    if (kind === "json") return { deny: false, status: "UNKNOWN", text: `${PRODUCT_NAME} hook: could not parse stdin, allowing the command` };
+    return { deny: false, status: "UNKNOWN", text: `${PRODUCT_NAME} hook: the command field was missing or not a string, allowing the command` };
   }
   const detail = kind === "json" ? "The payload is not valid JSON." : "The command field was missing or not a string.";
   return {
     deny: true,
+    status: "UNKNOWN",
     text: `${PRODUCT_NAME} blocked the command because the hook payload could not be read and hook mode is enforce. ${detail} The command was not treated as safe.`
   };
 }
+var NOT_ASSESSED = `This does not mean it is malicious: ${PRODUCT_NAME} cannot assess it, so it was not verified as safe.`;
 function uncoveredAction(policy, segment) {
   if (policy.mode === "enforce") {
     return {
       deny: true,
-      text: `${PRODUCT_NAME} blocked an install or clone because hook mode is enforce and the command could not be screened: ${segment}`
+      status: "NOT_COVERED",
+      text: `${PRODUCT_NAME} blocked an install or clone because hook mode is enforce and the command could not be screened: ${segment}
+${NOT_ASSESSED}`
+    };
+  }
+  if (policy.mode === "advisory") {
+    return {
+      deny: false,
+      ask: true,
+      status: "NOT_COVERED",
+      text: `${PRODUCT_NAME}: this install or clone could not be screened, so it needs your approval: ${segment}
+${NOT_ASSESSED} Approve only if you trust the source.`
     };
   }
   return {
     deny: false,
-    text: `${PRODUCT_NAME} warning: an install or clone could not be screened. Allowing it because hook mode is advisory: ${segment}`
+    status: "NOT_COVERED",
+    text: `${PRODUCT_NAME} audit: an install or clone could not be screened and ran unscanned: ${segment}`
   };
 }
 function failureAction(policy, target, message, timedOut) {
@@ -38251,11 +38536,14 @@ function failureAction(policy, target, message, timedOut) {
     const why = timedOut ? "timed out" : "failed";
     return {
       deny: true,
-      text: `${PRODUCT_NAME} blocked ${target} because the check ${why} and hook mode is enforce. ${message} The command was not treated as safe.`
+      status: "SCAN_FAILED",
+      text: `${PRODUCT_NAME} blocked ${target} because the check ${why} and hook mode is enforce. ${message} The command was not treated as safe.
+${NOT_ASSESSED}`
     };
   }
   return {
     deny: false,
+    status: "SCAN_FAILED",
     text: `${PRODUCT_NAME} hook could not check ${target}: ${message}
 Allowing the command because the check did not finish. Re-run \`${PRODUCT_NAME}\` yourself if this should block.`
   };
@@ -38267,11 +38555,23 @@ function verdictAction(policy, report) {
     if (policy.mode === "enforce") {
       return {
         deny: true,
-        text: `${PRODUCT_NAME} blocked ${report.target.label} because the scan status is ${status} and hook mode is enforce. ${report.summary}`
+        status,
+        text: `${PRODUCT_NAME} blocked ${report.target.label} because the scan status is ${status} and hook mode is enforce. ${report.summary}
+${NOT_ASSESSED}`
+      };
+    }
+    if (policy.mode === "advisory" && status === "NOT_COVERED") {
+      return {
+        deny: false,
+        ask: true,
+        status,
+        text: `${PRODUCT_NAME} could not assess ${report.target.label}, so it needs your approval. ${report.summary}
+${NOT_ASSESSED}`
       };
     }
     return {
       deny: false,
+      status,
       text: `${PRODUCT_NAME} warning: ${report.target.label} finished with scan status ${status}. Allowing the command because hook mode is advisory. ${report.summary}`
     };
   }
@@ -38280,18 +38580,28 @@ function verdictAction(policy, report) {
     const threshold = disposition === "WARN" ? " The hook block threshold is suspicious." : "";
     return {
       deny: true,
+      status: disposition,
       text: `${PRODUCT_NAME} blocked a ${tier} target (${report.risk}/100): ${report.target.label}
 ${report.summary}${threshold}`,
+      signals: report.signals
+    };
+  }
+  if (disposition === "HIGH_RISK") {
+    return {
+      deny: false,
+      status: disposition,
+      text: `${PRODUCT_NAME} audit: ${report.target.label} is high-risk (${report.risk}/100) and was not blocked because hook mode is audit. ${report.summary}`,
       signals: report.signals
     };
   }
   if (disposition === "WARN") {
     return {
       deny: false,
+      status: "WARN",
       text: `${PRODUCT_NAME} warning: ${report.target.label} is suspicious (${report.risk}/100). ${report.summary}`
     };
   }
-  return { deny: false, text: "" };
+  return { deny: false, status: disposition, text: "" };
 }
 function pick2(explicit, fromEnv, fallback) {
   const chosen = explicit !== void 0 ? explicit : fromEnv;
@@ -38319,7 +38629,12 @@ function hidesInstall(segment, depth) {
   if (pipedInstallerMissed(segment, depth)) return true;
   const words = stripWrappers(shellWords(segment));
   const body = shellEvalBody(words);
-  if (body !== null) return hidesInstall(body, depth + 1);
+  if (body !== null) return hidesInstall(body, depth + 1) || substitutionDownloads(body, depth);
+  if (runsDownloadedProcessSubstitution(words, segment, depth)) return true;
+  if (dynamicInstallCommand(words)) return true;
+  if (inlineCodeInstalls(words, depth)) return true;
+  if (xargsInstall(words)) return true;
+  if (aliasHidesInstall(words, depth)) return true;
   for (const inner of substitutionBodies(segment)) {
     if (hidesInstall(inner, depth + 1)) return true;
   }
@@ -38328,16 +38643,107 @@ function hidesInstall(segment, depth) {
   }
   return directRemoteInstall(words);
 }
+function substitutionDownloads(body, depth) {
+  return substitutionBodies(body).some((inner) => pipeStages(inner).some((stage) => stageDownloads(stage, depth + 1)));
+}
+function runsDownloadedProcessSubstitution(words, segment, depth) {
+  if (!SCRIPT_RUNNERS.has(binBase(words[0] ?? ""))) return false;
+  return wrappedBodies(segment, "<(", ")").some((inner) => pipeStages(inner).some((stage) => stageDownloads(stage, depth + 1)));
+}
+var INSTALL_VERBS = /* @__PURE__ */ new Set(["install", "i", "add", "clone", "exec", "x", "dlx", "create", "init", "run"]);
+function dynamicInstallCommand(words) {
+  return DYNAMIC_TEXT.test(words[0] ?? "") && words.slice(1).some((word) => INSTALL_VERBS.has(word.toLowerCase()));
+}
+var INLINE_CODE_FLAGS = {
+  python: ["-c"],
+  python3: ["-c"],
+  node: ["-e", "--eval", "-p", "--print"],
+  perl: ["-e", "-E"],
+  ruby: ["-e"],
+  php: ["-r"]
+};
+function inlineCodeInstalls(words, depth) {
+  const base = binBase(words[0] ?? "");
+  const flags = Object.hasOwn(INLINE_CODE_FLAGS, base) ? INLINE_CODE_FLAGS[base] : void 0;
+  if (!flags) return false;
+  const at = words.findIndex((word) => flags.includes(word));
+  const code = at >= 0 ? words[at + 1] : void 0;
+  if (!code) return false;
+  for (const match of code.matchAll(/'([^']*)'|"([^"]*)"/g)) {
+    const literal2 = (match[1] ?? match[2] ?? "").trim();
+    if (literal2 && hidesInstall(literal2, depth + 1)) return true;
+  }
+  return false;
+}
+var XARGS_VALUE_OPTIONS = /* @__PURE__ */ new Set(["-I", "-i", "-n", "-P", "-L", "-l", "-d", "-E", "-e", "-s", "-a", "--arg-file", "--delimiter", "--max-args", "--max-procs", "--replace"]);
+function xargsInstall(words) {
+  if (binBase(words[0] ?? "") !== "xargs") return false;
+  const inner = words.slice(1);
+  skipOptions(inner, XARGS_VALUE_OPTIONS);
+  if (inner.length === 0) return false;
+  return directRemoteInstall([...stripWrappers(inner), "placeholder-package"]);
+}
 var DOWNLOAD_WORDS = ["curl", "wget", "iwr", "irm"];
+var OPAQUE_PRODUCERS = /* @__PURE__ */ new Set(["base64", "base32", "xxd", "od", "openssl", "gzip", "gunzip", "zcat", "bzcat", "bunzip2", "xzcat", "unxz", "zstdcat", "uudecode", "rev", "tr", "sed", "awk", "perl", "python", "python3", "node", "ruby"]);
 var PIPE_SHELLS = /* @__PURE__ */ new Set(["sh", "bash", "zsh", "dash", "python", "python3", "node", "perl", "ruby", "pwsh", "powershell", "iex"]);
 function pipedInstallerMissed(segment, depth) {
   if (extractTargetsFromShell(segment).length > 0) return false;
   const stages = pipeStages(segment);
   for (let i = 1; i < stages.length; i += 1) {
     if (!PIPE_SHELLS.has(commandBase(stages[i]))) continue;
-    if (stages.slice(0, i).some((stage) => stageDownloads(stage, depth) || feedsScript(stage, depth))) return true;
+    if (!runsStdin(stages[i])) continue;
+    if (stages.slice(0, i).some((stage) => stageDownloads(stage, depth) || feedsScript(stage, depth) || producesOpaqueScript(stage))) return true;
   }
   return false;
+}
+function runsStdin(stage) {
+  const words = stripWrappers(shellWords(stage));
+  const base = binBase(words[0] ?? "");
+  if (base === "iex") return true;
+  const args = words.slice(1);
+  for (let i = 0; i < args.length; i += 1) {
+    const word = args[i];
+    if (word === "-") return true;
+    if (word === "-s" && SHELL_BINS.has(base)) return true;
+    if (word === "--") return i === args.length - 1;
+    if (/^[0-9]*[<>]/.test(word)) {
+      if (/^[0-9]*(?:>>?|<)$/.test(word)) i += 1;
+      continue;
+    }
+    if (optionTakesValue(base, word)) {
+      i += 1;
+      continue;
+    }
+    const codeFlags = CODE_FLAGS[interpreterFamily(base)];
+    if (codeFlags ? codeFlags.includes(word) : ALL_CODE_FLAGS.includes(word)) return false;
+    if (/^-[A-Za-z]*c$/.test(word) && SHELL_BINS.has(base)) return false;
+    if (!word.startsWith("-") && !(word.startsWith("+") && SHELL_BINS.has(base))) return false;
+  }
+  return true;
+}
+var VALUE_OPTIONS = {
+  python: ["-W", "-X", "-Q"],
+  node: ["-r", "--require", "--import", "--loader", "--experimental-loader", "-C", "--conditions", "--input-type", "--title"],
+  ruby: ["-r", "-I", "-C", "-E", "--encoding"],
+  perl: ["-I"],
+  shell: ["-o", "+o", "-O", "+O"]
+};
+function interpreterFamily(base) {
+  return /^python[0-9.]*$/.test(base) ? "python" : base === "node" || base === "nodejs" ? "node" : base === "ruby" ? "ruby" : base === "perl" ? "perl" : base === "php" ? "php" : base === "pwsh" || base === "powershell" ? "pwsh" : SHELL_BINS.has(base) ? "shell" : "";
+}
+var CODE_FLAGS = {
+  shell: ["-c"],
+  python: ["-c", "-m"],
+  node: ["-e", "-p", "--eval", "--print"],
+  ruby: ["-e"],
+  perl: ["-e", "-E"],
+  php: ["-r"],
+  pwsh: ["-Command", "-File", "-command", "-file", "-c"]
+};
+var ALL_CODE_FLAGS = ["-c", "-e", "-E", "-m", "-r", "-p", "--eval", "--print", "-Command", "-File", "-command", "-file"];
+function optionTakesValue(base, word) {
+  const family = interpreterFamily(base);
+  return VALUE_OPTIONS[family]?.includes(word) ?? false;
 }
 function commandBase(stage) {
   return binBase(stripWrappers(shellWords(stage))[0] ?? "");
@@ -38347,6 +38753,14 @@ function stageDownloads(stage, depth) {
   if (DOWNLOAD_WORDS.includes(commandBase(stage))) return true;
   if (hasAnyWord(unquotedText(stage), DOWNLOAD_WORDS)) return true;
   return substitutionBodies(stage).some((body) => pipeStages(body).some((inner) => stageDownloads(inner, depth + 1)));
+}
+function producesOpaqueScript(stage) {
+  const words = stripWrappers(shellWords(stage));
+  const base = binBase(words[0] ?? "");
+  if (OPAQUE_PRODUCERS.has(base)) return true;
+  if (base === "printf") return words.slice(1).some((word) => /\\[0-7xXuU]/.test(word));
+  if (base === "echo") return words.slice(1).some((word) => /^-[a-zA-Z]*e/.test(word)) && /\\/.test(stage);
+  return false;
 }
 function feedsScript(stage, depth) {
   const args = stripWrappers(shellWords(stage)).slice(1);
@@ -38407,10 +38821,31 @@ function shellEvalBody(words) {
     const body2 = words.slice(1).join(" ").trim();
     return body2 || null;
   }
+  if (base === "su" || base === "runuser" || base === "script") {
+    const flag2 = words.findIndex((word2, i) => i > 0 && (word2 === "--command" || word2.startsWith("--command=") || /^-[A-Za-z]*c$/.test(word2)));
+    if (flag2 < 0) return null;
+    const word = words[flag2];
+    const body2 = word.startsWith("--command=") ? word.slice("--command=".length) : words[flag2 + 1];
+    return body2 || null;
+  }
   if (!SHELL_BINS.has(base)) return null;
   const flag = words.indexOf("-c");
   const body = flag >= 0 ? words[flag + 1] : void 0;
   return body || null;
+}
+var INSTALLER_BINS = /* @__PURE__ */ new Set(["npm", "pnpm", "yarn", "bun", "npx", "pnpx", "bunx", "uvx", "pip", "pip3", "pipx", "uv", "poetry", "gem", "cargo", "go", "brew", "git", "gh", "curl", "wget", "apt", "apt-get", "yum", "dnf", "apk", "pacman", "conda", "composer", "dotnet", "deno"]);
+function aliasHidesInstall(words, depth) {
+  if (binBase(words[0] ?? "") !== "alias") return false;
+  for (const word of words.slice(1)) {
+    const eq = word.indexOf("=");
+    if (eq <= 0) continue;
+    const value = word.slice(eq + 1).trim();
+    if (!value) continue;
+    if (hidesInstall(value, depth + 1)) return true;
+    const inner = stripWrappers(shellWords(value));
+    if (INSTALLER_BINS.has(binBase(inner[0] ?? ""))) return true;
+  }
+  return false;
 }
 function substitutionBodies(segment) {
   return [...wrappedBodies(segment, "$(", ")"), ...wrappedBodies(segment, "`", "`")];
@@ -38513,7 +38948,7 @@ function directRemoteInstall(words) {
   if (base === "npm" || base === "pnpm" || base === "yarn" || base === "bun") {
     const pm = pmInvocation(base, rest);
     if (pm.sub === "dlx" && (base === "pnpm" || base === "yarn")) return packageArgs(pm.args).length > 0;
-    if (!pm.sub || !["install", "i", "add"].includes(pm.sub)) return false;
+    if (!pm.sub || !["install", "i", "add"].includes(pm.sub)) return unsupportedManagerInstall(base, rest);
     return packageArgs(pm.args).length > 0;
   }
   if (base === "npx" || base === "pnpx" || base === "bunx" || base === "uvx") {
@@ -38541,7 +38976,58 @@ function directRemoteInstall(words) {
     return packageArgs(rest.slice(1)).length > 0;
   }
   if (base === "go" && rest[0] === "install") return packageArgs(rest.slice(1)).length > 0;
-  return false;
+  return unsupportedManagerInstall(base, rest);
+}
+function unsupportedManagerInstall(base, rest) {
+  const args = (from) => rest.slice(from).filter((word) => !word.startsWith("-")).length > 0;
+  const verb = rest[0];
+  const hasVerb = (verbs) => {
+    const at = rest.findIndex((word) => verbs.includes(word));
+    return at >= 0 && args(at + 1);
+  };
+  switch (base) {
+    case "npm":
+    case "pnpm":
+    case "yarn":
+    case "bun": {
+      const pm = pmInvocation(base, rest);
+      if (["exec", "x", "create", "init"].includes(pm.sub ?? "")) return packageArgs(pm.args).length > 0;
+      if (base === "yarn" && pm.sub === "global" && pm.args[0] === "add") return packageArgs(pm.args.slice(1)).length > 0;
+      return false;
+    }
+    case "deno":
+      return ["run", "install", "add", "x"].includes(verb ?? "") && rest.slice(1).some((word) => /^(?:npm:|jsr:|https?:\/\/)/i.test(word));
+    case "apt":
+    case "apt-get":
+    case "aptitude":
+    case "yum":
+    case "dnf":
+    case "zypper":
+    case "port":
+    case "snap":
+    case "flatpak":
+    case "choco":
+    case "winget":
+    case "scoop":
+    case "nuget":
+    case "conda":
+    case "mamba":
+    case "micromamba":
+      return hasVerb(["install", "in"]);
+    case "apk":
+      return hasVerb(["add"]);
+    case "pacman":
+    case "yay":
+    case "paru":
+      return /^-S[a-z]*$/.test(verb ?? "") && args(1);
+    case "composer":
+      if (hasVerb(["require"])) return true;
+      return verb === "global" && rest[1] === "require" && args(2);
+    case "dotnet":
+      return verb === "add" && rest.includes("package") && args(rest.indexOf("package") + 1) || verb === "tool" && rest[1] === "install" && args(2);
+    default:
+      return false;
+  }
 }
 function remotePackages(words) {
   return packageArgs(words).filter((spec) => spec !== PRODUCT_NAME && spec !== "-y" && spec !== "--yes");
@@ -38575,10 +39061,41 @@ function skipOptions(words, valueOptions) {
     if (valueOptions?.has(option) && words.length > 0) words.shift();
   }
 }
+var GROUPING_WORDS = /* @__PURE__ */ new Set(["{", "}", "(", ")", "!", "then", "do", "else", "elif", "exec", "builtin"]);
+var TIMEOUT_VALUE_OPTIONS = /* @__PURE__ */ new Set(["-k", "--kill-after", "-s", "--signal"]);
+var DOAS_VALUE_OPTIONS = /* @__PURE__ */ new Set(["-u", "-C"]);
+var IONICE_VALUE_OPTIONS = /* @__PURE__ */ new Set(["-c", "--class", "-n", "--classdata", "-p", "--pid", "-P", "--pgid", "-u", "--uid"]);
+var STDBUF_VALUE_OPTIONS = /* @__PURE__ */ new Set(["-i", "-o", "-e"]);
 function stripWrappers(words) {
   const out = [...words];
-  for (let guard = 0; guard < 8 && out.length > 0; guard += 1) {
-    const base = binBase(out[0] ?? "");
+  for (let guard = 0; guard < 12 && out.length > 0; guard += 1) {
+    const first = out[0] ?? "";
+    if (GROUPING_WORDS.has(first)) {
+      out.shift();
+      if (first === "exec") skipOptions(out, /* @__PURE__ */ new Set(["-a"]));
+      continue;
+    }
+    if (/^[A-Za-z_][\w.-]*\(\)$/.test(first)) {
+      out.shift();
+      continue;
+    }
+    if (first === "function" && out.length > 1) {
+      out.splice(0, 2);
+      if (out[0] === "()") out.shift();
+      continue;
+    }
+    const base = binBase(first);
+    if (base === "doas" || base === "ionice" || base === "stdbuf") {
+      out.shift();
+      skipOptions(out, base === "doas" ? DOAS_VALUE_OPTIONS : base === "ionice" ? IONICE_VALUE_OPTIONS : STDBUF_VALUE_OPTIONS);
+      continue;
+    }
+    if (base === "timeout") {
+      out.shift();
+      skipOptions(out, TIMEOUT_VALUE_OPTIONS);
+      if (out[0] && /^[0-9.]+[smhd]?$/.test(out[0])) out.shift();
+      continue;
+    }
     if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(out[0] ?? "")) {
       out.shift();
       continue;
@@ -38617,27 +39134,63 @@ function binBase(word) {
 }
 
 // src/hook.ts
+var DEFAULT_HOOK_DEADLINE_MS = 6e4;
+var MAX_HOOK_DEADLINE_MS = 8e4;
+var SCREEN_CONCURRENCY = 4;
+var HookDeadlineError = class extends Error {
+  constructor(deadlineMs) {
+    super(`The hook's screening deadline of ${formatSeconds(deadlineMs)} ran out before this check finished.`);
+    this.name = "TimeoutError";
+  }
+};
+function resolveHookDeadline(explicit, env) {
+  const name = envVar("HOOK_DEADLINE_MS");
+  const raw = explicit !== void 0 ? String(explicit) : env[name];
+  if (raw === void 0 || raw.trim() === "") return { ok: true, deadlineMs: DEFAULT_HOOK_DEADLINE_MS };
+  const value = Number(raw.trim());
+  if (!Number.isInteger(value) || value < 1 || value > MAX_HOOK_DEADLINE_MS) {
+    return { ok: false, message: `${name} must be a whole number of milliseconds from 1 to ${MAX_HOOK_DEADLINE_MS} (got ${JSON.stringify(raw)}).` };
+  }
+  return { ok: true, deadlineMs: value };
+}
 async function runHook(stdin, options = {}) {
   const stderr = options.stderr ?? ((chunk) => process.stderr.write(chunk));
   const stdout = options.stdout ?? ((chunk) => process.stdout.write(chunk));
   const payload = readPayload(stdin);
+  const env = options.env ?? process.env;
   const resolved = resolveHookPolicy({
     mode: options.policy?.mode,
     block: options.policy?.block,
-    env: options.env ?? process.env
+    env
   });
+  const deadline = resolveHookDeadline(options.deadlineMs, env);
   const reasons = [];
+  const asks = [];
+  const warnings = [];
   const note = (effect) => {
-    if (effect.text) stderr(`${effect.text}
+    if (!effect.text) return;
+    const signals = (effect.signals?.slice(0, 8) ?? []).map((signal) => `- ${signal.id}: ${signal.detail}`);
+    const message = withStatus({ ...effect, text: [effect.text, ...signals].join("\n") }).text;
+    stderr(`${message}
 `);
-    if (!effect.deny) return;
-    reasons.push(effect.text);
-    for (const signal of effect.signals?.slice(0, 8) ?? []) stderr(`- ${signal.id}: ${signal.detail}
-`);
+    if (effect.deny) reasons.push(message);
+    else if (effect.ask) asks.push(message);
+    else warnings.push(message);
   };
   const finish = (code) => {
     if (payload.cursor) {
-      const response = code === 2 ? { permission: "deny", user_message: reasons.join("\n"), agent_message: reasons.join("\n") } : { permission: "allow" };
+      const response = code === 2 ? { permission: "deny", user_message: reasons.join("\n"), agent_message: reasons.join("\n") } : asks.length > 0 ? { permission: "ask", user_message: [...asks, ...warnings].join("\n"), agent_message: [...asks, ...warnings].join("\n") } : { permission: "allow" };
+      stdout(`${JSON.stringify(response)}
+`);
+    } else if (code !== 2 && (asks.length > 0 || warnings.length > 0)) {
+      const response = { systemMessage: [...asks, ...warnings].join("\n") };
+      if (asks.length > 0) {
+        response.hookSpecificOutput = {
+          hookEventName: "PreToolUse",
+          permissionDecision: "ask",
+          permissionDecisionReason: asks.join("\n")
+        };
+      }
       stdout(`${JSON.stringify(response)}
 `);
     }
@@ -38648,6 +39201,10 @@ async function runHook(stdin, options = {}) {
     return finish(2);
   }
   const policy = resolved.policy;
+  if (!deadline.ok) {
+    note(invalidPolicyAction(deadline.message));
+    return finish(2);
+  }
   if (payload.malformed) {
     const effect = malformedAction(policy, payload.malformed);
     note(effect);
@@ -38655,15 +39212,79 @@ async function runHook(stdin, options = {}) {
   }
   const coverage = classifyCommand(payload.command);
   for (const segment of coverage.uncovered) note(uncoveredAction(policy, segment));
-  for (const target of coverage.targets) {
-    try {
-      const report = await checkLink(target, options.deps);
-      note(verdictAction(policy, report));
-    } catch (err) {
-      note(failureAction(policy, target, errorMessage(err), isTimeoutError(err)));
-    }
+  if (coverage.targets.length === 0) return finish(reasons.length > 0 ? 2 : 0);
+  let rules;
+  try {
+    rules = loadRuleSet(defaultDeps(options.deps ?? {}).rulesDir);
+  } catch (error62) {
+    for (const target of coverage.targets) note(failureAction(policy, target, `The rules could not be loaded: ${errorMessage(error62)}`, false));
+    return finish(reasons.length > 0 ? 2 : 0);
   }
+  const outcomes = await screenTargets(coverage.targets, options.deps, deadline.deadlineMs, rules);
+  coverage.targets.forEach((target, index) => {
+    const outcome = outcomes[index];
+    if (outcome.ok) note(verdictAction(policy, outcome.report));
+    else note(failureAction(policy, target, errorMessage(outcome.error), isTimeoutError(outcome.error)));
+  });
   return finish(reasons.length > 0 ? 2 : 0);
+}
+async function screenTargets(targets, deps, deadlineMs, rules) {
+  if (targets.length === 0) return [];
+  const ruleSet = rules ?? loadRuleSet(defaultDeps(deps ?? {}).rulesDir);
+  const controller = new AbortController();
+  setMaxListeners(0, controller.signal);
+  const timer = setTimeout(() => controller.abort(new HookDeadlineError(deadlineMs)), deadlineMs);
+  const expired = new Promise((_, reject) => {
+    controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true });
+  });
+  expired.catch(() => void 0);
+  const bounded = boundedDeps(defaultDeps(deps ?? {}), controller.signal, expired);
+  const outcomes = new Array(targets.length);
+  const record2 = (index, outcome) => {
+    if (outcomes[index] === void 0) outcomes[index] = outcome;
+  };
+  let next = 0;
+  const worker = async () => {
+    while (next < targets.length) {
+      const index = next;
+      next += 1;
+      try {
+        if (controller.signal.aborted) throw controller.signal.reason;
+        const report = await Promise.race([checkLink(targets[index], bounded, { rules: ruleSet }), expired]);
+        record2(index, controller.signal.aborted ? { ok: false, error: controller.signal.reason } : { ok: true, report });
+      } catch (error62) {
+        record2(index, { ok: false, error: controller.signal.aborted ? controller.signal.reason : error62 });
+      }
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: Math.min(SCREEN_CONCURRENCY, targets.length) }, worker));
+  } finally {
+    clearTimeout(timer);
+    if (!controller.signal.aborted) controller.abort(new HookDeadlineError(deadlineMs));
+  }
+  return Object.freeze(outcomes);
+}
+function boundedDeps(base, signal, expired) {
+  return {
+    ...base,
+    fetch: (input2, init) => base.fetch(input2, { ...init, signal: anySignal(init?.signal, signal) }),
+    resolveHost: (host) => Promise.race([base.resolveHost(host, signal), expired]),
+    inspectTls: (host) => Promise.race([base.inspectTls(host, signal), expired])
+  };
+}
+function anySignal(first, second) {
+  if (!first) return second;
+  if (first.aborted) return first;
+  if (second.aborted) return second;
+  const controller = new AbortController();
+  const forward = (source) => () => controller.abort(source.reason);
+  first.addEventListener("abort", forward(first), { once: true });
+  second.addEventListener("abort", forward(second), { once: true });
+  return controller.signal;
+}
+function formatSeconds(ms) {
+  return `${Number((ms / 1e3).toFixed(3))} s`;
 }
 function readPayload(stdin) {
   const cursorShaped = /"command"\s*:/.test(stdin) && !/"tool_input"\s*:/.test(stdin);
@@ -48602,7 +49223,7 @@ Check a link before you clone, install, or trust it.
 Usage
   ${PRODUCT_NAME} <link>
   ${PRODUCT_NAME} mcp
-  ${PRODUCT_NAME} hook [--mode advisory|enforce] [--block high|suspicious]
+  ${PRODUCT_NAME} hook [--mode audit|advisory|enforce] [--block high|suspicious]
   ${PRODUCT_NAME} rules
 
 Examples
@@ -48618,17 +49239,26 @@ Options
   --report-dir <dir>     Packet directory (default ${REPORT_DIR})
   --rules <dir>          Rules directory (default: the shipped pack)
   --timeout <ms>         Per-request timeout
-  --mode <mode>          Hook only. advisory (default) or enforce
+  --mode <mode>          Hook only. audit, advisory (default) or enforce
   --block <level>        Hook only. Block at high (default) or suspicious
   -h, --help             Show this help
   --version              Print the version
 
 Hook
-  advisory (default) blocks a screened target at the block threshold and
-  allows the command when parsing fails, the check errors or times out, or
-  nothing could be screened. enforce denies a recognised install or clone in
-  those cases, and denies a malformed payload. Other commands are allowed.
+  advisory (default) blocks a screened target at the block threshold, asks
+  the user to approve an install or clone it cannot screen, and warns and
+  allows when the payload cannot be read or the check errors or times out.
+  enforce denies a recognised install or clone in all of those cases, and
+  denies a malformed payload. audit reports findings and does not block or
+  ask; an invalid setting still blocks in every mode. A block
+  for an unscreened install means LinkVet could not assess it, not that it
+  is malicious. Other commands are allowed in every mode.
   ${envVar("HOOK_MODE")} and ${envVar("HOOK_BLOCK")} set the same values. Flags win.
+  All targets in one command share one screening deadline, 60 s by default
+  (${envVar("HOOK_DEADLINE_MS")}, at most 80000). A target still running when it
+  runs out counts as a failed check: allowed in advisory, denied in enforce.
+  Each message ends with a status line: HIGH_RISK, WARN, SCAN_FAILED,
+  NOT_COVERED or UNKNOWN.
 
 Exit codes
   0  below the --fail-on threshold

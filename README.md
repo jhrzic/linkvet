@@ -101,7 +101,7 @@ Info rows are shown and do not add weight. The signal list is in [docs/signals.m
 ```json
 {
   "tool": "linkvet",
-  "version": "0.1.0-beta.1",
+  "version": "0.2.0-beta.1",
   "input": "https://github.com/sindresorhus/is",
   "verdict": "legit",
   "verdictLabel": "Legit",

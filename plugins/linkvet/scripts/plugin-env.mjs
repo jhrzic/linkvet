@@ -5,13 +5,13 @@
 // turns off the optional threat-intel and LLM-summary lookups, and uses only the
 // GitHub token the user gave the plugin through its `github_token` setting.
 //
-// Hook policy: `strict_mode` and `block_on` map onto `linkvet hook --mode` and
-// `--block`. The stricter of the plugin setting and LINKVET_HOOK_MODE /
+// Hook policy: `strict_mode` (enforce), `audit_only` (audit) and `block_on` map onto
+// `linkvet hook --mode` and `--block`. The stricter of the plugin setting and LINKVET_HOOK_MODE /
 // LINKVET_HOOK_BLOCK wins, so enabling the plugin never weakens a policy an
 // administrator set. An unrecognised value is passed through unchanged, and
 // LinkVet then blocks the command rather than falling back to advisory.
 
-const MODE_RANK = { advisory: 0, enforce: 1 };
+const MODE_RANK = { audit: 0, advisory: 1, enforce: 2 };
 const BLOCK_RANK = { high: 0, suspicious: 1 };
 
 /** Ambient credentials LinkVet would otherwise read from the environment. */
@@ -42,12 +42,23 @@ export function strictModeToMode(value) {
   if (value === undefined || value === "") return undefined;
   const text = String(value).trim().toLowerCase();
   if (text === "true" || text === "1") return "enforce";
-  if (text === "false" || text === "0") return "advisory";
+  // Off expresses no preference, so audit_only or LINKVET_HOOK_MODE can still apply.
+  if (text === "false" || text === "0") return undefined;
+  return String(value);
+}
+
+/** audit_only=true asks for audit; off expresses no preference. Unrecognised values pass through and block. */
+export function auditOnlyToMode(value) {
+  if (value === undefined || value === "") return undefined;
+  const text = String(value).trim().toLowerCase();
+  if (text === "true" || text === "1") return "audit";
+  if (text === "false" || text === "0") return undefined;
   return String(value);
 }
 
 export function hookArgs(env) {
-  const mode = stricter(strictModeToMode(env.CLAUDE_PLUGIN_OPTION_STRICT_MODE), env.LINKVET_HOOK_MODE, MODE_RANK);
+  const fromPlugin = stricter(strictModeToMode(env.CLAUDE_PLUGIN_OPTION_STRICT_MODE), auditOnlyToMode(env.CLAUDE_PLUGIN_OPTION_AUDIT_ONLY), MODE_RANK);
+  const mode = stricter(fromPlugin, env.LINKVET_HOOK_MODE, MODE_RANK);
   const block = stricter(env.CLAUDE_PLUGIN_OPTION_BLOCK_ON, env.LINKVET_HOOK_BLOCK, BLOCK_RANK);
   const args = ["node", "linkvet", "hook"];
   if (mode !== undefined) args.push("--mode", mode);
@@ -93,5 +104,5 @@ export function failsClosed(command, env) {
   if (command !== "hook") return false;
   const args = hookArgs(env);
   const i = args.indexOf("--mode");
-  return i >= 0 && args[i + 1] !== "advisory";
+  return i >= 0 && args[i + 1] !== "advisory" && args[i + 1] !== "audit";
 }
