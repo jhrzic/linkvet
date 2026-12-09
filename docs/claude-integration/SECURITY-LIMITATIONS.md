@@ -102,7 +102,7 @@ Bypass attempts in the matrix (`bypass` group, 35 rows): aliases (`alias ni='npm
 
 Not flagged, on purpose: data piped to an interpreter that reads its program from elsewhere (`curl … | python3 -m json.tool`, `sed … | python3 summarize.py`, `python3 -s summarize.py`; `-s` means "program from stdin" only for shells), `$` inside single quotes (`curl 'https://…?c=$x' | bash`), expansions in script arguments after `| bash -s --`, and expansions in redirect targets (`npm install lodash > "$LOG"`). A downloaded file is matched to the file a later command runs by path, following `cd` into literal folders, so `curl -o /tmp/i.sh … && sh ./scripts/i.sh` is not flagged but `curl -o /tmp/i.sh … && cd /tmp && sh i.sh` is. After `cd $X`, `cd -` or `popd` the folder is unknown and the file name alone is compared. Because the starting folder is unknown, a relative download and an absolute run path match when the absolute path ends with the relative one.
 
-Inline-code flags are read per interpreter: `bash -e`, `sh -p`, `python3 -E` and `perl -p` still take the program from stdin and are flagged; `bash -c`, `python3 -c`/`-m`, `node -e`/`-p`, `ruby -e`, `perl -e`/`-E` and `php -r` take it from the command line.
+Inline-code flags are read per interpreter: `bash -e`, `sh -p`, `python3 -E` and `perl -p` still take the program from stdin and are flagged; `bash -c`, `python3 -c`, `node -e`/`-p`, `ruby -e`, `perl -e`/`-E` and `php -r` take program text from the command line. `python3 -m` runs a named module, so piped data is module input rather than program code.
 
 Known gaps. These run code or fetch packages and the hook says nothing, in every mode:
 
