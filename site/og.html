@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><style>
+  html,body{margin:0;width:1200px;height:630px;background:#12140f;color:#f4f1e6;font-family:"DejaVu Sans",system-ui,sans-serif}
+  .wrap{padding:64px 72px;display:grid;grid-template-columns:1fr 500px;gap:48px;height:100%;box-sizing:border-box;align-items:center}
+  .mark{font-size:30px;font-weight:700;letter-spacing:-1px}.mark span{color:#e2ff57}
+  h1{font-size:54px;line-height:1.04;letter-spacing:-2px;margin:26px 0 22px;font-weight:700}
+  p{font-size:25px;color:#b7b2a3;margin:0;line-height:1.35}
+  .tag{margin-top:34px;font-family:"DejaVu Sans Mono",monospace;font-size:20px;color:#e2ff57}
+  .term{background:#0c100e;border:1px solid #2a2e24;border-radius:16px;overflow:hidden}
+  .bar{height:40px;background:#1c221e;display:flex;gap:8px;align-items:center;padding:0 16px}
+  .bar i{width:12px;height:12px;border-radius:50%;display:block}
+  pre{margin:0;padding:22px;font-family:"DejaVu Sans Mono",monospace;font-size:19px;line-height:1.5;white-space:pre-wrap;color:#d9d5c8}
+  .bad{color:#ff8d7a}.dim{color:#8a948c}.acc{color:#e2ff57}
+</style></head><body><div class="wrap">
+<div><div class="mark">LinkVet<span>.</span></div>
+<h1>Check the link before your agent installs it.</h1>
+<p>Supply-chain checks for developers and AI coding agents. Open source, MIT.</p>
+<div class="tag">npx linkvet &lt;link&gt;</div></div>
+<div class="term"><div class="bar"><i style="background:#ff5f56"></i><i style="background:#ffbd2e"></i><i style="background:#27c93f"></i></div>
+<pre><span class="dim">$ npm install crossenv</span>
+<span class="bad">linkvet blocked a high-risk
+target (75/100): crossenv</span>
+
+- typosquat of cross-env
+- npm security placeholder
+
+<span class="acc">status: HIGH_RISK</span>
+<span class="dim"># exit 2, not run</span></pre></div>
+</div></body></html>
