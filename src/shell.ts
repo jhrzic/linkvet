@@ -1,5 +1,5 @@
 import { PRODUCT_NAME } from "./brand.js";
-import { commandPipesToShell, packageArgs, shellWords, substitutionEnd } from "./parse.js";
+import { commandPipesToShell, packageArgs, shellWords, substitutionEnd, substitutionMatcher } from "./parse.js";
 
 export { substitutionEnd };
 
@@ -79,6 +79,7 @@ function splitShell(input: string, mode: "list" | "pipe"): string[] {
   let quote: "'" | '"' | null = null;
   let backtick = false;
   let depth = 0;
+  const matchSubstitution = substitutionMatcher(input);
   for (let i = 0; i < input.length; i += 1) {
     const char = input[i]!;
     const next = input[i + 1];
@@ -91,7 +92,7 @@ function splitShell(input: string, mode: "list" | "pipe"): string[] {
       }
       // A `$(...)` inside double quotes has its own quoting; skip it whole.
       if (quote === '"' && char === "$" && next === "(") {
-        const end = substitutionEnd(input, i + 2);
+        const end = matchSubstitution(i + 2);
         if (end >= 0) i = end;
         continue;
       }

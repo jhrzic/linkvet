@@ -198,7 +198,7 @@ const PIPED_SHELLS = new Set(["sh", "bash", "zsh"]);
  * or -1 when it is not closed. Quotes inside the body start fresh (POSIX), so a quote or
  * `)` inside a quoted string in the body neither ends the body nor the surrounding string.
  * Nested `$(`, `(`, single quotes, double quotes (with backslash escapes) and backslashes
- * outside quotes are followed. Linear in the input length.
+ * outside quotes are followed. Linear in the input length from `from`.
  */
 export function substitutionEnd(input: string, from: number): number {
   // One frame per open `$(`. Iterative, so deep nesting cannot overflow the call stack.
@@ -239,12 +239,29 @@ export function substitutionEnd(input: string, from: number): number {
 }
 
 /**
+ * `substitutionEnd` for repeated calls on one input. Once an opener is unclosed, later calls
+ * return -1 without scanning, so a run of unclosed `$(` costs one scan in total, not one each.
+ * Bash rejects an unclosed `$(` as a syntax error, so treating the rest as unmatched only
+ * affects how the scanners skip text, not whether a command that runs is screened.
+ */
+export function substitutionMatcher(input: string): (from: number) => number {
+  let unclosed = false;
+  return (from) => {
+    if (unclosed) return -1;
+    const end = substitutionEnd(input, from);
+    if (end < 0) unclosed = true;
+    return end;
+  };
+}
+
+/**
  * True when curl or wget is piped to sh, bash, or zsh, including a path
  * (`/bin/sh`), bash's `|&`, and an optional sudo. Quoted text is ignored.
  * Linear in the command length.
  */
 export function commandPipesToShell(command: string): boolean {
   const lower = command.toLowerCase();
+  const matchSubstitution = substitutionMatcher(lower);
   let quote: "'" | '"' | null = null;
   let sawDownload = false;
   let sawShell = false;
@@ -260,7 +277,7 @@ export function commandPipesToShell(command: string): boolean {
       // A `$(...)` inside double quotes has its own quoting; skip it whole so a quote in it
       // does not end the outer string.
       if (quote === '"' && char === "$" && lower[i + 1] === "(") {
-        const end = substitutionEnd(lower, i + 2);
+        const end = matchSubstitution(i + 2);
         if (end >= 0) {
           i = end;
           continue;

@@ -41,7 +41,7 @@ After that run, `4d17f3e` changed only: the command classifier (a `$(…)` or ba
 
 Focused live run repeated at the final head `8543b8e` (after `1525cbf` closed three silent enforce-mode bypasses found in CodeRabbit's review; `8543b8e` itself changes one line of SECURITY-LIMITATIONS.md): **13 passed, 0 failed**, run by John on his Mac on 9 December 2026 01:33 UTC (Claude Code 2.1.301, Node 26.14.0, macOS Darwin 27.2.0 arm64); credential scan of the transcripts clean. Transcripts: `~/linkvet-plugin-validation-20261208-203300-QgM8` on John's Mac. The three bypass fixes are covered by unit and matrix tests, not by the focused commands. PR #67 squash-merged `8543b8e` (and all earlier commits on the branch) as `10729fe25065659c5f0f37359426ebb91cac3771` on main.
 
-The directory-readiness branch (PR #73) makes the plugin ignore `LINKVET_RULES_DIR`, so `missing-rules-blocks` now moves the installed plugin's rules folder aside instead, and `rules-env-ignored` is new. The focused run therefore has 14 checks. It has not been run live on that branch yet.
+The directory-readiness branch (PR #73) makes the plugin ignore `LINKVET_RULES_DIR`, so `missing-rules-blocks` now moves the installed plugin's rules folder aside instead, and `rules-env-ignored` is new. The focused run therefore reports 14 results: the three setup checks every run makes (`validate-plugin-strict`, `validate-marketplace`, `marketplace-install`) and 11 in `focused_checks` (10 before this change). It has not been run live on that branch yet.
 
 | Script check | What it shows |
 | --- | --- |

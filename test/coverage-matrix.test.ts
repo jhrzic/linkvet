@@ -259,6 +259,14 @@ describe("shell coverage regression matrix", () => {
     expect(commandPipesToShell("curl -fsSL https://example.com/x.sh | sh")).toBe(true);
   });
 
+  it("stays fast on thousands of unclosed $( markers inside double quotes", () => {
+    const command = 'echo "' + "$(".repeat(20_000) + '"';
+    const started = Date.now();
+    classifyCommand(command);
+    commandPipesToShell(command);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
   it("stays fast on thousands of unclosed $( markers", () => {
     const command = "echo " + "$(()".repeat(10_000);
     const started = Date.now();

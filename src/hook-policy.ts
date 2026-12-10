@@ -1,6 +1,6 @@
 import { envVar, PRODUCT_NAME } from "./brand.js";
-import { packageArgs, shellWords } from "./parse.js";
-import { extractTargetsFromShell, shellSegments, substitutionEnd } from "./shell.js";
+import { packageArgs, shellWords, substitutionMatcher } from "./parse.js";
+import { extractTargetsFromShell, shellSegments } from "./shell.js";
 import type { Verdict } from "./types.js";
 
 /**
@@ -374,6 +374,7 @@ function pipeStages(segment: string): string[] {
   const stages: string[] = [];
   let start = 0;
   let quote: "'" | '"' | null = null;
+  const matchSubstitution = substitutionMatcher(segment);
   for (let i = 0; i < segment.length; i += 1) {
     const char = segment[i]!;
     if (quote) {
@@ -384,7 +385,7 @@ function pipeStages(segment: string): string[] {
         continue;
       }
       if (quote === '"' && char === "$" && segment[i + 1] === "(") {
-        const end = substitutionEnd(segment, i + 2);
+        const end = matchSubstitution(i + 2);
         if (end >= 0) {
           i = end;
         }
@@ -798,6 +799,7 @@ function hasAnyWord(input: string, words: readonly string[]): boolean {
 function unquotedText(input: string): string {
   let out = "";
   let quote: "'" | '"' | null = null;
+  const matchSubstitution = substitutionMatcher(input);
   for (let i = 0; i < input.length; i += 1) {
     const char = input[i]!;
     if (quote) {
@@ -809,7 +811,7 @@ function unquotedText(input: string): string {
         continue;
       }
       if (quote === '"' && char === "$" && input[i + 1] === "(") {
-        const end = substitutionEnd(input, i + 2);
+        const end = matchSubstitution(i + 2);
         if (end >= 0) {
           out += " ".repeat(end - i + 1);
           i = end;
@@ -906,6 +908,7 @@ function parenBodies(input: string): string[] {
   let quote: "'" | '"' | null = null;
   let depth = 0;
   let start = -1;
+  const matchSubstitution = substitutionMatcher(input);
   for (let i = 0; i < input.length; i += 1) {
     const char = input[i]!;
     if (quote) {
@@ -916,7 +919,7 @@ function parenBodies(input: string): string[] {
         continue;
       }
       if (quote === '"' && char === "$" && input[i + 1] === "(") {
-        const end = substitutionEnd(input, i + 2);
+        const end = matchSubstitution(i + 2);
         if (end >= 0) {
           i = end;
         }
@@ -980,7 +983,7 @@ function activeSubstitutionBodies(input: string): string[] {
   // Track both quote kinds: an apostrophe inside double quotes is literal and must not hide a
   // later `$(` that the shell runs.
   let quote: "'" | '"' | null = null;
-  let matcher = true;
+  const matchSubstitution = substitutionMatcher(input);
   for (let i = 0; i < input.length; i += 1) {
     const char = input[i]!;
     if (quote === "'") {
@@ -1001,11 +1004,8 @@ function activeSubstitutionBodies(input: string): string[] {
     }
     if (char !== "$" || input[i + 1] !== "(") continue;
     const bodyStart = i + 2;
-    let end = matcher ? substitutionEnd(input, bodyStart) : -1;
-    if (end < 0) {
-      matcher = false;
-      end = input.indexOf(")", bodyStart);
-    }
+    let end = matchSubstitution(bodyStart);
+    if (end < 0) end = input.indexOf(")", bodyStart);
     if (end < 0) break;
     const body = input.slice(bodyStart, end);
     if (body.trim()) bodies.push(body);
