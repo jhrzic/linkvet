@@ -45,6 +45,6 @@ jobs:
             echo "::error::npm run build:plugin created files that are not committed under plugins/linkvet/server."
             exit 1
           fi
-      - run: node plugins/linkvet/server/lib/linkvet.mjs --version
+      - run: node plugins/linkvet/server/lib/cli.js --version
       - run: node site/build.mjs
       - run: test -s site/dist/index.html

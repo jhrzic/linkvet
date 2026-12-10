@@ -1,5 +1,5 @@
 import { envVar, PRODUCT_NAME } from "./brand.js";
-import { packageArgs, shellWords } from "./parse.js";
+import { packageArgs, shellWords, substitutionMatcher } from "./parse.js";
 import { extractTargetsFromShell, shellSegments } from "./shell.js";
 import type { Verdict } from "./types.js";
 
@@ -374,9 +374,23 @@ function pipeStages(segment: string): string[] {
   const stages: string[] = [];
   let start = 0;
   let quote: "'" | '"' | null = null;
+  const matchSubstitution = substitutionMatcher(segment);
   for (let i = 0; i < segment.length; i += 1) {
     const char = segment[i]!;
     if (quote) {
+      // Inside double quotes a backslash escapes the next character (POSIX: " \\ $ ` and newline),
+      // so an escaped quote does not end the string.
+      if (quote === '"' && char === "\\" && i + 1 < segment.length) {
+        i += 1;
+        continue;
+      }
+      if (quote === '"' && char === "$" && segment[i + 1] === "(") {
+        const end = matchSubstitution(i + 2);
+        if (end >= 0) {
+          i = end;
+        }
+        continue;
+      }
       if (char === quote) quote = null;
       continue;
     }
@@ -443,7 +457,15 @@ export function malformedAction(policy: HookPolicy, kind: "json" | "command"): P
 
 const NOT_ASSESSED = `This does not mean it is malicious: ${PRODUCT_NAME} cannot assess it, so it was not verified as safe.`;
 
-export function uncoveredAction(policy: HookPolicy, segment: string): PolicyEffect {
+const MAX_SHOWN_SEGMENT = 200;
+
+/** The start of a command for a message; a pathological command can be megabytes long. */
+function shownSegment(segment: string): string {
+  return segment.length > MAX_SHOWN_SEGMENT ? `${segment.slice(0, MAX_SHOWN_SEGMENT)}...` : segment;
+}
+
+export function uncoveredAction(policy: HookPolicy, command: string): PolicyEffect {
+  const segment = shownSegment(command);
   if (policy.mode === "enforce") {
     return {
       deny: true,
@@ -777,9 +799,25 @@ function hasAnyWord(input: string, words: readonly string[]): boolean {
 function unquotedText(input: string): string {
   let out = "";
   let quote: "'" | '"' | null = null;
+  const matchSubstitution = substitutionMatcher(input);
   for (let i = 0; i < input.length; i += 1) {
     const char = input[i]!;
     if (quote) {
+      // Inside double quotes a backslash escapes the next character (POSIX: " \\ $ ` and newline),
+      // so an escaped quote does not end the string.
+      if (quote === '"' && char === "\\" && i + 1 < input.length) {
+        out += "  ";
+        i += 1;
+        continue;
+      }
+      if (quote === '"' && char === "$" && input[i + 1] === "(") {
+        const end = matchSubstitution(i + 2);
+        if (end >= 0) {
+          out += " ".repeat(end - i + 1);
+          i = end;
+        }
+        continue;
+      }
       if (char === quote) quote = null;
       out += " ";
       continue;
@@ -870,9 +908,23 @@ function parenBodies(input: string): string[] {
   let quote: "'" | '"' | null = null;
   let depth = 0;
   let start = -1;
+  const matchSubstitution = substitutionMatcher(input);
   for (let i = 0; i < input.length; i += 1) {
     const char = input[i]!;
     if (quote) {
+      // Inside double quotes a backslash escapes the next character (POSIX: " \\ $ ` and newline),
+      // so an escaped quote does not end the string.
+      if (quote === '"' && char === "\\" && i + 1 < input.length) {
+        i += 1;
+        continue;
+      }
+      if (quote === '"' && char === "$" && input[i + 1] === "(") {
+        const end = matchSubstitution(i + 2);
+        if (end >= 0) {
+          i = end;
+        }
+        continue;
+      }
       if (char === quote) quote = null;
       continue;
     }
@@ -904,6 +956,7 @@ function parenBodies(input: string): string[] {
 
 /** Linear scan. A quantified match of `$(...)` is polynomial on a long run of `$(`. */
 function wrappedBodies(input: string, open: string, close: string): string[] {
+  if (open === "$(") return activeSubstitutionBodies(input);
   const bodies: string[] = [];
   let from = 0;
   while (from < input.length) {
@@ -915,6 +968,48 @@ function wrappedBodies(input: string, open: string, close: string): string[] {
     const body = input.slice(bodyStart, end);
     if (body.trim()) bodies.push(body);
     from = end + close.length;
+  }
+  return bodies;
+}
+
+/**
+ * Bodies of `$(...)` that the shell runs: unquoted or inside double quotes, not inside single
+ * quotes. Each body is matched with its own quoting, so a quoted `)` does not end it. Once one
+ * opener has no matching `)` the rest fall back to the next `)`, so unclosed openers cost one
+ * scan in total rather than one each.
+ */
+function activeSubstitutionBodies(input: string): string[] {
+  const bodies: string[] = [];
+  // Track both quote kinds: an apostrophe inside double quotes is literal and must not hide a
+  // later `$(` that the shell runs.
+  let quote: "'" | '"' | null = null;
+  const matchSubstitution = substitutionMatcher(input);
+  for (let i = 0; i < input.length; i += 1) {
+    const char = input[i]!;
+    if (quote === "'") {
+      if (char === "'") quote = null;
+      continue;
+    }
+    if (char === "\\") {
+      i += 1;
+      continue;
+    }
+    if (quote === '"' && char === '"') {
+      quote = null;
+      continue;
+    }
+    if (quote === null && (char === "'" || char === '"')) {
+      quote = char;
+      continue;
+    }
+    if (char !== "$" || input[i + 1] !== "(") continue;
+    const bodyStart = i + 2;
+    let end = matchSubstitution(bodyStart);
+    if (end < 0) end = input.indexOf(")", bodyStart);
+    if (end < 0) break;
+    const body = input.slice(bodyStart, end);
+    if (body.trim()) bodies.push(body);
+    i = end;
   }
   return bodies;
 }

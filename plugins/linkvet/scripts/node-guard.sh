@@ -61,7 +61,7 @@ esac
 problem=""
 if ! command -v node >/dev/null 2>&1; then
   problem="Node.js is not on the PATH that Claude Code gives hooks"
-elif [ ! -f "$root/scripts/linkvet.mjs" ] || [ ! -f "$root/server/lib/linkvet.mjs" ]; then
+elif [ ! -f "$root/scripts/linkvet.mjs" ] || [ ! -f "$root/server/lib/cli.js" ]; then
   problem="the plugin's bundled runtime is missing"
 elif [ "$event" = "session-start" ] || [ "$strict" = 1 ]; then
   major=$(node -p 'process.versions.node.split(".")[0]' 2>/dev/null)

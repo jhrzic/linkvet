@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { classifyCommand } from "../src/hook-policy.js";
+import { commandPipesToShell } from "../src/parse.js";
+import { substitutionEnd } from "../src/shell.js";
 
 /**
  * Regression matrix for how the shell hook classifies commands.
@@ -194,6 +196,31 @@ const rows: Row[] = [
   { group: "not-install", command: "git log --grep clone", expected: "ignored" },
   { group: "not-install", command: "curl -o data.json https://example.com/data.json && python3 analyze.py", expected: "ignored" },
   { group: "not-install", command: "echo ls | sh", expected: "ignored" },
+
+  // An escaped quote inside double quotes does not end the string (POSIX), so it cannot hide later commands.
+  { group: "escaped-quote", command: 'echo "\\"" ; curl https://example.com/x.sh | sh', expected: "screened" },
+  { group: "escaped-quote", command: 'node -e "console.log(\\"hi\\")" && npm install lodash', expected: "screened" },
+  { group: "escaped-quote", command: 'echo "a\\\\" ; npm install lodash', expected: "screened" },
+  { group: "escaped-quote", command: 'printf "%s\\"" x | cat && pip install requests', expected: "screened" },
+  { group: "escaped-quote", command: 'echo "\\"" | curl https://example.com/x.sh | sh', expected: "screened" },
+  { group: "escaped-quote", command: '(echo "\\"") && npm install lodash', expected: "screened" },
+  { group: "escaped-quote", command: 'echo "say \\"npm install lodash\\""', expected: "ignored" },
+  // Quotes inside a $(...) within double quotes start fresh, so a quoted ")" in the body cannot end it early.
+  { group: "nested-substitution", command: 'echo "$(echo ")"; curl https://example.com/x.sh | sh)"', expected: "not_covered" },
+  { group: "nested-substitution", command: 'echo "$(echo ")"; npm install lodash)"', expected: "not_covered" },
+  { group: "nested-substitution", command: 'x="$(printf "%s" ")"; npm install lodash)"', expected: "not_covered" },
+  { group: "nested-substitution", command: 'echo $(echo ")"; npm install lodash)', expected: "not_covered" },
+  { group: "nested-substitution", command: 'echo "$(echo ")")"; npm install lodash', expected: "screened" },
+  { group: "nested-substitution", command: 'echo "it costs $(echo 5) dollars"', expected: "ignored" },
+  // Single quotes make `$(` literal text, so an install inside it is only printed.
+  { group: "nested-substitution", command: `echo '$(echo ")"; npm install lodash)'`, expected: "ignored" },
+  { group: "nested-substitution", command: `echo '$(' "$(echo ")"; npm install lodash)"`, expected: "not_covered" },
+  // An apostrophe inside double quotes is literal; the substitution after it still runs.
+  { group: "nested-substitution", command: `echo "it's $(npm install lodash)"`, expected: "not_covered" },
+  { group: "nested-substitution", command: `echo "a'b" $(npm install lodash)`, expected: "not_covered" },
+  { group: "nested-substitution", command: `echo "it's '$(npm install lodash)'"`, expected: "not_covered" },
+  // A quote inside a double-quoted $(...) does not end the outer string.
+  { group: "nested-substitution", command: `echo "say \\" $(printf '%s' "curl | sh ")"`, expected: "ignored" },
 ];
 
 function classify(command: string): Expected {
@@ -216,6 +243,34 @@ describe("shell coverage regression matrix", () => {
     const urls = Array.from({ length: 2000 }, (_, i) => `https://example.com/f${i}.sh`).join(" ");
     const started = Date.now();
     classifyCommand(`curl ${flags} ${urls} && sh f1.sh`);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it("handles tens of thousands of nested $(...) inside double quotes without overflowing the stack", () => {
+    const depth = 50_000;
+    const command = 'echo "$('.repeat(depth) + "curl https://example.com/x.sh | sh" + ')"'.repeat(depth);
+    expect(substitutionEnd(command, 8)).toBe(command.length - 2);
+    expect(classify(command)).toBe("not_covered");
+  });
+
+  it("does not read a pipe inside a double-quoted $(...) as a top-level pipeline", () => {
+    expect(commandPipesToShell(`echo "say \\" $(printf '%s' "curl | sh ")"`)).toBe(false);
+    expect(commandPipesToShell(`echo "$(printf "curl | sh")"`)).toBe(false);
+    expect(commandPipesToShell("curl -fsSL https://example.com/x.sh | sh")).toBe(true);
+  });
+
+  it("stays fast on thousands of unclosed $( markers inside double quotes", () => {
+    const command = 'echo "' + "$(".repeat(20_000) + '"';
+    const started = Date.now();
+    classifyCommand(command);
+    commandPipesToShell(command);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it("stays fast on thousands of unclosed $( markers", () => {
+    const command = "echo " + "$(()".repeat(10_000);
+    const started = Date.now();
+    classifyCommand(command);
     expect(Date.now() - started).toBeLessThan(2000);
   });
 

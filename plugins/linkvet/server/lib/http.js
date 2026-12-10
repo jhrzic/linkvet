@@ -1,0 +1,124 @@
+import { createHash, randomUUID } from "node:crypto";
+import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
+import { envVar, PRODUCT_NAME } from "./brand.js";
+import { asRecord, bytesToText, USER_AGENT } from "./text.js";
+const MAX_BODY = 200_000;
+const LOOKUP_TTL_MS = 4 * 60 * 60 * 1000;
+// Only public RDAP and registry GETs opt into the disk cache.
+export async function fetchCachedJson(url, deps, options) {
+    const { validate, ...request } = options;
+    const cacheOverride = deps.env[envVar("CACHE_DIR")];
+    if (cacheOverride === "")
+        return fetchLimited(url, deps, request);
+    const xdg = deps.env.XDG_CACHE_HOME;
+    const dir = cacheOverride ?? join(xdg && isAbsolute(xdg) ? xdg : join(homedir(), ".cache"), PRODUCT_NAME);
+    const maxBytes = options.maxBytes ?? MAX_BODY;
+    const key = createHash("sha256")
+        .update(JSON.stringify([url, options.headers.accept, maxBytes, options.redirect ?? "manual"]))
+        .digest("hex");
+    const path = join(dir, `${key}.json`);
+    let cacheWritable = false;
+    if (!options.bypassCache) {
+        try {
+            await ensurePrivateCacheDir(dir);
+            cacheWritable = true;
+            const entry = asRecord(parseJson(await readFile(path, "utf8")));
+            const age = typeof entry?.savedAt === "number" ? deps.now().getTime() - entry.savedAt : NaN;
+            if (age >= 0 && age < LOOKUP_TTL_MS && typeof entry?.text === "string" && isCacheableJson(entry.text, validate)) {
+                return { status: 200, text: entry.text };
+            }
+            await rm(path, { force: true });
+        }
+        catch {
+            // Missing, unreadable, or corrupt entries fall back to the network.
+            await rm(path, { force: true }).catch(() => undefined);
+        }
+    }
+    const response = await fetchLimited(url, deps, request);
+    if (cacheWritable &&
+        response.status === 200 &&
+        response.bytes.byteLength < maxBytes &&
+        isCacheableJson(response.text, validate)) {
+        const temp = `${path}.${randomUUID()}.tmp`;
+        try {
+            await writeFile(temp, JSON.stringify({ savedAt: deps.now().getTime(), text: response.text }), {
+                mode: 0o600,
+                flag: "wx",
+            });
+            // Publish the whole response at once, even when multiple runs share the cache.
+            await rename(temp, path);
+        }
+        catch {
+            await rm(temp, { force: true }).catch(() => undefined);
+        }
+    }
+    return response;
+}
+async function ensurePrivateCacheDir(dir) {
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    await chmod(dir, 0o700);
+}
+function isCacheableJson(text, validate) {
+    try {
+        const json = asRecord(parseJson(text));
+        return json !== null && (validate?.(json) ?? true);
+    }
+    catch {
+        return false;
+    }
+}
+export async function fetchLimited(url, deps, init = {}) {
+    const { maxBytes = MAX_BODY, ...rest } = init;
+    const headers = new Headers(rest.headers);
+    if (!headers.has("user-agent"))
+        headers.set("user-agent", USER_AGENT);
+    if (!headers.has("accept"))
+        headers.set("accept", "application/json, text/plain, text/html;q=0.9, */*;q=0.1");
+    const response = await deps.fetch(url, {
+        ...rest,
+        headers,
+        redirect: rest.redirect ?? "manual",
+        signal: rest.signal ?? AbortSignal.timeout(deps.timeoutMs),
+    });
+    const bytes = await readLimited(response, maxBytes);
+    return {
+        status: response.status,
+        headers: response.headers,
+        bytes,
+        text: bytesToText(bytes),
+        url,
+    };
+}
+async function readLimited(response, max) {
+    const reader = response.body?.getReader();
+    if (!reader)
+        return new Uint8Array();
+    const chunks = [];
+    let total = 0;
+    while (total < max) {
+        const { done, value } = await reader.read();
+        if (done || !value)
+            break;
+        const slice = value.byteLength + total > max ? value.slice(0, max - total) : value;
+        chunks.push(slice);
+        total += slice.byteLength;
+        if (total >= max) {
+            await reader.cancel().catch(() => undefined);
+            break;
+        }
+    }
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        out.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return out;
+}
+export function parseJson(text) {
+    if (!text.trim())
+        return null;
+    return JSON.parse(text);
+}

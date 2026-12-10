@@ -41,6 +41,8 @@ After that run, `4d17f3e` changed only: the command classifier (a `$(…)` or ba
 
 Focused live run repeated at the final head `8543b8e` (after `1525cbf` closed three silent enforce-mode bypasses found in CodeRabbit's review; `8543b8e` itself changes one line of SECURITY-LIMITATIONS.md): **13 passed, 0 failed**, run by John on his Mac on 9 December 2026 01:33 UTC (Claude Code 2.1.301, Node 26.14.0, macOS Darwin 27.2.0 arm64); credential scan of the transcripts clean. Transcripts: `~/linkvet-plugin-validation-20261208-203300-QgM8` on John's Mac. The three bypass fixes are covered by unit and matrix tests, not by the focused commands. PR #67 squash-merged `8543b8e` (and all earlier commits on the branch) as `10729fe25065659c5f0f37359426ebb91cac3771` on main.
 
+The directory-readiness branch (PR #73) makes the plugin ignore `LINKVET_RULES_DIR`, so `missing-rules-blocks` now moves the installed plugin's rules folder aside instead, and `rules-env-ignored` is new. The focused run therefore reports 14 results: the three setup checks every run makes (`validate-plugin-strict`, `validate-marketplace`, `marketplace-install`) and 11 in `focused_checks` (10 before this change). It has not been run live on that branch yet.
+
 | Script check | What it shows |
 | --- | --- |
 | `audit-unsupported-reported` | With `audit_only=true`, `brew install --dry-run cowsay` runs, is not blocked, raises no approval request, and the transcript shows "ran unscanned" and `status: NOT_COVERED`. |
@@ -49,7 +51,8 @@ Focused live run repeated at the final head `8543b8e` (after `1525cbf` closed th
 | `strict-beats-audit-only` | `strict_mode=true` with `audit_only=true` still blocks `brew install`. |
 | `strict-beats-env-advisory`, `strict-beats-env-audit` | `LINKVET_HOOK_MODE=advisory` or `audit` does not weaken `strict_mode=true`. |
 | `invalid-policy-blocks`, `invalid-deadline-blocks` | `LINKVET_HOOK_MODE=enforc` and `LINKVET_HOOK_DEADLINE_MS=95000` block. |
-| `missing-rules-blocks` | `LINKVET_RULES_DIR` pointing at nothing blocks in strict with "rules could not be loaded". |
+| `rules-env-ignored` | `LINKVET_RULES_DIR` pointing at nothing is ignored; the plugin uses its shipped rules and `npm install lodash` runs. |
+| `missing-rules-blocks` | With the installed plugin's `server/rules` folder moved aside for one run, strict blocks with "rules could not be loaded". |
 | `mcp-check_link` | The MCP server still starts and answers. |
 
 After this run the branch changed the classifier (`6e62bc2`), then TLS/DNS cancellation and per-call rule loading (`7b01613`). The 20 checks above were not repeated for these; the unit and executable tests above cover them, and the focused live run exercises the hook end to end at the final head. The note on `6e62bc2` follows.

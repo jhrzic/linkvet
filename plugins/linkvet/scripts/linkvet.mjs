@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Entry point for the LinkVet plugin's PreToolUse hook (`linkvet.mjs hook`), its
-// MCP server (`linkvet.mjs mcp`), and the inspect skill's fallback
-// (`linkvet.mjs check <link>`). It runs the bundled runtime in ../server.
+// MCP server (`linkvet.mjs mcp`), and a manual one-off check
+// (`linkvet.mjs check <link>`). It runs the plugin runtime in ../server.
 //
 // This file always runs when loaded. It has no "am I the main module" check,
 // because such a check compares paths and fails silently when the plugin is
@@ -41,7 +41,7 @@ if (isHook) {
 }
 try {
   const here = dirname(fileURLToPath(import.meta.url));
-  const runtime = pathToFileURL(join(here, "..", "server", "lib", "linkvet.mjs")).href;
+  const runtime = pathToFileURL(join(here, "..", "server", "lib", "cli.js")).href;
   const { runCli } = await import(runtime);
   process.exitCode = await runCli(args);
   // A check cut off by the deadline can leave a socket or DNS lookup open,

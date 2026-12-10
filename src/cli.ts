@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// Must stay the first import: see zod-jitless.ts.
+import "./zod-jitless.js";
 import { parseArgs } from "node:util";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";

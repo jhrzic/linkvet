@@ -1,5 +1,7 @@
 import { PRODUCT_NAME } from "./brand.js";
-import { commandPipesToShell, packageArgs, shellWords } from "./parse.js";
+import { commandPipesToShell, packageArgs, shellWords, substitutionEnd, substitutionMatcher } from "./parse.js";
+
+export { substitutionEnd };
 
 /**
  * Split a command on unquoted `&&`, `||`, `&`, `;`, and newlines.
@@ -77,10 +79,23 @@ function splitShell(input: string, mode: "list" | "pipe"): string[] {
   let quote: "'" | '"' | null = null;
   let backtick = false;
   let depth = 0;
+  const matchSubstitution = substitutionMatcher(input);
   for (let i = 0; i < input.length; i += 1) {
     const char = input[i]!;
     const next = input[i + 1];
     if (quote) {
+      // Inside double quotes a backslash escapes the next character (POSIX: " \ $ ` and newline),
+      // so an escaped quote does not end the string.
+      if (quote === '"' && char === "\\" && i + 1 < input.length) {
+        i += 1;
+        continue;
+      }
+      // A `$(...)` inside double quotes has its own quoting; skip it whole.
+      if (quote === '"' && char === "$" && next === "(") {
+        const end = matchSubstitution(i + 2);
+        if (end >= 0) i = end;
+        continue;
+      }
       if (char === quote) quote = null;
       continue;
     }

@@ -28,23 +28,23 @@ Sources read on 8 December 2026: code.claude.com/docs/en/plugins/publish ("Submi
 | --- | --- |
 | `.claude-plugin/plugin.json` in the submitted folder | Pass |
 | One plugin per submission | Pass (the marketplace lists one) |
-| Every file a hook or MCP server runs is inside the plugin folder | Pass. Hook and MCP run `node ${CLAUDE_PLUGIN_ROOT}/scripts/linkvet.mjs`, which loads `../server/lib/linkvet.mjs`. |
+| Every file a hook or MCP server runs is inside the plugin folder | Pass. Hook and MCP run `node ${CLAUDE_PLUGIN_ROOT}/scripts/linkvet.mjs`, which loads `../server/lib/cli.js`. |
 | No symlinks, submodules, LFS, `.DS_Store` | Pass |
-| No `export-ignore` / `filter` in `.gitattributes` | Pass. The root `.gitattributes` sets only `linguist-generated` and `-diff` on the bundle. |
+| No `export-ignore` / `filter` in `.gitattributes` | Pass. The root `.gitattributes` sets only `linguist-generated` on `plugins/linkvet/server/**`. |
 | Name is lowercase, distinctive, not a reserved word | Pass |
 | README of 40+ words in the plugin folder | Pass (`plugins/linkvet/README.md`) |
 | License | Pass |
-| No launcher (`npx`, `uvx`) and no lockfile install | Pass. The runtime is bundled. |
+| No launcher (`npx`, `uvx`) and no lockfile install | Pass. The runtime and the dependency files it loads are committed under `server/`. |
 | No real credentials in files | Pass |
-| Does not read credentials from the user's environment | Pass. `scripts/linkvet.mjs` removes ambient tokens and keys; the only credential is the sensitive `github_token` setting. |
+| Does not read credentials from the user's environment | Pass. The plugin runtime is built without the threat-intel and LLM code and reads only `LINKVET_PLUGIN_GITHUB_TOKEN`, set from the sensitive `github_token` setting; `scripts/plugin-env.mjs` also removes ambient tokens and keys. `test/plugin-package.test.ts` fails if a credential name or those services' hosts appear in `server/`. |
 | `.mcp.json` valid; local server runs a plugin file with plain args | Pass |
 | `hooks/hooks.json` valid, standard event and type | Pass |
 | Skill front matter valid with a text `description` | Pass |
 | `claude plugin validate --strict` | Pass (see VALIDATION.md) |
-| Every non-image file under 256 KiB | **Held for a reviewer.** `server/lib/linkvet.mjs` is about 1.7 MB. It is unminified esbuild output of `src/` plus `@modelcontextprotocol/sdk`, `zod` and `yaml`. CI proves it matches source. |
+| Every non-image file under 256 KiB | Pass. `server/lib/` has one TypeScript-compiled module for each `src/` file the CLI loads and `server/node_modules/` the npm files the runtime loads, unchanged except the MCP SDK's `validation/ajv-provider.js`, which is replaced by a stand-in that rejects every input; the largest file is well under the limit, and `test/plugin-package.test.ts` enforces the 256 KiB and 512-file limits. CI proves `server/` matches a fresh build. |
 | Hook runs a non-shell file in a plugin subfolder | **Held for a reviewer** ("Scripts the validator couldn't follow"). Expected for a Node-based hook. |
 
-Two findings are expected to be **held for a reviewer**, which the checklist says is not a rejection. Neither is **Blocking**.
+One finding is expected to be **held for a reviewer**, which the checklist says is not a rejection. It is not **Blocking**. Command hooks, the local MCP server and executable scripts are allowed only from Anthropic Verified organisations; that approval is PENDING and has not been requested yet.
 
 ## Notes for the reviewer field
 

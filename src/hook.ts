@@ -155,7 +155,15 @@ export async function runHook(stdin: string, options: HookOptions = {}): Promise
     return finish(effect.deny ? 2 : 0);
   }
 
-  const coverage = classifyCommand(payload.command);
+  // A scanner failure (for example a stack overflow on pathological input) must not
+  // escape as exit 4, which Claude Code treats as non-blocking. Treat it as unscreened.
+  let coverage: ReturnType<typeof classifyCommand>;
+  try {
+    coverage = classifyCommand(payload.command);
+  } catch {
+    note(uncoveredAction(policy, payload.command));
+    return finish(reasons.length > 0 ? 2 : 0);
+  }
   for (const segment of coverage.uncovered) note(uncoveredAction(policy, segment));
   if (coverage.targets.length === 0) return finish(reasons.length > 0 ? 2 : 0);
   // Rules are read, validated and frozen once for every target of this call. A

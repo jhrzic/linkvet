@@ -194,18 +194,95 @@ function pipedInstallerUrls(command: string): string[] | null {
 const PIPED_SHELLS = new Set(["sh", "bash", "zsh"]);
 
 /**
+ * Index of the `)` that closes a `$(` command substitution whose body starts at `from`,
+ * or -1 when it is not closed. Quotes inside the body start fresh (POSIX), so a quote or
+ * `)` inside a quoted string in the body neither ends the body nor the surrounding string.
+ * Nested `$(`, `(`, single quotes, double quotes (with backslash escapes) and backslashes
+ * outside quotes are followed. Linear in the input length from `from`.
+ */
+export function substitutionEnd(input: string, from: number): number {
+  // One frame per open `$(`. Iterative, so deep nesting cannot overflow the call stack.
+  const frames: Array<{ depth: number; quote: "'" | '"' | null }> = [{ depth: 1, quote: null }];
+  for (let i = from; i < input.length; i += 1) {
+    const frame = frames[frames.length - 1]!;
+    const char = input[i]!;
+    if (frame.quote === "'") {
+      if (char === "'") frame.quote = null;
+      continue;
+    }
+    if (char === "\\" && i + 1 < input.length) {
+      i += 1;
+      continue;
+    }
+    if (frame.quote === '"') {
+      if (char === '"') frame.quote = null;
+      else if (char === "$" && input[i + 1] === "(") {
+        frames.push({ depth: 1, quote: null });
+        i += 1;
+      }
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      frame.quote = char;
+      continue;
+    }
+    if (char === "(") frame.depth += 1;
+    else if (char === ")") {
+      frame.depth -= 1;
+      if (frame.depth === 0) {
+        frames.pop();
+        if (frames.length === 0) return i;
+      }
+    }
+  }
+  return -1;
+}
+
+/**
+ * `substitutionEnd` for repeated calls on one input. Once an opener is unclosed, later calls
+ * return -1 without scanning, so a run of unclosed `$(` costs one scan in total, not one each.
+ * Bash rejects an unclosed `$(` as a syntax error, so treating the rest as unmatched only
+ * affects how the scanners skip text, not whether a command that runs is screened.
+ */
+export function substitutionMatcher(input: string): (from: number) => number {
+  let unclosed = false;
+  return (from) => {
+    if (unclosed) return -1;
+    const end = substitutionEnd(input, from);
+    if (end < 0) unclosed = true;
+    return end;
+  };
+}
+
+/**
  * True when curl or wget is piped to sh, bash, or zsh, including a path
  * (`/bin/sh`), bash's `|&`, and an optional sudo. Quoted text is ignored.
  * Linear in the command length.
  */
 export function commandPipesToShell(command: string): boolean {
   const lower = command.toLowerCase();
+  const matchSubstitution = substitutionMatcher(lower);
   let quote: "'" | '"' | null = null;
   let sawDownload = false;
   let sawShell = false;
   for (let i = 0; i < lower.length; i += 1) {
     const char = lower[i]!;
     if (quote) {
+      // Inside double quotes a backslash escapes the next character (POSIX: " \\ $ ` and newline),
+      // so an escaped quote does not end the string.
+      if (quote === '"' && char === "\\" && i + 1 < lower.length) {
+        i += 1;
+        continue;
+      }
+      // A `$(...)` inside double quotes has its own quoting; skip it whole so a quote in it
+      // does not end the outer string.
+      if (quote === '"' && char === "$" && lower[i + 1] === "(") {
+        const end = matchSubstitution(i + 2);
+        if (end >= 0) {
+          i = end;
+          continue;
+        }
+      }
       if (char === quote) quote = null;
       continue;
     }
@@ -275,6 +352,17 @@ export function shellWords(input: string): string[] {
   for (let i = 0; i < input.length; i += 1) {
     const char = input[i]!;
     if (quote) {
+      // Inside double quotes a backslash escapes only " \\ $ ` and newline; before any other
+      // character it stays literal. An escaped quote does not end the string.
+      if (quote === '"' && char === "\\" && i + 1 < input.length) {
+        const next = input[i + 1]!;
+        if (next === "\n") {
+          // Line continuation: both characters disappear.
+        } else if ('"\\$`'.includes(next)) current += next;
+        else current += char + next;
+        i += 1;
+        continue;
+      }
       if (char === quote) quote = null;
       else current += char;
       continue;

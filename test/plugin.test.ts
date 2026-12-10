@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +11,13 @@ import { AMBIENT_CREDENTIALS, cliArgs, failsClosed, hookArgs, pluginEnv, stricte
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const readJson = (path: string) => JSON.parse(readFileSync(join(root, path), "utf8"));
 const entryScript = join(root, "plugins", "linkvet", "scripts", "linkvet.mjs");
+
+/** Copies the plugin outside the repository, so Node cannot resolve a dependency from the repository's node_modules. */
+function isolatedPlugin(): string {
+  const dir = mkdtempSync(join(tmpdir(), "linkvet-plugin-"));
+  cpSync(join(root, "plugins", "linkvet"), dir, { recursive: true });
+  return dir;
+}
 
 function runPluginHook(payload: unknown, env: Record<string, string> = {}, script = entryScript, nodeArgs: string[] = []) {
   const clean: Record<string, string | undefined> = { ...process.env };
@@ -93,10 +100,8 @@ describe("plugin credentials", () => {
     const env: Record<string, string> = Object.fromEntries(AMBIENT_CREDENTIALS.map((key: string) => [key, "ambient"]));
     env.CLAUDE_PLUGIN_OPTION_GITHUB_TOKEN = "from-plugin";
     pluginEnv(env);
-    for (const key of AMBIENT_CREDENTIALS) {
-      if (key !== "GITHUB_TOKEN") expect(env[key]).toBeUndefined();
-    }
-    expect(env.GITHUB_TOKEN).toBe("from-plugin");
+    for (const key of AMBIENT_CREDENTIALS) expect(env[key]).toBeUndefined();
+    expect(env.LINKVET_PLUGIN_GITHUB_TOKEN).toBe("from-plugin");
     expect(env.LINKVET_DISABLE_INTEL).toBe("1");
   });
 
@@ -117,7 +122,17 @@ describe("plugin credentials", () => {
     }
     const env: Record<string, string> = { LINKVET_PLUGIN_GITHUB_TOKEN: "from-setting" };
     pluginEnv(env, "mcp");
-    expect(env.GITHUB_TOKEN).toBe("from-setting");
+    expect(env.LINKVET_PLUGIN_GITHUB_TOKEN).toBe("from-setting");
+    expect(env.GITHUB_TOKEN).toBeUndefined();
+  });
+
+  it("keeps the lookup cache in the plugin's data folder unless LINKVET_CACHE_DIR is set", () => {
+    const data = join(tmpdir(), "plugin-data");
+    expect(pluginEnv({ CLAUDE_PLUGIN_DATA: data }).LINKVET_CACHE_DIR).toBe(join(data, "cache"));
+    expect(pluginEnv({ CLAUDE_PLUGIN_DATA: data, LINKVET_CACHE_DIR: "" }).LINKVET_CACHE_DIR).toBe("");
+    expect(pluginEnv({ CLAUDE_PLUGIN_DATA: data, LINKVET_CACHE_DIR: "/elsewhere" }).LINKVET_CACHE_DIR).toBe("/elsewhere");
+    expect(pluginEnv({}).LINKVET_CACHE_DIR).toBeUndefined();
+    expect(pluginEnv({ CLAUDE_PLUGIN_DATA: "${CLAUDE_PLUGIN_DATA}" }).LINKVET_CACHE_DIR).toBeUndefined();
   });
 
   it("only runs the hook, mcp, and single-target check subcommands", () => {
@@ -197,14 +212,29 @@ describe("plugin hook process: rules and cancellation (bundled runtime, no netwo
   });
 
   it("blocks in strict mode when the rules cannot be loaded, and warns in advisory", () => {
-    const missing = join(tmpdir(), "linkvet-no-rules-here");
-    const strict = runPluginHook(install, { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true", LINKVET_RULES_DIR: missing });
-    expect(strict.status).toBe(2);
-    expect(strict.stderr).toContain("The rules could not be loaded");
-    expect(strict.stderr).toContain("status: SCAN_FAILED");
-    const advisory = runPluginHook(install, { LINKVET_RULES_DIR: missing });
-    expect(advisory.status).toBe(0);
-    expect(JSON.parse(advisory.stdout).systemMessage).toContain("The rules could not be loaded");
+    const copy = isolatedPlugin();
+    try {
+      rmSync(join(copy, "server", "rules"), { recursive: true, force: true });
+      const script = join(copy, "scripts", "linkvet.mjs");
+      const strict = runPluginHook(install, { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" }, script);
+      expect(strict.status).toBe(2);
+      expect(strict.stderr).toContain("The rules could not be loaded");
+      expect(strict.stderr).toContain("status: SCAN_FAILED");
+      const advisory = runPluginHook(install, {}, script);
+      expect(advisory.status).toBe(0);
+      expect(JSON.parse(advisory.stdout).systemMessage).toContain("The rules could not be loaded");
+    } finally {
+      rmSync(copy, { recursive: true, force: true });
+    }
+  });
+
+  it("always uses its shipped rules and ignores LINKVET_RULES_DIR", () => {
+    // DNS never answers, so the check ends at the deadline without a network call. If the
+    // environment could replace the rules, the missing folder would be reported first.
+    const result = runPluginHook(install, { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true", LINKVET_RULES_DIR: join(tmpdir(), "linkvet-no-rules-here"), LINKVET_HOOK_DEADLINE_MS: "300" }, entryScript, ["--import", hangDns]);
+    expect(result.status).toBe(2);
+    expect(result.stderr).not.toContain("The rules could not be loaded");
+    expect(result.stderr).toContain("status: SCAN_FAILED");
   });
 
   for (const [label, env, code] of [
@@ -342,7 +372,7 @@ describe("bundled CLI", () => {
     const dir = mkdtempSync(join(tmpdir(), "linkvet-bin-link-"));
     try {
       const bin = join(dir, "linkvet");
-      symlinkSync(join(root, "plugins", "linkvet", "server", "lib", "linkvet.mjs"), bin);
+      symlinkSync(join(root, "plugins", "linkvet", "server", "lib", "cli.js"), bin);
       const result = spawnSync(process.execPath, [bin, "--version"], { encoding: "utf8" });
       expect(result.status).toBe(0);
       expect(result.stdout.trim()).toBe(readJson("package.json").version);
