@@ -995,21 +995,27 @@ function wrappedBodies(input, open, close) {
  */
 function activeSubstitutionBodies(input) {
     const bodies = [];
-    let single = false;
+    // Track both quote kinds: an apostrophe inside double quotes is literal and must not hide a
+    // later `$(` that the shell runs.
+    let quote = null;
     let matcher = true;
     for (let i = 0; i < input.length; i += 1) {
         const char = input[i];
-        if (single) {
+        if (quote === "'") {
             if (char === "'")
-                single = false;
+                quote = null;
             continue;
         }
         if (char === "\\") {
             i += 1;
             continue;
         }
-        if (char === "'") {
-            single = true;
+        if (quote === '"' && char === '"') {
+            quote = null;
+            continue;
+        }
+        if (quote === null && (char === "'" || char === '"')) {
+            quote = char;
             continue;
         }
         if (char !== "$" || input[i + 1] !== "(")

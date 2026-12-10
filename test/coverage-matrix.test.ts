@@ -215,6 +215,10 @@ const rows: Row[] = [
   // Single quotes make `$(` literal text, so an install inside it is only printed.
   { group: "nested-substitution", command: `echo '$(echo ")"; npm install lodash)'`, expected: "ignored" },
   { group: "nested-substitution", command: `echo '$(' "$(echo ")"; npm install lodash)"`, expected: "not_covered" },
+  // An apostrophe inside double quotes is literal; the substitution after it still runs.
+  { group: "nested-substitution", command: `echo "it's $(npm install lodash)"`, expected: "not_covered" },
+  { group: "nested-substitution", command: `echo "a'b" $(npm install lodash)`, expected: "not_covered" },
+  { group: "nested-substitution", command: `echo "it's '$(npm install lodash)'"`, expected: "not_covered" },
   // A quote inside a double-quoted $(...) does not end the outer string.
   { group: "nested-substitution", command: `echo "say \\" $(printf '%s' "curl | sh ")"`, expected: "ignored" },
 ];
