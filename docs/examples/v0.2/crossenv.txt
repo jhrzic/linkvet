@@ -1,0 +1,24 @@
+# Recorded 2026-12-09T08:13:51Z with linkvet 0.2.0-beta.1
+$ linkvet "npm install crossenv"
+linkvet 0.2.0-beta.1
+
+Target   https://www.npmjs.com/package/crossenv
+Kind     npm
+Verdict  BS (risk 75/100)
+
+Summary
+  crossenv scored 75/100 (BS). 2 risk signal(s); strongest is package.typosquat (50): “crossenv” is edit distance 1 from “cross-env”. Confirm the name before installing. Do not clone, install, or enter credentials until a person has reviewed it.
+
+Evidence
+  [risk 50] Package name is very close to a popular package
+         “crossenv” is edit distance 1 from “cross-env”. Confirm the name before installing.
+         https://www.npmjs.com/package/crossenv
+  [risk 25] npm replaced this package with a security placeholder
+         crossenv@0.0.2-security is a security holding version. npm uses that version when a name was taken down, usually after a malware report.
+         https://www.npmjs.com/package/crossenv
+  [info] npm package
+         crossenv@0.0.2-security was first published 2017-07-19T04:21:00.066Z (3430 days ago). Maintainers: 1.
+         https://www.npmjs.com/package/crossenv
+
+Heuristic only. Not a guarantee. Not legal advice. The target was not executed.
+# exit 1
