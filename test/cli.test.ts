@@ -71,6 +71,7 @@ describe("hook", () => {
     });
     expect(code).toBe(2);
     expect(errors.join("")).toContain("could not be screened");
+    expect(errors.join("").length).toBeLessThan(1000);
   });
 
   it.each(payloads)("$name blocks a high-risk clone and allows unrelated commands", async ({ payload }) => {

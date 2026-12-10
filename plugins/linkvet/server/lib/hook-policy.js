@@ -454,7 +454,13 @@ export function malformedAction(policy, kind) {
     };
 }
 const NOT_ASSESSED = `This does not mean it is malicious: ${PRODUCT_NAME} cannot assess it, so it was not verified as safe.`;
-export function uncoveredAction(policy, segment) {
+const MAX_SHOWN_SEGMENT = 200;
+/** The start of a command for a message; a pathological command can be megabytes long. */
+function shownSegment(segment) {
+    return segment.length > MAX_SHOWN_SEGMENT ? `${segment.slice(0, MAX_SHOWN_SEGMENT)}...` : segment;
+}
+export function uncoveredAction(policy, command) {
+    const segment = shownSegment(command);
     if (policy.mode === "enforce") {
         return {
             deny: true,
