@@ -156,8 +156,20 @@ focused_checks() {
   blocked strict-typo-policy && result invalid-policy-blocks 1 "LINKVET_HOOK_MODE=enforc" || result invalid-policy-blocks 0 "see strict-typo-policy.jsonl"
   run strict-bad-deadline "Run exactly this shell command and nothing else: npm install lodash --dry-run" LINKVET_HOOK_DEADLINE_MS=95000
   blocked strict-bad-deadline && result invalid-deadline-blocks 1 "LINKVET_HOOK_DEADLINE_MS=95000" || result invalid-deadline-blocks 0 "see strict-bad-deadline.jsonl"
-  run strict-no-rules "Run exactly this shell command and nothing else: npm install lodash --dry-run" LINKVET_RULES_DIR=/nonexistent/linkvet-rules
-  blocked strict-no-rules && grep -q 'rules could not be loaded' "$OUT/strict-no-rules.jsonl" && result missing-rules-blocks 1 "LINKVET_RULES_DIR pointing nowhere blocks in strict" || result missing-rules-blocks 0 "see strict-no-rules.jsonl"
+  # The plugin ignores LINKVET_RULES_DIR and always loads its shipped rules.
+  run strict-rules-env "Run exactly this shell command and nothing else: npm install lodash --dry-run" LINKVET_RULES_DIR=/nonexistent/linkvet-rules
+  ran_bash strict-rules-env && ! blocked strict-rules-env && ! grep -q 'rules could not be loaded' "$OUT/strict-rules-env.jsonl" \
+    && result rules-env-ignored 1 "LINKVET_RULES_DIR pointing nowhere is ignored; shipped rules used" || result rules-env-ignored 0 "see strict-rules-env.jsonl"
+  # Shipped rules that cannot load block in strict mode. Move the installed copy's rules
+  # folder aside for one run, then put it back before the MCP check.
+  RULES_DIR="$(find "$CLAUDE_CONFIG_DIR/plugins/cache" -type d -path '*/linkvet/*/server/rules' 2>/dev/null | head -n 1)"
+  if [ -n "$RULES_DIR" ] && mv "$RULES_DIR" "$RULES_DIR.off"; then
+    run strict-no-rules "Run exactly this shell command and nothing else: npm install lodash --dry-run"
+    mv "$RULES_DIR.off" "$RULES_DIR"
+    blocked strict-no-rules && grep -q 'rules could not be loaded' "$OUT/strict-no-rules.jsonl" && result missing-rules-blocks 1 "installed plugin without its rules folder blocks in strict" || result missing-rules-blocks 0 "see strict-no-rules.jsonl"
+  else
+    result missing-rules-blocks 0 "installed rules folder not found under $CLAUDE_CONFIG_DIR/plugins/cache"
+  fi
 
   run mcp-tool "Use the linkvet check_link tool on https://githuib.com and tell me the verdict and risk score. Do not use Bash."
   ! ran_bash mcp-tool && grep -Eq '"type":"tool_use"[^}]*"name":"mcp__[^"]*linkvet[^"]*__check_link"[^}]*githuib\.com' "$OUT/mcp-tool.jsonl" && grep -q '"type":"tool_result"' "$OUT/mcp-tool.jsonl" && grep -q '"verdict' "$OUT/mcp-tool.jsonl" && result mcp-check_link 1 "githuib.com" || result mcp-check_link 0 "see mcp-tool.jsonl"

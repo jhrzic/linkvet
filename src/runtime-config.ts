@@ -7,7 +7,7 @@ import { envVar } from "./brand.js";
 /** How the user supplies a GitHub token, for messages. */
 export const TOKEN_SETTING_HINT = "GITHUB_TOKEN";
 
-/** The GitHub token LinkVet sends to api.github.com, if any. */
+/** The GitHub token sent to api.github.com, if any. */
 export function githubToken(env: NodeJS.ProcessEnv): string | undefined {
   return env.GITHUB_TOKEN || env.GH_TOKEN || undefined;
 }

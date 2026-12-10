@@ -1,5 +1,7 @@
 import { PRODUCT_NAME } from "./brand.js";
-import { commandPipesToShell, packageArgs, shellWords } from "./parse.js";
+import { commandPipesToShell, packageArgs, shellWords, substitutionEnd } from "./parse.js";
+
+export { substitutionEnd };
 
 /**
  * Split a command on unquoted `&&`, `||`, `&`, `;`, and newlines.
@@ -64,51 +66,6 @@ function shellSpec(spec: string): string {
   if (/^[A-Za-z0-9._~@/=:+-]+$/.test(spec)) return spec;
   if (!spec.includes("'")) return `'${spec}'`;
   return `"${spec.replace(/["\\]/g, "\\$1")}"`;
-}
-
-/**
- * Index of the `)` that closes a `$(` command substitution whose body starts at `from`,
- * or -1 when it is not closed. Quotes inside the body start fresh (POSIX), so a quote or
- * `)` inside a quoted string in the body neither ends the body nor the surrounding string.
- * Nested `$(`, `(`, single quotes, double quotes (with backslash escapes) and backslashes
- * outside quotes are followed. Linear in the input length.
- */
-export function substitutionEnd(input: string, from: number): number {
-  // One frame per open `$(`. Iterative, so deep nesting cannot overflow the call stack.
-  const frames: Array<{ depth: number; quote: "'" | '"' | null }> = [{ depth: 1, quote: null }];
-  for (let i = from; i < input.length; i += 1) {
-    const frame = frames[frames.length - 1]!;
-    const char = input[i]!;
-    if (frame.quote === "'") {
-      if (char === "'") frame.quote = null;
-      continue;
-    }
-    if (char === "\\" && i + 1 < input.length) {
-      i += 1;
-      continue;
-    }
-    if (frame.quote === '"') {
-      if (char === '"') frame.quote = null;
-      else if (char === "$" && input[i + 1] === "(") {
-        frames.push({ depth: 1, quote: null });
-        i += 1;
-      }
-      continue;
-    }
-    if (char === "'" || char === '"') {
-      frame.quote = char;
-      continue;
-    }
-    if (char === "(") frame.depth += 1;
-    else if (char === ")") {
-      frame.depth -= 1;
-      if (frame.depth === 0) {
-        frames.pop();
-        if (frames.length === 0) return i;
-      }
-    }
-  }
-  return -1;
 }
 
 /**

@@ -130,7 +130,7 @@ Known false positives. These fail closed (strict blocks, advisory asks) where a 
 
 Future support for package managers is designed in [ADAPTERS.md](ADAPTERS.md).
 
-Settings that come from the hook's environment: `LINKVET_HOOK_MODE` can only make the hook stricter than the plugin setting, and an invalid value blocks. `LINKVET_RULES_DIR` replaces the shipped rules. A missing or empty folder blocks in strict mode, but a folder with fewer or weaker rules is accepted, so whoever controls the environment Claude Code gives hooks can reduce what the rules detect. The built-in checks (registry, repository, URL and lookalike signals) do not depend on it.
+Settings that come from the hook's environment: `LINKVET_HOOK_MODE` can only make the hook stricter than the plugin setting, and an invalid value blocks. The plugin ignores `LINKVET_RULES_DIR` and always loads the rules shipped in its own `server/rules` folder; if those cannot be loaded, strict mode blocks. The npm CLI still honors `LINKVET_RULES_DIR`: there a missing or empty folder blocks in strict mode, but a folder with fewer or weaker rules is accepted, so whoever controls that environment can reduce what the rules detect. The built-in checks (registry, repository, URL and lookalike signals) do not depend on it.
 
 Coverage is not measured against the accuracy benchmark in `bench/`; that benchmark scores verdicts, not shell parsing, and was not changed here.
 

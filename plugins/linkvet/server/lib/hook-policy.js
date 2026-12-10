@@ -968,6 +968,8 @@ function parenBodies(input) {
 }
 /** Linear scan. A quantified match of `$(...)` is polynomial on a long run of `$(`. */
 function wrappedBodies(input, open, close) {
+    if (open === "$(")
+        return activeSubstitutionBodies(input);
     const bodies = [];
     let from = 0;
     while (from < input.length) {
@@ -975,15 +977,55 @@ function wrappedBodies(input, open, close) {
         if (start < 0)
             break;
         const bodyStart = start + open.length;
-        // `$(` bodies can hold quoted `)`; find the real end. Backticks keep the plain search.
-        const matched = open === "$(" ? substitutionEnd(input, bodyStart) : -1;
-        const end = matched >= 0 ? matched : input.indexOf(close, bodyStart);
+        const end = input.indexOf(close, bodyStart);
         if (end < 0)
             break;
         const body = input.slice(bodyStart, end);
         if (body.trim())
             bodies.push(body);
         from = end + close.length;
+    }
+    return bodies;
+}
+/**
+ * Bodies of `$(...)` that the shell runs: unquoted or inside double quotes, not inside single
+ * quotes. Each body is matched with its own quoting, so a quoted `)` does not end it. Once one
+ * opener has no matching `)` the rest fall back to the next `)`, so unclosed openers cost one
+ * scan in total rather than one each.
+ */
+function activeSubstitutionBodies(input) {
+    const bodies = [];
+    let single = false;
+    let matcher = true;
+    for (let i = 0; i < input.length; i += 1) {
+        const char = input[i];
+        if (single) {
+            if (char === "'")
+                single = false;
+            continue;
+        }
+        if (char === "\\") {
+            i += 1;
+            continue;
+        }
+        if (char === "'") {
+            single = true;
+            continue;
+        }
+        if (char !== "$" || input[i + 1] !== "(")
+            continue;
+        const bodyStart = i + 2;
+        let end = matcher ? substitutionEnd(input, bodyStart) : -1;
+        if (end < 0) {
+            matcher = false;
+            end = input.indexOf(")", bodyStart);
+        }
+        if (end < 0)
+            break;
+        const body = input.slice(bodyStart, end);
+        if (body.trim())
+            bodies.push(body);
+        i = end;
     }
     return bodies;
 }
