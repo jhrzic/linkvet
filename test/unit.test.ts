@@ -139,6 +139,14 @@ describe("shell extraction", () => {
     expect(extractTargetsFromShell("npx cowsay --package=notthis")).toEqual(["npx cowsay"]);
     expect(extractTargetsFromShell("pnpx --package=evilpkg cowsay")).toEqual(["npx evilpkg"]);
     expect(extractTargetsFromShell("npx -c 'npm i evilpkg'")).toEqual([]);
+    // A -p package is still screened when -c is present (the policy reports the -c separately).
+    expect(extractTargetsFromShell("npx -p evilpkg -c 'true'")).toEqual(["npx evilpkg"]);
+    // npm options that take a value do not hide -p or the command name.
+    expect(extractTargetsFromShell("npx --loglevel silent -p evilpkg cowsay")).toEqual(["npx evilpkg"]);
+    expect(extractTargetsFromShell("npx --cache /tmp/x cowsay")).toEqual(["npx cowsay"]);
+    expect(extractTargetsFromShell("npx --registry https://r.example -y evilpkg")).toEqual(["npx evilpkg"]);
+    // A given -p never falls back to screening the bin name.
+    expect(extractTargetsFromShell("npx -p linkvet cowsay")).toEqual([]);
   });
 
   it("checks python -m pip and ignores text after a pipe or redirect", () => {

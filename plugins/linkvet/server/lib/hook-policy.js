@@ -72,7 +72,7 @@ export function classifyCommand(command) {
             targets.push(...found);
     }
     for (const segment of segments) {
-        if (segmentHasUncoveredInstall(segment))
+        if (segmentHasUncoveredInstall(segment) || pipeStages(segment).some(runsNpxCall))
             uncovered.push(segment);
     }
     for (const segment of downloadThenRun(segments)) {
@@ -353,6 +353,12 @@ function normalizePath(path) {
  * one operator (bash's `2>&1 |`); the `&` is not part of the next command.
  * Redirects such as `2>&1` stay on their command.
  */
+/** `npx -c '<command>'` runs a shell command the hook does not screen, even when `-p` packages are screened. */
+function runsNpxCall(segment) {
+    const words = stripWrappers(shellWords(segment));
+    const base = binBase(words[0] ?? "");
+    return (base === "npx" || base === "pnpx") && npxCallsCommand(words.slice(1));
+}
 function segmentHasUncoveredInstall(segment) {
     const extracted = extractTargetsFromShell(segment);
     if (extracted.length === 0 && hidesInstall(segment, 0))
