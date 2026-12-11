@@ -293,4 +293,4 @@ New here? See [CONTRIBUTING.md](CONTRIBUTING.md) and [good first issues](https:/
 
 ## License
 
-MIT. © 2026 Synthos Inc. All rights reserved. Linkvet™ is a product of Synthos Inc.
+MIT. © 2026 Synthos, Inc. All rights reserved. Linkvet™ is a product of Synthos, Inc.
