@@ -8,6 +8,7 @@
 - The copyright notice in LICENSE, the README and the site footer is now "© 2026 Synthos Inc. All rights reserved. Linkvet™ is a product of Synthos Inc." The MIT license terms are unchanged. `netlify.toml` builds the site for https://linkvet.xyz on Netlify.
 
 - The homepage in `package.json`, the plugin manifest and the marketplace entry is now https://linkvet.xyz. npm shows the new homepage from the next publish.
+- Docs treat https://linkvet.xyz as the live site. The README no longer says HTTPS is unfinished, and it no longer says to wait until the npm package is published. `brand.json` has `site`, and the exported `SITE_URL` reads it (GitHub Pages remains the fallback when `site` is absent). The README also shows the `checkLink` library export, and it says what an optional intel or model call sends. The copy of `linkvet@0.2.0-beta.1` on npm still lists the GitHub Pages URL as its homepage until the next publish.
 
 - The project site is rewritten for v0.2: supply-chain focus, a recorded Claude Code hook block (`docs/examples/hook-crossenv.txt`) and 0.2.0-beta.1 transcripts in `docs/examples/v0.2/`, what LinkVet does and does not check, install paths, security limitations, and docs and support links. It adds Open Graph and Twitter card tags with a 1200×630 image, a canonical URL, JSON-LD, a favicon, `sitemap.xml`, `robots.txt` when served from a host root, and a Content-Security-Policy meta tag, and it no longer loads Google Fonts. `SITE_URL` overrides the site's absolute URL at build time. `SECURITY.md` lists 0.2.x as the supported line.
 
