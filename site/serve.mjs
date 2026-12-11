@@ -10,8 +10,10 @@ const types = { ".html": "text/html; charset=utf-8", ".png": "image/png", ".css"
 
 createServer((req, res) => {
   const url = new URL(req.url || "/", "http://127.0.0.1");
-  const requested = url.pathname === "/" ? "/index.html" : url.pathname;
-  const file = path.normalize(path.join(root, requested));
+  // Serve a directory's index.html, as the production host does for /privacy/.
+  const requested = url.pathname.endsWith("/") ? `${url.pathname}index.html` : url.pathname;
+  let file = path.normalize(path.join(root, requested));
+  if (file.startsWith(root) && existsSync(file) && statSync(file).isDirectory()) file = path.join(file, "index.html");
   if (!file.startsWith(root) || !existsSync(file) || !statSync(file).isFile()) {
     res.writeHead(404, { "content-type": "text/plain" });
     res.end("Not found");
