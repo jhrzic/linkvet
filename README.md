@@ -281,4 +281,4 @@ New here? See [CONTRIBUTING.md](CONTRIBUTING.md) and [good first issues](https:/
 
 ## License
 
-MIT. © 2026 Synthos Inc. All rights reserved. Linkvet™ is a product of Synthos Inc.
+MIT. Copyright (c) 2026 Synthos, Inc. See [LICENSE](LICENSE). The name and logo are covered by [TRADEMARKS.md](TRADEMARKS.md), not by the MIT license.
