@@ -12,6 +12,9 @@ Nothing in this report was submitted to the directory. **Validate** in the devel
 | `main @ 73ab5b2` | `plugins/linkvet` | 5 | 9 | 11 | 4 of 7 |
 | `claude/project-thread-nhf26o @ 907f3d6` | `plugins/linkvet` | 5 | 6 | 6 | 4 of 7 |
 | `claude/project-thread-nhf26o @ d57281c` | `plugins/linkvet` | **4** | **6** | **6** | **5 of 7** |
+| `main @ 4222e49` (PR #75 merged) | `plugins/linkvet` | 5 | 6 | 6 | 5 of 7 |
+
+On `4222e49` one new blocking finding appeared, "Command reaches above the plugin folder" (`..` in `scripts/node-guard.sh`). It came from the review fix that let the guard be run by hand from inside `scripts/` (`root=..`). That case is removed: run from there, the guard now counts the runtime as missing, as it does for any unrecognised path. The other findings match `d57281c`.
 
 What is left on `d57281c`:
 

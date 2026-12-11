@@ -25,14 +25,14 @@ event="${1:-}"
 #
 # Claude Code exports CLAUDE_PLUGIN_ROOT to hooks. When it is unset (for example
 # when the script is run by hand), the root is taken from the script's own path,
-# matched against fixed names only. Any other path leaves the root empty, and the
-# runtime then counts as missing (strict mode blocks; it never fails open).
+# matched against fixed names only. Any other path (including a run from inside
+# scripts/, which would need a path above this folder) leaves the root empty, and
+# the runtime then counts as missing (strict mode blocks; it never fails open).
 root="${CLAUDE_PLUGIN_ROOT:-}"
 if test -z "$root"; then
   case "$0" in
     */scripts/node-guard.sh) root="${0%/scripts/node-guard.sh}" ;;
     scripts/node-guard.sh) root=. ;;
-    node-guard.sh) root=.. ;;
   esac
   test -n "$root" || root=/nonexistent-linkvet-root
 fi
