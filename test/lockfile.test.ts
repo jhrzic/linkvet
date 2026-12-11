@@ -167,7 +167,7 @@ describe("GitHub lockfile audit", () => {
     expect(report.facts.lockfileNamesChecked).toBe(2);
     expect(report.facts.lockfileTyposquats).toBe(0);
     expectNoTarballs(urls);
-    expect(urls.some((url) => url.endsWith("/package-lock.json"))).toBe(true);
+    expect(urls.some((url) => isRawFile(url, "/package-lock.json"))).toBe(true);
   });
 
   it("flags a typosquat in package-lock.json once, without scanning the file as text", async () => {
@@ -216,8 +216,8 @@ describe("GitHub lockfile audit", () => {
     }));
     expect(report.signals.map((signal) => signal.id)).not.toContain("lockfile.typosquat");
     expect(report.evidence.find((item) => item.id === "github.lockfile-audited")?.detail).toContain("npm-shrinkwrap.json");
-    expect(urls.filter((url) => url.includes("raw.githubusercontent.com") && url.endsWith("/package-lock.json"))).toEqual([]);
-    expect(urls.some((url) => url.endsWith("/npm-shrinkwrap.json"))).toBe(true);
+    expect(urls.filter((url) => isRawFile(url, "/package-lock.json"))).toEqual([]);
+    expect(urls.some((url) => isRawFile(url, "/npm-shrinkwrap.json"))).toBe(true);
     expectNoTarballs(urls);
   });
 
@@ -242,7 +242,7 @@ describe("GitHub lockfile audit", () => {
 
     const oversized = await check(lockRepo({}, [{ path: "package-lock.json", size: 1_600_000 }]));
     expect(oversized.report.notes.join("\n")).toMatch(/package-lock\.json is larger than 1\.5 MB/);
-    expect(oversized.urls.some((url) => url.includes("raw.githubusercontent.com") && url.endsWith("/package-lock.json"))).toBe(false);
+    expect(oversized.urls.some((url) => isRawFile(url, "/package-lock.json"))).toBe(false);
 
     const missingFile = await check(lockRepo({}, [{ path: "package-lock.json", size: 100 }]));
     expect(missingFile.report.notes.join("\n")).toMatch(/package-lock\.json could not be read/);
@@ -260,7 +260,7 @@ describe("GitHub lockfile audit", () => {
     const { report, urls } = await check(lockRepo(files));
     expect(report.signals.map((signal) => signal.id)).not.toContain("lockfile.typosquat");
     expect(report.notes.join("\n")).toMatch(/1 more package lockfile was not checked/);
-    expect(urls.some((url) => url.endsWith("/a/c/package-lock.json"))).toBe(false);
+    expect(urls.some((url) => isRawFile(url, "/a/c/package-lock.json"))).toBe(false);
     expect(report.facts.lockfileTyposquats).toBe(0);
   });
 
@@ -386,8 +386,16 @@ async function check(fixture: GithubFixture): Promise<{ report: Awaited<ReturnTy
   return { report, urls };
 }
 
+function isRawFile(url: string, suffix: string): boolean {
+  const parsed = new URL(url);
+  return parsed.hostname === "raw.githubusercontent.com" && parsed.pathname.endsWith(suffix);
+}
+
 function expectNoTarballs(urls: string[]): void {
-  const fetched = urls.filter((url) => url.includes("registry.npmjs.org") || url.includes(".tgz"));
+  const fetched = urls.filter((url) => {
+    const parsed = new URL(url);
+    return parsed.hostname === "registry.npmjs.org" || parsed.pathname.endsWith(".tgz");
+  });
   expect(fetched).toEqual([]);
 }
 
