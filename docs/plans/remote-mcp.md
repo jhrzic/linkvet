@@ -27,12 +27,12 @@ Not in the first version: `--report` evidence packets (they write files), batch 
 
 ## Hosting
 
-Recommendation: a single small container on Fly.io or Cloud Run, scaled to zero, behind the linkvet.xyz domain on a subdomain such as `mcp.linkvet.xyz`.
+Decision: Fly.io. One Fly Machine, scaled to zero with `auto_stop` and `auto_start`, behind the linkvet.xyz domain on a subdomain such as `mcp.linkvet.xyz`. Billing is usage-based. Nothing is deployed until John approves the release.
 
-- The server is stateless apart from a small in-memory cache. Node 22, one instance is enough to start.
-- Netlify Functions are the other candidate, since the site is already there. They suit short requests, but a GitHub check can take several seconds and makes many calls. A container avoids that timeout and lets the pinned-fetch SSRF code run as it does locally.
+- The server is stateless apart from a small in-memory cache. Node 22, one machine is enough to start.
+- Netlify Functions were considered, since the site is already there. They suit short requests, but a GitHub check can take several seconds and makes many calls. A Fly Machine avoids that timeout and lets the pinned-fetch SSRF code run as it does locally.
 - Streamable HTTP, stateless mode, JSON responses. No sessions, no stored user data.
-- Outbound calls use the existing `src/ssrf.ts` and `src/pinned-fetch.ts` path. The container also gets an egress rule that blocks private and metadata ranges, so a bug in the code cannot reach them.
+- Outbound calls use the existing `src/ssrf.ts` and `src/pinned-fetch.ts` path. The machine also gets an egress rule that blocks private and metadata ranges, so a bug in the code cannot reach them.
 - Secrets: one server-side GitHub token, to raise the API rate limit. No intel or model keys in the first version, so no URL is sent to a third party on a caller's behalf.
 
 ## Rate limits and abuse controls
@@ -62,13 +62,12 @@ Anything that is not the stateless link check stays private, including its data 
 1. Annotations on the local `check_link`, and a test that every registered tool has `readOnlyHint: true`.
 2. Remote entry point with Streamable HTTP and the `about` tool, tested offline through `Deps`.
 3. Limits, cache, deadline and kill switch, with tests for each.
-4. Container, egress rule and deploy to a staging subdomain.
+4. Fly Machine config (`auto_stop` / `auto_start`) and an egress rule. No deploy until John approves the release.
 5. Privacy page update, README and site text, then the directory submission.
 
 Estimate: two to four days of work, mostly steps 3 and 4.
 
 ## Open questions for John
 
-- Fly.io or Cloud Run, and which account owns it.
 - Whether the directory needs OAuth for a keyless server.
 - Whether the hosted server may use a project GitHub token.
