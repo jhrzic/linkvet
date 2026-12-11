@@ -1051,7 +1051,7 @@ const PM_VALUE_OPTIONS = new Set([
     "--workspace",
 ]);
 /** `docker` and `podman` global options that take the next word as their value. */
-const CONTAINER_VALUE_OPTIONS = new Set(["--context", "-c", "--host", "-H", "--config", "--log-level", "-l", "--tlscacert", "--tlscert", "--tlskey", "--connection", "--url", "--identity", "--root", "--runroot", "--storage-driver"]);
+const CONTAINER_VALUE_OPTIONS = new Set(["--context", "-c", "--host", "-H", "--config", "--log-level", "-l", "--tlscacert", "--tlscert", "--tlskey", "--connection", "--url", "--identity", "--root", "--runroot", "--storage-driver", "--storage-opt", "--runtime", "--runtime-flag", "--cgroup-manager", "--conmon", "--events-backend", "--hooks-dir", "--imagestore", "--module", "--network-cmd-path", "--out", "--ssh", "--tmpdir", "--transient-store"]);
 /** Git subcommand after global options. `git log --grep clone` is `log`, not `clone`. */
 function gitInvocation(rest) {
     return invocationAfterOptions(rest, GIT_VALUE_OPTIONS);
@@ -1201,8 +1201,10 @@ function unsupportedManagerInstall(base, rest) {
         }
         case "mvn":
         case "mvnw":
-            // `mvn dependency:get -Dartifact=...` resolves an artifact from a remote repository.
-            return rest.some((word) => /(?:^|:)dependency:get$|maven-dependency-plugin(?::[\w.-]+)?:get$/.test(word));
+            // `mvn dependency:get -Dartifact=...` resolves an artifact from a remote repository. `copy` and
+            // `unpack` do the same for the artifact named in -Dartifact. `resolve` and `copy-dependencies`
+            // read the project's own pom, like a bare `npm install`, and are not matched.
+            return rest.some((word) => /(?:^|:)dependency:(?:get|copy|unpack)$|maven-dependency-plugin(?::[\w.-]+)?:(?:get|copy|unpack)$/.test(word));
         case "dotnet":
             return (verb === "add" && rest.includes("package") && args(rest.indexOf("package") + 1)) || (verb === "tool" && rest[1] === "install" && args(2));
         default:
