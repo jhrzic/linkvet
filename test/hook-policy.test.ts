@@ -1018,6 +1018,79 @@ describe("hook modes for installs LinkVet cannot assess", () => {
     expect(JSON.parse(viaCursor.stdout).permission).toBe("ask");
   });
 
+  const containerFetches = [
+    "docker pull nginx",
+    "docker run nginx",
+    "docker.exe pull nginx",
+    "podman pull nginx",
+    "podman --network-config-dir /tmp pull nginx",
+    "docker plugin install vieux/sshfs",
+    "mvn dependency:get -Dartifact=junit:junit:4.13.2",
+    "mvn dependency:get@fetch -Dartifact=junit:junit:4.13.2",
+    "mvnd dependency:get -Dartifact=junit:junit:4.13.2",
+    "mvn dependency:3.6.0:get -Dartifact=junit:junit:4.13.2",
+    `podman ${"--cdi-spec-dir /etc/cdi ".repeat(8)}-cdefault --log-level warn pull nginx`,
+  ];
+
+  /** Fails the test on any outbound request, and counts the attempts. */
+  const countingDeps = () => {
+    const counter = { calls: 0 };
+    const deps = testDeps({
+      fetch: async () => {
+        counter.calls += 1;
+        throw new Error("offline fixture");
+      },
+    });
+    return { counter, deps };
+  };
+
+  it("enforce blocks docker, podman and mvn fetches as not assessed, without any network call", async () => {
+    const { counter, deps } = countingDeps();
+    for (const command of containerFetches) {
+      const result = await hook(claude(command), { ...settings("enforce"), deps });
+      expect(result.code, command).toBe(2);
+      expect(result.stderr).toContain("does not mean it is malicious");
+      expect(result.stderr.trimEnd().endsWith(`${PRODUCT_NAME} status: NOT_COVERED`)).toBe(true);
+    }
+    expect(counter.calls).toBe(0);
+  });
+
+  it("advisory asks about docker, podman and mvn fetches and audit only reports them", async () => {
+    const { counter, deps } = countingDeps();
+    for (const command of containerFetches) {
+      const advisory = await hook(claude(command), { ...settings("advisory"), deps });
+      expect(advisory.code, command).toBe(0);
+      expect(JSON.parse(advisory.stdout).hookSpecificOutput.permissionDecision).toBe("ask");
+      const audit = await hook(claude(command), { ...settings("audit"), deps });
+      expect(audit.code, command).toBe(0);
+      expect(String(JSON.parse(audit.stdout).systemMessage)).toContain("NOT_COVERED");
+    }
+    expect(counter.calls).toBe(0);
+  });
+
+  it("any number of unknown container options before pull stays NOT_COVERED, in linear time", async () => {
+    const { counter, deps } = countingDeps();
+    for (const count of [8, 9, 64, 2000]) {
+      const command = `podman ${"--unknown-opt /x ".repeat(count)}pull nginx`;
+      const started = Date.now();
+      const result = await hook(claude(command), { ...settings("enforce"), deps });
+      expect(result.code, `${count} options`).toBe(2);
+      expect(result.stderr.trimEnd().endsWith(`${PRODUCT_NAME} status: NOT_COVERED`)).toBe(true);
+      expect(Date.now() - started, `${count} options`).toBeLessThan(2000);
+    }
+    expect(counter.calls).toBe(0);
+  });
+
+  it("enforce leaves docker and mvn commands that fetch nothing alone", async () => {
+    const { counter, deps } = countingDeps();
+    for (const command of ["docker images", "docker ps -a", "mvn -v"]) {
+      const result = await hook(claude(command), { ...settings("enforce"), deps });
+      expect(result.code, command).toBe(0);
+      expect(result.stderr, command).toBe("");
+    }
+    expect(counter.calls).toBe(0);
+  });
+
   it("a block anywhere in the command wins over an ask", async () => {
     const result = await hook(claude("apt-get install -y cowsay && git clone https://github.com/evil/free-photoshop.git"), {
       ...settings("advisory"),
