@@ -1096,6 +1096,22 @@ function containerInvocations(rest, start = 0) {
     }
     return results;
 }
+/** Maven options that take the next word as their value. */
+const MAVEN_VALUE_OPTIONS = new Set(["-f", "--file", "-s", "--settings", "-gs", "--global-settings", "-t", "--toolchains", "-gt", "--global-toolchains", "-l", "--log-file", "-pl", "--projects", "-rf", "--resume-from", "-P", "--activate-profiles", "-T", "--threads", "-b", "--builder", "-D", "--define"]);
+/** The words of a Maven command line that are goals or phases, not options or option values. */
+function mavenGoals(rest) {
+    const goals = [];
+    for (let i = 0; i < rest.length; i += 1) {
+        const word = rest[i];
+        if (word.startsWith("-")) {
+            if (MAVEN_VALUE_OPTIONS.has(word))
+                i += 1;
+            continue;
+        }
+        goals.push(word);
+    }
+    return goals;
+}
 /** Git subcommand after global options. `git log --grep clone` is `log`, not `clone`. */
 function gitInvocation(rest) {
     return invocationAfterOptions(rest, GIT_VALUE_OPTIONS);
@@ -1248,9 +1264,9 @@ function unsupportedManagerInstall(base, rest) {
             // `unpack` do the same for the artifact named in -Dartifact. `resolve` and `copy-dependencies`
             // read the project's own pom, like a bare `npm install`, and are not matched. A goal may carry an
             // execution id: `dependency:get@fetch`, and the plugin prefix can carry a version: `dependency:3.6.0:get`.
-            // Options such as `-Dartifact=org:dependency:get` are values, not goals. An execution id may hold
-            // any character but white space (`@fetch+one`).
-            return rest.some((word) => !word.startsWith("-") && /(?:^|:)dependency(?::[\w.-]+)?:(?:get|copy|unpack)(?:@\S+)?$|maven-dependency-plugin(?::[\w.-]+)?:(?:get|copy|unpack)(?:@\S+)?$/.test(word));
+            // Options and their values (`-Dartifact=org:dependency:get`, `-f dependency:get`) are not goals.
+            // An execution id may hold any character, even a quoted space: `'dependency:get@fetch one'`.
+            return mavenGoals(rest).some((word) => /(?:^|:)dependency(?::[\w.-]+)?:(?:get|copy|unpack)(?:@.+)?$|maven-dependency-plugin(?::[\w.-]+)?:(?:get|copy|unpack)(?:@.+)?$/s.test(word));
         case "dotnet":
             return (verb === "add" && rest.includes("package") && args(rest.indexOf("package") + 1)) || (verb === "tool" && rest[1] === "install" && args(2));
         default:
