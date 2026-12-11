@@ -44,7 +44,7 @@ Sources read on 8 December 2026: code.claude.com/docs/en/plugins/publish ("Submi
 | Every non-image file under 256 KiB | Pass. `server/lib/` has one TypeScript-compiled module for each `src/` file the CLI loads and `server/vendor/` the npm files the runtime loads (no `node_modules` folder), unchanged except for relative import paths and the MCP SDK's `validation/ajv-provider.js`, which is replaced by a stand-in that rejects every input; the largest file is well under the limit, and `test/plugin-package.test.ts` enforces the 256 KiB and 512-file limits. CI proves `server/` matches a fresh build. |
 | Hook runs a non-shell file in a plugin subfolder | **Held for a reviewer** ("Scripts the validator couldn't follow"). Expected for a Node-based hook. |
 
-One finding is expected to be **held for a reviewer**, which the checklist says is not a rejection. It is not **Blocking**. Command hooks, the local MCP server and executable scripts are allowed only from Anthropic Verified organisations; that approval is PENDING and has not been requested yet.
+One finding is expected to be **held for a reviewer**, which the checklist says is not a rejection. It is not **Blocking**. Command hooks, the local MCP server and executable scripts are allowed only from Anthropic Verified organisations; a Verified request has been filed and is PENDING.
 
 ## Notes for the reviewer field
 

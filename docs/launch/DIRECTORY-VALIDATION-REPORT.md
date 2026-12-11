@@ -101,7 +101,7 @@ Each entry gives: root cause, code path, reproducibility, the change, how behavi
 
 1. **Root cause.** Name and host heuristics:
    - `github.js` sends a token to `api.github.com`. That token is the plugin's own `github_token` setting, declared in `userConfig` with `sensitive: true`, which is the pattern the directory's own fix text recommends. No ambient credential is read: `scripts/plugin-env.mjs` deletes `GITHUB_TOKEN`, `GH_TOKEN` and seven other keys, and the runtime is built from `src/plugin-build/runtime-config.ts`, which reads only `LINKVET_PLUGIN_GITHUB_TOKEN`, set from the setting.
-   - `cli.js` passes `process.env` to the engine for configuration (cache folder, deadline, hook mode). The host it "spells", `github.com`, is in user-facing help text.
+   - `cli.js` passes `process.env` to `defaultDeps` and the hook policy for configuration only: the cache folder (`LINKVET_CACHE_DIR`, `XDG_CACHE_HOME`, read in `http.js`), the hook mode and deadline (hook policy), and `NO_COLOR`. The plugin build swaps out the threat-intel and LLM modules, so no API-key variable is read, and no credential is forwarded. The host it "spells", `github.com`, is in user-facing help text.
    - `zod/v4/classic/from-json-schema.js` names `json-schema.org` in a `$schema` URL constant and has a variable called `key`. It makes no request.
    - The cross-surface finding pairs "reads the environment" (`scripts/linkvet.mjs`) with "can send data" (`node-guard.sh` runs `node -p` to read a version).
 2. **Code path.** As listed.
@@ -165,13 +165,13 @@ Sources: the developer portal's **Help and appeals** page (claude.ai/directory/m
 - **What it is (portal).** Verified means Anthropic knows the organization is a real company. It is about who the publisher is, not a test of its plugins. A person at Anthropic decides every request.
 - **What it gives (portal).** Permission to ship plugins that run code on the user's machine, "such as command hooks and local MCP servers"; the Verified badge; custom plugin icons; brand names the usual naming rules would block. Anthropic can remove it and gives a reason; plugins then stay live as community plugins, and you can appeal.
 - **Ownership proof (portal).** "Domain: Add a DNS TXT record to a domain your organization owns." This is official evidence that DNS TXT is the domain proof. "MCP server card" and "Review by Anthropic" proofs show "Not available yet".
-- **Current state.** A Verified request is already **open**, filed 9 December 2026, with `linkvet.xyz` as the proven domain. The legal name on the request is the account's default organization name, not a company name. The owner has added a note in the case about the company. No decision yet.
+- **Current state.** A Verified request has been filed by the owner and is pending. No decision yet. Case details stay with the owner and are not recorded here.
 - **Eligibility, personal publisher.** The portal says Verified is for "a real company". I found no official statement on whether an individual or a personal Pro account can qualify. **I am not certain.** The public docs do not describe the organization Verified procedure; `claude.com/docs/directory/publish` says there is no separate application for the Verified *label* on a listing, which is a different thing from organization status.
 - **Does Verified alone resolve the restrictions?** Partly. From the report text: Verified clears the four blocking findings and `COMMAND_SCRIPT_NOT_FOLLOWED`. `MCP_FORWARDS_CREDENTIAL_ENV` and `CODE_DECODED_AT_RUN_TIME` have no Verified exemption: they need a fix or an appeal. The pre-submission checklist also says a program the validator cannot read through is held for a reviewer.
 
 ## 6. Remaining items that need the owner
 
-1. **Verified request (open case).** Wait for Anthropic's reply on the Help and appeals page. Decide whether to update the legal name on the request (and the claude.ai organization name) to the incorporated company once its articles are issued. Use a website on a domain you have proven.
+1. **Verified request (pending).** Wait for Anthropic's reply on the Help and appeals page, and keep the organization details on the request current. Use a website on a domain you have proven.
 2. **Merge the PR** after CI and review. Then re-run portal **Validate** on `main` with Plugin path `plugins/linkvet`.
 3. **Run the live check** `docs/claude-integration/validate-live.sh <merge sha>` on the Mac.
 4. **Tag, release and npm publish 0.2.0-beta.2**: separate approvals, per `docs/claude-integration/RELEASE.md`.

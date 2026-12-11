@@ -6,7 +6,7 @@ This file covers only the issues that can be fixed **without** Verified status a
 
 Effort estimates are for one engineer familiar with the repository, including tests and a `npm run build:plugin` rebuild. They are estimates, not measurements. All five items change `plugins/` or `scripts/build-plugin.mjs`, so they belong in their own PR, not in this docs PR (now PR #73).
 
-## Status (9 December 2026)
+## Status (9 December 2026, W1 updated 11 December 2026)
 
 [PR #73](https://github.com/jhrzic/linkvet/pull/73) (commit `0936d2e`, baseline `69f392f`) addresses every code-fixable item below. It is open and not merged, so treat each "Fixed" as pending merge and CI. IDs are the audit's.
 

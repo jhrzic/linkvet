@@ -24,10 +24,18 @@ event="${1:-}"
 # plugin directory can see that it never prints a decision that approves a call.
 #
 # Claude Code exports CLAUDE_PLUGIN_ROOT to hooks. When it is unset (for example
-# when the script is run by hand), the root is taken from the script's own path;
-# if that does not end in /scripts/node-guard.sh the runtime counts as missing.
+# when the script is run by hand), the root is taken from the script's own path,
+# matched against fixed names only. Any other path leaves the root empty, and the
+# runtime then counts as missing (strict mode blocks; it never fails open).
 root="${CLAUDE_PLUGIN_ROOT:-}"
-test -n "$root" || root="${0%/scripts/node-guard.sh}"
+if test -z "$root"; then
+  case "$0" in
+    */scripts/node-guard.sh) root="${0%/scripts/node-guard.sh}" ;;
+    scripts/node-guard.sh) root=. ;;
+    node-guard.sh) root=.. ;;
+  esac
+  test -n "$root" || root=/nonexistent-linkvet-root
+fi
 
 # Same rule as plugin-env.mjs: the stricter of the plugin setting and LINKVET_HOOK_MODE
 # wins, and an unrecognised value counts as strict. Matching is case-insensitive.

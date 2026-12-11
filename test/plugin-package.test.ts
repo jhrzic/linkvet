@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -69,7 +69,7 @@ describe("plugin runtime contents", () => {
     expect(manifest.network).toBeUndefined();
   });
 
-  it("ships no node_modules folder, and every import of another package is a relative path into vendor/", () => {
+  it("ships no node_modules folder, and every import is a relative path that stays inside the bundled server/", () => {
     expect(files.some((path) => relative(pluginDir, path).split(/[\\/]/).includes("node_modules"))).toBe(false);
     const bare = /(?:^|[\s;])(?:import|export)\b[^;'"]*?\bfrom\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)|^\s*import\s*["']([^"']+)["']|\brequire\s*\(\s*["']([^"']+)["']\s*\)/gm;
     const builtins = new Set(["process", "buffer"]);
@@ -78,7 +78,14 @@ describe("plugin runtime contents", () => {
       const code = text(path).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
       for (const match of code.matchAll(bare)) {
         const spec = match[1] ?? match[2] ?? match[3] ?? match[4];
-        if (spec.startsWith(".") || spec.startsWith("node:") || builtins.has(spec)) continue;
+        if (spec.startsWith(".")) {
+          // A relative import must stay inside the bundled runtime: lib/, vendor/, or a file at the server root.
+          const target = relative(serverDir, resolve(dirname(path), spec)).split("\\").join("/");
+          const inside = target.startsWith("lib/") || target.startsWith("vendor/") || (!target.includes("/") && target !== "..");
+          if (!inside) offenders.push(`${relative(serverDir, path)}: ${spec} -> ${target}`);
+          continue;
+        }
+        if (spec.startsWith("node:") || builtins.has(spec)) continue;
         offenders.push(`${relative(serverDir, path)}: ${spec}`);
       }
     }

@@ -8,7 +8,7 @@ Prepared on 11 December 2026 on branch `claude/project-thread-nhf26o`. Nothing h
 2. The versions agree: `package.json`, `package-lock.json`, `plugins/linkvet/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, and `plugins/linkvet/server/package.json` all say `0.2.0-beta.2` (`test/plugin.test.ts` checks this).
 3. `claude plugin validate plugins/linkvet --strict` and `claude plugin validate .` pass on `main`.
 4. The official directory portal's **Validate** has been re-run on the merge commit with the plugin path `plugins/linkvet`, and its report is saved with the release evidence.
-5. The focused live run (`docs/claude-integration/validate-live.sh <sha>`) has passed on the merge commit.
+5. The focused live run (`docs/claude-integration/validate-live.sh <sha> focused`) has passed on the merge commit.
 
 ## Steps (after approval)
 
@@ -30,7 +30,7 @@ Marketplace users get the plugin from the default branch. Because `version` is s
 
 This was the plan, kept for the record. `v0.2.0-beta.1` was tagged at `5fa068d`, and `linkvet@0.2.0-beta.1` was published to npm on 9 December 2026 through `publish.yml` with the `NPM_TOKEN` secret. Later releases are planned to use Trusted Publishing, which is not yet verified by a real publish; see [../releasing.md](../releasing.md). The Preconditions and Steps below are the plan as written before the release; step 4's note about `--tag beta` was fixed in PR #68.
 
-## Preconditions
+### Preconditions
 
 1. PR #61 (enforce mode) is merged. The plugin branch is stacked on it.
 2. The plugin PR is merged. CI is green on Node 20 and 22, including "Plugin runtime matches source".
@@ -38,7 +38,7 @@ This was the plan, kept for the record. `v0.2.0-beta.1` was tagged at `5fa068d`,
 4. `claude plugin validate plugins/linkvet --strict` and `claude plugin validate .` pass on `main`.
 5. The versions agree: `package.json`, `plugins/linkvet/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, and `plugins/linkvet/server/package.json` all say `0.2.0-beta.1` (`test/plugin.test.ts` checks this).
 
-## Steps (after approval)
+### Steps (after approval)
 
 ```bash
 # 1. Rename "## Unreleased" to "## 0.2.0-beta.1" in CHANGELOG.md, commit on main via PR.
@@ -55,7 +55,7 @@ Users of the marketplace get the plugin from the default branch whether or not t
 
 The previous release, `v0.1.0-beta.1`, was tagged and released as a GitHub pre-release on 3 December 2026; `docs/releasing.md` and `CHANGELOG.md` say so.
 
-## Release notes (draft)
+### Release notes (draft)
 
 > **LinkVet 0.2.0-beta.1: Claude Code plugin**
 >

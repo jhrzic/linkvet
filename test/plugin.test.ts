@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,6 +43,9 @@ describe("plugin manifests", () => {
     expect(bundled.version).toBe(pkg.version);
     const entry = market.plugins.find((p: { name: string }) => p.name === plugin.name);
     expect(entry.version).toBe(pkg.version);
+    const lock = readJson("package-lock.json");
+    expect(lock.version).toBe(pkg.version);
+    expect(lock.packages[""].version).toBe(pkg.version);
     expect(entry.description).toBe(plugin.description);
     expect(entry.source).toBe("./plugins/linkvet");
     // The release notes and the README sample name the same version.
@@ -368,13 +371,46 @@ describe("plugin hook timeouts and runtime guard", () => {
     expect(wrong.stderr).toContain("bundled runtime is missing");
   });
 
+  it("finds the runtime when run by hand without CLAUDE_PLUGIN_ROOT, from any of the usual folders", () => {
+    const pluginRoot = join(root, "plugins", "linkvet");
+    const clean: Record<string, string | undefined> = { ...process.env, CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" };
+    delete clean.CLAUDE_PLUGIN_ROOT;
+    delete clean.LINKVET_HOOK_MODE;
+    delete clean.CLAUDE_PLUGIN_OPTION_AUDIT_ONLY;
+    for (const [cwd, path] of [
+      [pluginRoot, "scripts/node-guard.sh"],
+      [pluginRoot, "./scripts/node-guard.sh"],
+      [join(pluginRoot, "scripts"), "node-guard.sh"],
+      [tmpdir(), guard],
+    ] as const) {
+      const result = spawnSync("/bin/sh", [path, "pretooluse"], { cwd, env: clean, encoding: "utf8" });
+      expect(result.status, `${cwd} ${path}: ${result.stderr}`).toBe(0);
+    }
+    // A copy outside the plugin has no runtime beside it, so strict mode blocks.
+    const dir = mkdtempSync(join(tmpdir(), "linkvet-guard-copy-"));
+    try {
+      const copy = join(dir, "guard.sh");
+      writeFileSync(copy, readFileSync(guard));
+      const result = spawnSync("/bin/sh", [copy, "pretooluse"], { cwd: dir, env: clean, encoding: "utf8" });
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain("bundled runtime is missing");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("prints only fixed text with echo, so its output can be read without running it", () => {
     const script = readFileSync(guard, "utf8");
     const code = script.split("\n").filter((line) => !line.trimStart().startsWith("#")).join("\n");
-    // No printf conversions or escapes, no allow/approve decision, and no path taken from $0 by pattern.
+    // No printf conversions or escapes, and no allow/approve decision.
     expect(code).not.toMatch(/\bprintf\b/);
     expect(code).not.toMatch(/\\[nxt]/);
     expect(code).not.toMatch(/"(allow|approve)"/i);
+    // $0 is read only by the fixed-name case and the one fixed suffix strip; nothing is run from it.
+    const uses = code.match(/\$\{?0[^0-9]/g) ?? [];
+    expect(uses.length).toBe(2);
+    expect(code).toContain('case "$0" in');
+    expect(code).toContain('root="${0%/scripts/node-guard.sh}"');
     expect(code).not.toContain('here=');
     expect(code).not.toMatch(/(^|\s)\[\s/m);
   });
