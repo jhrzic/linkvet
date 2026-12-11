@@ -312,3 +312,148 @@ export function notFound(kind, name, url) {
         context: { kind, facts, primaryUrl: url, texts: {} },
     };
 }
+/** Names kept from one lockfile. Past this, the rest are reported and not compared. */
+export const LOCKFILE_NAME_CAP = 5000;
+const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+/** A lockfile name shorter than this is a weak match. One edit on a 4-letter name is common (`yazl` / `yaml`). */
+const LOCKFILE_SCORED_NAME_LENGTH = 6;
+const LOCKFILE_WEAK_WEIGHT = 10;
+/**
+ * Dependency names npm would install from a package-lock.json or npm-shrinkwrap.json.
+ * Lockfile v2/v3 uses `packages` (the install set). v1 uses the nested `dependencies`
+ * tree. `requires` ranges and `resolved` tarball URLs are not names and are not fetched.
+ * The root package and workspace paths are not dependencies.
+ */
+export function extractNpmLockfileNames(text, maxNames = LOCKFILE_NAME_CAP) {
+    let json;
+    try {
+        json = JSON.parse(text);
+    }
+    catch {
+        return { names: [], total: 0, truncated: false, error: "parse" };
+    }
+    const record = asRecord(json);
+    if (!record)
+        return { names: [], total: 0, truncated: false, error: "shape" };
+    const names = new Set();
+    const packages = asRecord(record.packages);
+    const dependencies = asRecord(record.dependencies);
+    if (packages && Object.keys(packages).some((key) => key.includes("node_modules/"))) {
+        for (const [key, value] of Object.entries(packages)) {
+            if (!key.includes("node_modules/"))
+                continue;
+            // npm sets link:true for file: and workspace links. Those names are local paths, not registry packages.
+            if (asRecord(value)?.link === true)
+                continue;
+            const fromPath = nameFromPackagesKey(key);
+            if (fromPath)
+                addPackageName(names, fromPath);
+            const declared = asString(asRecord(value)?.name);
+            if (declared)
+                addPackageName(names, declared);
+        }
+    }
+    else if (dependencies) {
+        walkDependencyTree(dependencies, names);
+    }
+    else if (!packages) {
+        return { names: [], total: 0, truncated: false, error: "shape" };
+    }
+    const all = [...names];
+    const cap = Math.max(0, maxNames);
+    const kept = all.slice(0, cap);
+    return { names: kept, total: all.length, truncated: all.length > kept.length };
+}
+/**
+ * Typosquat hits for lockfile names. Age and version count stay unknown: the
+ * registry is not queried and tarballs are not downloaded, so a scored hit
+ * keeps the full one-edit weight.
+ *
+ * A name under 6 characters, or any two-edit match, is a weak match (weight 10,
+ * not scored). One substitution on a short name is a common false positive:
+ * `yazl` is one edit from `yaml` and ships in the TypeScript lockfile.
+ */
+export function findLockfileTyposquats(names) {
+    const seen = new Set();
+    const hits = [];
+    for (const raw of names) {
+        const name = raw.trim().toLowerCase();
+        if (!name || seen.has(name))
+            continue;
+        seen.add(name);
+        const hit = findTyposquat(name, POPULAR_NPM);
+        if (!hit)
+            continue;
+        const scored = name.length >= LOCKFILE_SCORED_NAME_LENGTH && hit.distance === 1;
+        hits.push({
+            name,
+            popular: hit.popular,
+            distance: hit.distance,
+            weight: scored ? typosquatWeight(hit.distance, undefined, 0) : LOCKFILE_WEAK_WEIGHT,
+            scored,
+        });
+    }
+    hits.sort((a, b) => Number(b.scored) - Number(a.scored) || a.distance - b.distance || a.name.localeCompare(b.name));
+    return hits;
+}
+function addPackageName(names, raw) {
+    const name = raw.trim().toLowerCase();
+    if (name.length < 1 || name.length > 214)
+        return;
+    if (!PACKAGE_NAME.test(name))
+        return;
+    names.add(name);
+}
+function nameFromPackagesKey(key) {
+    const marker = "node_modules/";
+    const index = key.lastIndexOf(marker);
+    if (index === -1)
+        return null;
+    const rest = key.slice(index + marker.length);
+    if (!rest || rest.startsWith("."))
+        return null;
+    const parts = rest.split("/");
+    if (parts[0]?.startsWith("@")) {
+        if (parts.length !== 2 || !parts[1])
+            return null;
+        return `${parts[0]}/${parts[1]}`;
+    }
+    if (parts.length !== 1 || !parts[0])
+        return null;
+    return parts[0];
+}
+/**
+ * v1 lockfiles nest one dependency per object level. A heap stack keeps a deep
+ * tree (still under the 1.5 MB body cap) from throwing and skipping the audit.
+ * link:true entries are local paths; their own name is skipped, and nested
+ * dependencies are still walked.
+ */
+function walkDependencyTree(dependencies, names) {
+    const stack = [dependencies];
+    while (stack.length > 0) {
+        const current = stack.pop();
+        if (!current)
+            continue;
+        const nested = [];
+        for (const [key, value] of Object.entries(current)) {
+            const entry = asRecord(value);
+            const child = asRecord(entry?.dependencies);
+            if (entry?.link === true) {
+                if (child)
+                    nested.push(child);
+                continue;
+            }
+            addPackageName(names, key);
+            const declared = asString(entry?.name);
+            if (declared)
+                addPackageName(names, declared);
+            if (child)
+                nested.push(child);
+        }
+        for (let index = nested.length - 1; index >= 0; index -= 1) {
+            const child = nested[index];
+            if (child)
+                stack.push(child);
+        }
+    }
+}

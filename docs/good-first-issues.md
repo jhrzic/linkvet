@@ -8,7 +8,7 @@ These are scoped so a new contributor can finish one without redesigning the sca
 
 3. **Homepage follow, one hop, SSRF-safe.** npm metadata includes a `homepage`. Fetch it only when `publicHostStatus` says the host is public, and attach the page heuristics as a child check. Do not follow a second hop.
 
-4. **Lockfile audit.** `npm ci` and a bare `npm install` are ignored today because there is no package spec. Read `package-lock.json` names from a GitHub repo sample and run the typosquat check. Do not download tarballs.
+4. **Lockfile audit (done for GitHub npm lockfiles).** A GitHub check reads dependency names from `package-lock.json` and `npm-shrinkwrap.json` and runs the typosquat check. It does not download tarballs. Still open, and not part of that change: reading `yarn.lock` or `pnpm-lock.yaml`, and reading a lockfile from the working tree when the hook sees `npm ci` or a bare `npm install`.
 
 5. **Registry tarball static scan.** Download an npm tarball or a PyPI sdist into memory, scan text files with the existing rules, and never spawn a process. Cap the download size. Add a fixture, not a live malware sample, to the tests.
 
