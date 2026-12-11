@@ -33,6 +33,11 @@ const rows: Row[] = [
   { group: "direct", command: "pip install git+https://github.com/psf/requests", expected: "screened" },
   { group: "direct", command: "npm install github:expressjs/express", expected: "screened" },
   { group: "direct", command: "git clone https://github.com/expressjs/express", expected: "screened" },
+  { group: "direct", command: "npx --package=cowsay cowsay hi", expected: "screened" },
+  { group: "direct", command: "npx -p cowsay -p lodash cowsay hi", expected: "screened" },
+  { group: "bypass", command: "npx -c 'npm install lodash'", expected: "not_covered" },
+  { group: "bypass", command: "npx --call='npm install lodash'", expected: "not_covered" },
+  { group: "bypass", command: "npx -p cowsay -c 'npm install lodash'", expected: "not_covered" },
   { group: "direct", command: "\"npm\" install lodash", expected: "screened" },
   { group: "direct", command: "n\\pm install lodash", expected: "screened" },
 

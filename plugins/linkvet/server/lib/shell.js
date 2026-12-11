@@ -1,5 +1,6 @@
 import { PRODUCT_NAME } from "./brand.js";
 import { commandPipesToShell, packageArgs, shellWords, substitutionEnd, substitutionMatcher } from "./parse.js";
+import { npxCallsCommand, npxPackageOptions } from "./npx.js";
 export { substitutionEnd };
 /**
  * Split a command on unquoted `&&`, `||`, `&`, `;`, and newlines.
@@ -50,6 +51,17 @@ function collectCommand(trimmed, targets) {
         return;
     }
     if ((bin === "npx" || bin === "pnpx") && words.length > 1) {
+        // `npx --package=evil cmd` installs `evil` and runs `cmd` from it: screen every --package/-p
+        // value, not the command name.
+        // `npx -c '<command>'` runs a shell command: no target, so the hook reports it as NOT_COVERED.
+        if (npxCallsCommand(words.slice(1)))
+            return;
+        const packages = npxPackageOptions(words.slice(1)).filter((spec) => spec !== PRODUCT_NAME);
+        if (packages.length > 0) {
+            for (const spec of packages)
+                targets.push(`npx ${shellSpec(spec)}`);
+            return;
+        }
         const specs = packageArgs(words.slice(1)).filter((spec) => spec !== PRODUCT_NAME);
         if (specs[0])
             targets.push(`npx ${shellSpec(specs[0])}`);

@@ -129,6 +129,18 @@ describe("shell extraction", () => {
     expect(extractTargetsFromShell("npm test\nnpm install lodash")).toEqual(["npm install lodash"]);
   });
 
+  it("screens the package npx installs, not the command it runs", () => {
+    expect(extractTargetsFromShell("npx --package=evilpkg cowsay")).toEqual(["npx evilpkg"]);
+    expect(extractTargetsFromShell("npx --package evilpkg cowsay")).toEqual(["npx evilpkg"]);
+    expect(extractTargetsFromShell("npx -p evilpkg cowsay")).toEqual(["npx evilpkg"]);
+    expect(extractTargetsFromShell("npx -pevilpkg cowsay")).toEqual(["npx evilpkg"]);
+    expect(extractTargetsFromShell("npx -y -p a --package=b cmd")).toEqual(["npx a", "npx b"]);
+    expect(extractTargetsFromShell("npx --package=@scope/evil@1.2.3 cmd --package=notthis")).toEqual(["npx @scope/evil@1.2.3"]);
+    expect(extractTargetsFromShell("npx cowsay --package=notthis")).toEqual(["npx cowsay"]);
+    expect(extractTargetsFromShell("pnpx --package=evilpkg cowsay")).toEqual(["npx evilpkg"]);
+    expect(extractTargetsFromShell("npx -c 'npm i evilpkg'")).toEqual([]);
+  });
+
   it("checks python -m pip and ignores text after a pipe or redirect", () => {
     expect(extractTargetsFromShell("python -m pip install evil")).toEqual(["python -m pip install evil"]);
     expect(extractTargetsFromShell("python3 -m pip install evil")).toEqual(["python3 -m pip install evil"]);

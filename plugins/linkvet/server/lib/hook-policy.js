@@ -1,5 +1,6 @@
 import { envVar, PRODUCT_NAME } from "./brand.js";
 import { packageArgs, shellWords, substitutionMatcher } from "./parse.js";
+import { npxCallsCommand } from "./npx.js";
 import { extractTargetsFromShell, shellSegments } from "./shell.js";
 /**
  * Dispositions the hook uses when deciding to allow or deny.
@@ -1159,6 +1160,9 @@ function directRemoteInstall(words) {
         return packageArgs(pm.args).length > 0;
     }
     if (base === "npx" || base === "pnpx" || base === "bunx" || base === "uvx") {
+        // `npx -c '<command>'` / `--call` runs a shell command the hook does not screen.
+        if ((base === "npx" || base === "pnpx") && npxCallsCommand(rest))
+            return true;
         return remotePackages(rest).length > 0;
     }
     if (base === "pip" || base === "pip3") {
