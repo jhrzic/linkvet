@@ -2,16 +2,26 @@
 
 LinkVet™ and the LinkVet logo are trademarks of Synthos, Inc.
 
-The code in this repository is licensed under the MIT License (see [LICENSE](LICENSE)). The MIT License covers the code. It does not grant any right to use the LinkVet name or logo.
+The software in this repository is licensed under the MIT License (see [LICENSE](LICENSE)). The MIT License does not grant a separate trademark license or imply endorsement by Synthos, Inc.
+
+## Permitted use
 
 You may:
 
-- Say that your project uses, works with, or is built on LinkVet.
-- Keep the name in an unmodified copy, as long as you make clear that your copy is not the official release. A modified fork needs its own name (see below).
+- State that your project uses, works with, or is built on LinkVet.
+- Redistribute unmodified copies of LinkVet, provided you do not misrepresent them as official releases.
+- Refer to LinkVet in documentation, technical discussions, reviews, comparisons, and development forks.
 
-Please do not:
+## Restricted use
 
-- Use the name or logo in a way that suggests Synthos, Inc. made, endorses or supports your product or service.
-- Publish a modified build under the LinkVet name, or use the name for a different product.
+Without prior written permission from Synthos, Inc., you may not:
 
-Questions about the name or logo: open an issue at https://github.com/jhrzic/linkvet/issues.
+- Use the LinkVet name or logo in a manner that falsely implies affiliation, sponsorship, endorsement, or official status.
+- Distribute modified versions under the LinkVet name as though they were official LinkVet releases.
+- Use the LinkVet name or logo to identify an unrelated product or service in a manner likely to cause confusion.
+
+Modified distributions should use distinct branding while retaining copyright and license notices as required by the MIT License.
+
+Nothing in this policy restricts rights available under applicable law or the permissions granted by the MIT License.
+
+For questions regarding trademark usage, open an issue at https://github.com/jhrzic/linkvet/issues.
