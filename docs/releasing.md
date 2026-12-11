@@ -76,6 +76,7 @@ For more protection, add a tag ruleset in GitHub (Settings, Rules, Rulesets, tar
 1. Merge the release PR, then tag the merge commit on `main` as shown above and push the tag.
 2. In Actions, open **Publish**, choose **Run workflow**, set "Use workflow from" to the tag (for example `v0.3.0-beta.1`), and type `linkvet`.
 3. Check the run log, then `npm view linkvet dist-tags` and the provenance badge on npmjs.com.
+4. Download the `sbom` artifact from the run. `sbom.cdx.json` is a CycloneDX SBOM of the runtime dependencies (`npm sbom --omit dev`, from the same `package-lock.json` and `npm ci` as the tarball). The run summary lists the SHA-256 of the tarball and of the SBOM. Attach both to the GitHub release for the tag. The SBOM is not inside the npm package. Artifacts expire (the SBOM after 90 days), so attach it before then.
 
 ### `latest` dist-tag for the first publish
 
