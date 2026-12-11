@@ -106,7 +106,7 @@ linkvet --report https://example.com
 
 Optional, and skipped when the key is absent: VirusTotal (`VIRUSTOTAL_API_KEY` or `VT_API_KEY`), Google Web Risk (`GOOGLE_WEB_RISK_API_KEY` or `WEBRISK_API_KEY`), URLScan search (`URLSCAN_API_KEY`). A key sends the URL to that vendor. URLScan is a search of existing public results. LinkVet does not submit scans. `LINKVET_DISABLE_INTEL=1` skips all three.
 
-An optional summary can be phrased by Anthropic or OpenAI when `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set. That call sends the score and the signal text, not file bodies. The report note names the vendor, and `summarySource` is `llm`. `LINKVET_LLM_MODEL` overrides the model. With no key, the summary is deterministic and nothing is sent to a model.
+An optional summary can be phrased by Anthropic or OpenAI when `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set. That call sends the checked target, the score, the verdict, the signal text, and the report notes. It does not send sampled file bodies. When a model summary replaces the deterministic one, the report note names the vendor and `summarySource` is `llm`. If the call fails or returns nothing usable, the deterministic summary stays. `LINKVET_LLM_MODEL` overrides the model. With no key, nothing is sent to a model.
 
 ### Lookup cache
 

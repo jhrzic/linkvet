@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { PRODUCT_NAME, SITE_URL } from "../src/brand.js";
+import { PRODUCT_NAME, SITE_URL, productSite } from "../src/brand.js";
 import { notFound } from "../src/checks/npm.js";
 import { detectLookalike } from "../src/brands.js";
 import { damerauLevenshtein } from "../src/levenshtein.js";
@@ -31,6 +31,14 @@ describe("product name", () => {
     expect(brand.name).toBe("linkvet");
     expect(brand.site).toBe("https://linkvet.xyz");
     expect(SITE_URL).toBe("https://linkvet.xyz");
+  });
+
+  it("accepts an https origin and rejects anything that is not one", () => {
+    expect(productSite("https://linkvet.xyz/", "jhrzic", "linkvet")).toBe("https://linkvet.xyz");
+    expect(productSite("https://linkvet.xyz:8443", "jhrzic", "linkvet")).toBe("https://linkvet.xyz:8443");
+    expect(productSite("https://linkvet.xyz/docs", "jhrzic", "linkvet")).toBe("https://jhrzic.github.io/linkvet");
+    expect(productSite("http://linkvet.xyz", "jhrzic", "linkvet")).toBe("https://jhrzic.github.io/linkvet");
+    expect(productSite(undefined, "jhrzic", "linkvet")).toBe("https://jhrzic.github.io/linkvet");
   });
 });
 

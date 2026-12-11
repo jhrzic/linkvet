@@ -15,11 +15,30 @@ export const REPO_SLUG = file.repository;
 export const REPO_URL = `https://github.com/${REPO_SLUG}`;
 const [repoOwner = "", repoName = PRODUCT_NAME] = REPO_SLUG.split("/");
 export const SITE_URL = productSite(file.site, repoOwner, repoName);
-/** `brand.json` `site` when it is an https origin; otherwise the GitHub Pages URL. */
-function productSite(site, owner, repo) {
-    if (typeof site === "string" && /^https:\/\/[a-z0-9.-]+$/i.test(site))
-        return site.replace(/\/+$/, "");
-    return `https://${owner}.github.io/${repo}`;
+/**
+ * `brand.json` `site` when it is an https origin (optional port, no user, path,
+ * query, or hash). A trailing slash is dropped. Anything else falls back to GitHub Pages.
+ */
+export function productSite(site, owner, repo) {
+    const fallback = `https://${owner}.github.io/${repo}`;
+    if (typeof site !== "string")
+        return fallback;
+    let url;
+    try {
+        url = new URL(site);
+    }
+    catch {
+        return fallback;
+    }
+    if (url.protocol !== "https:")
+        return fallback;
+    if (url.username !== "" || url.password !== "")
+        return fallback;
+    if (url.pathname !== "/" && url.pathname !== "")
+        return fallback;
+    if (url.search !== "" || url.hash !== "")
+        return fallback;
+    return url.origin;
 }
 export const REPORT_DIR = `${PRODUCT_NAME}-reports`;
 export const ENV_PREFIX = PRODUCT_NAME.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
