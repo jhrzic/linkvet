@@ -36,7 +36,7 @@ Info rows are shown and do not add weight. The same id is counted once per check
 | `code.function-constructor` | `new Function` sits next to decoded or hex text |
 | `url.lookalike` | The hostname folds into a known brand |
 | `url.punycode` | The hostname is punycode |
-| `url.private-host` | The host, a redirect, or an oEmbed endpoint is private, loopback, or link-local. It is not fetched |
+| `url.private-host` | A host, redirect target, or oEmbed endpoint is refused when it is private, loopback, or link-local. That address is not fetched |
 | `url.raw-ip` | The host is a raw IP address |
 | `url.cross-domain-redirect` | The final host is a different registrable domain |
 | `url.unregistered-domain` | RDAP says the domain is not registered |
