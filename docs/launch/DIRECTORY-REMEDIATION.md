@@ -16,7 +16,7 @@ Effort estimates are for one engineer familiar with the repository, including te
 | B2 | ajv `new Function` | Fixed in PR #73: ajv not shipped, the SDK validator replaced by a fail-closed stand-in, zod set to jitless; `Function` constructions reachable from the hook went from 9 to 0 |
 | B3 | Environment credentials and intel code | Fixed in PR #73: no intel or LLM code in the plugin build; it reads only the plugin's `github_token` setting |
 | B6 | Skill Bash fallback | Fixed in PR #73: fallback removed |
-| W1 | `network.hosts` | Fixed in PR #73 |
+| W1 | `network.hosts` | Added in PR #73, then removed for 0.2.0-beta.2: the official portal rejects it from unverified publishers (`LOCAL_CODE_UNKNOWN_KEY`). The plugin README lists the hosts. See [DIRECTORY-VALIDATION-REPORT.md](DIRECTORY-VALIDATION-REPORT.md). |
 | W3 | Cache path | Fixed in PR #73: cache in `CLAUDE_PLUGIN_DATA` |
 | W5 | Rules directory from environment | Fixed in PR #73: `LINKVET_RULES_DIR` ignored in the plugin |
 | B4 | `node-guard.sh` environment read and Node probe | Reviewer hold, kept on purpose (administrator policy floor) |
