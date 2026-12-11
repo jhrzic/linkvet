@@ -91,7 +91,7 @@ linkvet --report https://example.com
 - **GitHub.** Public API only. Age of the repo and the owner, a sample of text files, install scripts, forks of popular repos whose install scripts changed, committed binaries, release assets, and a stargazer sample when `GITHUB_TOKEN` or `GH_TOKEN` is set. GitHub currently refuses the stargazer list without a token.
 - **URLs.** RDAP age, TLS, redirects, and lookalikes of known brands and AI tools. Private, loopback, and link-local hosts are refused before any fetch.
 - **npm and PyPI.** Registry metadata: age, maintainers, install scripts, yanked releases, and typosquat distance from a list of popular names. Tarballs and wheels are not downloaded.
-- **Social.** YouTube and TikTok public oEmbed only. Instagram is not logged into. If the pasted link already contains another URL, that URL can be checked. No account is created, followed, or messaged. When the oEmbed host resolves to a non-public address, LinkVet does not fetch it and the check is inconclusive.
+- **Social.** YouTube and TikTok public oEmbed only. Instagram is not logged into. If the pasted link already contains another URL, that URL can be checked. No account is created, followed, or messaged. When the oEmbed host resolves to a non-public address, LinkVet does not fetch it. The check is inconclusive unless a high-risk finding is already present.
 
 Optional, and skipped when the key is absent: VirusTotal (`VIRUSTOTAL_API_KEY` or `VT_API_KEY`), Google Web Risk (`GOOGLE_WEB_RISK_API_KEY` or `WEBRISK_API_KEY`), URLScan search (`URLSCAN_API_KEY`). URLScan is search only. LinkVet does not submit scans. `LINKVET_DISABLE_INTEL=1` skips all three.
 
@@ -119,7 +119,7 @@ Weights are added and capped at 100.
 | 25–59 | `suspicious` | Suspicious (risk …/100) |
 | 60–100 | `high` | BS (risk …/100) |
 
-An inconclusive check is not one of those bands. JSON adds `"conclusion": "inconclusive"` and `verdictLabel` is `Inconclusive`. The score band stays `legit` at 0 because nothing was scored. The CLI prints a distinct Inconclusive line (bold magenta when the terminal has color, plain text otherwise) and does not say Legit.
+An inconclusive check is not one of those bands. A refused YouTube or TikTok oEmbed sets `conclusion` to `inconclusive` when the score is below high, and the CLI prints Inconclusive (bold magenta when the terminal has color, plain text otherwise) instead of Legit or Suspicious. The refusal adds no risk weight. With no other risk signals, the score stays `legit` at 0. Other signals can still make it `suspicious`. A high verdict stays BS and is not marked inconclusive.
 
 Info rows are shown and do not add weight. The signal list is in [docs/signals.md](docs/signals.md). Pattern rules live in [`rules/`](rules/) and are the way to add a new phrase. See [CONTRIBUTING.md](CONTRIBUTING.md).
 

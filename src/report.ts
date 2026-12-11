@@ -41,11 +41,30 @@ ${report.notes.map((note) => `- ${note}`).join("\n") || "- (none)"}
 
 ${report.limitations.map((note) => `- ${note}`).join("\n")}
 
-## Draft abuse report
+${draftSection(report, signals)}
+
+## Machine-readable report
+
+See the sibling JSON file.
+`;
+}
+
+function draftSection(report: Report, signals: Report["signals"]): string {
+  const url = report.target.url ?? report.input;
+  if (report.conclusion === "inconclusive" && signals.length === 0) {
+    return `## Not an abuse report
+
+This check is inconclusive. Public metadata could not be verified because the lookup was refused, and that address was not fetched. A refusal is not a finding that the link is abusive. Check it again on a normal network, without a VPN or proxy, before deciding whether to report it.
+
+- URL: ${url}
+- Checked at: ${report.checkedAt}
+- Reporter tool: ${PRODUCT_NAME} ${report.version} (${REPO_URL})`;
+  }
+  return `## Draft abuse report
 
 I am reporting the URL below because a static check flagged it. I have not asked ${PRODUCT_NAME} to submit this report. Please review the evidence and act if it violates your policies.
 
-- URL: ${report.target.url ?? report.input}
+- URL: ${url}
 - First observed by this reporter: ${report.checkedAt}
 - Reporter tool: ${PRODUCT_NAME} ${report.version} (${REPO_URL})
 - Verdict: ${report.verdictLabel} (${report.risk}/100)
@@ -56,12 +75,7 @@ Send this packet yourself, if you choose to:
 
 - the domain registrar or hosting provider abuse contact
 - Google Safe Browsing: https://safebrowsing.google.com/safebrowsing/report_badware/
-- the platform where the link was promoted (GitHub, npm, PyPI, YouTube, TikTok, Instagram)
-
-## Machine-readable report
-
-See the sibling JSON file.
-`;
+- the platform where the link was promoted (GitHub, npm, PyPI, YouTube, TikTok, Instagram)`;
 }
 
 export function writeEvidencePacket(report: Report, directory: string): { markdownPath: string; jsonPath: string } {

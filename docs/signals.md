@@ -9,7 +9,7 @@ Risk weights add up and are capped at 100.
 | 25–59 | `suspicious` | Suspicious (risk …/100) |
 | 60–100 | `high` | BS (risk …/100) |
 
-An inconclusive check is not a score band. A refused YouTube or TikTok oEmbed sets `conclusion` to `inconclusive`, prints `Inconclusive`, and adds no risk weight. The score field `verdict` stays `legit` at 0. A high verdict still wins over that label.
+An inconclusive check is not a score band. A refused YouTube or TikTok oEmbed sets `conclusion` to `inconclusive` when the resulting score is below high, prints `Inconclusive`, and adds no risk weight of its own. With no other risk signals, the score remains `legit` at 0. Unrelated risk signals may make it `suspicious`, while a high verdict takes precedence and is not marked inconclusive.
 
 Info rows are shown and do not add weight. The same id is counted once per check after evidence is merged.
 

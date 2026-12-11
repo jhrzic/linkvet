@@ -2,6 +2,7 @@
 // Must stay the first import: see zod-jitless.ts.
 import "./zod-jitless.js";
 import { createInterface } from "node:readline";
+import { Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
@@ -218,7 +219,7 @@ async function confirmInconclusive(summary, io) {
     const prompt = `${summary}\nTreat this inconclusive result as OK? [y/N] `;
     if (io.confirm)
         return io.confirm(prompt);
-    const rl = createInterface({ input: process.stdin, output: process.stderr });
+    const rl = createInterface({ input: io.promptIn ?? process.stdin, output: promptOutput(io) });
     const answer = await new Promise((resolve) => {
         rl.question(prompt, (line) => {
             rl.close();
@@ -226,6 +227,18 @@ async function confirmInconclusive(summary, io) {
         });
     });
     return inconclusiveAccepted(answer);
+}
+/** The prompt uses the same stderr sink as the rest of the CLI when one was injected. */
+function promptOutput(io) {
+    if (!io.stderr)
+        return process.stderr;
+    const write = io.stderr;
+    return new Writable({
+        write(chunk, _encoding, callback) {
+            write(typeof chunk === "string" ? chunk : chunk.toString());
+            callback();
+        },
+    });
 }
 /**
  * True when this file is the program Node was started with. Compares real paths, because a

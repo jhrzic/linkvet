@@ -2,6 +2,7 @@
 // Must stay the first import: see zod-jitless.ts.
 import "./zod-jitless.js";
 import { createInterface } from "node:readline";
+import { Writable } from "node:stream";
 import { parseArgs } from "node:util";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
@@ -31,6 +32,8 @@ export interface CliIo {
   interactive?: boolean;
   /** Answers the inconclusive prompt. Defaults to reading a line from stdin. */
   confirm?: (prompt: string) => boolean | Promise<boolean>;
+  /** Stdin for the inconclusive prompt. Defaults to process.stdin. */
+  promptIn?: NodeJS.ReadableStream;
 }
 
 export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
@@ -239,7 +242,7 @@ async function confirmInconclusive(summary: string, io: CliIo): Promise<boolean>
   if (!interactive) return false;
   const prompt = `${summary}\nTreat this inconclusive result as OK? [y/N] `;
   if (io.confirm) return io.confirm(prompt);
-  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  const rl = createInterface({ input: io.promptIn ?? process.stdin, output: promptOutput(io) });
   const answer = await new Promise<string>((resolve) => {
     rl.question(prompt, (line) => {
       rl.close();
@@ -247,6 +250,18 @@ async function confirmInconclusive(summary: string, io: CliIo): Promise<boolean>
     });
   });
   return inconclusiveAccepted(answer);
+}
+
+/** The prompt uses the same stderr sink as the rest of the CLI when one was injected. */
+function promptOutput(io: CliIo): NodeJS.WritableStream {
+  if (!io.stderr) return process.stderr;
+  const write = io.stderr;
+  return new Writable({
+    write(chunk, _encoding, callback) {
+      write(typeof chunk === "string" ? chunk : chunk.toString());
+      callback();
+    },
+  });
 }
 
 /**

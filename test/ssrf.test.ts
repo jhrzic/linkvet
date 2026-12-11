@@ -1,6 +1,8 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
+import net from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 import { describe, expect, it } from "vitest";
 
 import { inconclusiveAccepted, runCli } from "../src/cli.js";
@@ -8,6 +10,8 @@ import { checkLink } from "../src/engine.js";
 import { CheckError } from "../src/errors.js";
 import { formatReport } from "../src/format.js";
 import { runHook } from "../src/hook.js";
+import { createPinnedFetch } from "../src/pinned-fetch.js";
+import { renderEvidencePacket } from "../src/report.js";
 import { HostLookupError, isPrivateAddress, NonPublicAddressError } from "../src/ssrf.js";
 import { testDeps, toUrl } from "./helpers.js";
 
@@ -379,6 +383,54 @@ describe("inconclusive metadata confirmation", () => {
         confirm: () => inconclusiveAccepted(answer),
       });
       expect(result.code).toBe(0);
+    }
+  });
+
+  it("writes the confirmation prompt to the injected stderr", async () => {
+    let stderr = "";
+    const code = await runCli(["node", "linkvet", youtube], {
+      color: false,
+      deps: refusing(),
+      interactive: true,
+      promptIn: Readable.from(["no\n"]),
+      stdout: () => undefined,
+      stderr: (chunk) => {
+        stderr += chunk;
+      },
+    });
+    expect(code).toBe(5);
+    expect(stderr).toMatch(/\[y\/N\]/);
+    expect(stderr).toMatch(REFUSAL);
+  });
+
+  it("does not draft an abuse report for a refused oEmbed with no risk signals", async () => {
+    const report = await checkLink(youtube, refusing());
+    const packet = renderEvidencePacket(report);
+    expect(packet).toMatch(/Not an abuse report/);
+    expect(packet).not.toMatch(/static check flagged it/);
+    expect(packet).toMatch(/without a VPN or proxy/);
+  });
+
+  it("does not establish a connection when the pinned fetch resolves oEmbed to a non-public address", async () => {
+    const connect = net.Socket.prototype.connect;
+    const established: string[] = [];
+    const destinations: string[] = [];
+    net.Socket.prototype.connect = function (this: net.Socket, ...args: unknown[]) {
+      destinations.push(JSON.stringify(args, (_key, value) => (typeof value === "function" || (value && typeof value === "object" && "sockets" in value) ? undefined : value)));
+      this.once("connect", () => {
+        established.push(this.remoteAddress ?? "unknown");
+      });
+      return connect.apply(this, args as never);
+    } as typeof net.Socket.prototype.connect;
+    try {
+      const report = await checkLink(youtube, testDeps({
+        fetch: createPinnedFetch(async () => ["127.0.0.1"]),
+      }));
+      expectInconclusive(report, "YouTube", "www.youtube.com resolves to a non-public address (127.0.0.1)");
+      expect(destinations.join(" ")).not.toContain("127.0.0.1");
+      expect(established).toEqual([]);
+    } finally {
+      net.Socket.prototype.connect = connect;
     }
   });
 
