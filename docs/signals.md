@@ -9,6 +9,8 @@ Risk weights add up and are capped at 100.
 | 25–59 | `suspicious` | Suspicious (risk …/100) |
 | 60–100 | `high` | BS (risk …/100) |
 
+An inconclusive check is not a score band. A refused YouTube or TikTok oEmbed sets `conclusion` to `inconclusive` when the resulting score is below high, prints `Inconclusive`, and adds no risk weight of its own. With no other risk signals, the score remains `legit` at 0. Unrelated risk signals may make it `suspicious`, while a high verdict takes precedence and is not marked inconclusive.
+
 Info rows are shown and do not add weight. The same id is counted once per check after evidence is merged.
 
 ## Builtin
@@ -36,7 +38,8 @@ Info rows are shown and do not add weight. The same id is counted once per check
 | `code.function-constructor` | `new Function` sits next to decoded or hex text |
 | `url.lookalike` | The hostname folds into a known brand |
 | `url.punycode` | The hostname is punycode |
-| `url.private-host` | The host is private, loopback, or link-local. It is not fetched |
+| `url.private-host` | A URL host or redirect target is refused when it is private, loopback, or link-local. That address is not fetched |
+| `social.metadata-refused` | YouTube or TikTok public metadata was not checked because the oEmbed host resolved to a non-public address. The address was not fetched. The check is inconclusive, and this row adds no weight |
 | `url.raw-ip` | The host is a raw IP address |
 | `url.cross-domain-redirect` | The final host is a different registrable domain |
 | `url.unregistered-domain` | RDAP says the domain is not registered |

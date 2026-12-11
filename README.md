@@ -80,8 +80,9 @@ linkvet --report https://example.com
 | 2 | Usage or rules error |
 | 3 | Target not found |
 | 4 | Network or upstream failure. This is not a clean bill of health |
+| 5 | Inconclusive. A metadata lookup was refused because it resolved to a non-public address. Pass `--accept-inconclusive`, or answer yes to the prompt, to treat it as OK |
 
-`--fail-on` is `high` by default. `suspicious` fails on suspicious and BS. `never` always exits 0 when the check finishes.
+`--fail-on` is `high` by default. `suspicious` fails on suspicious and BS. `never` exits 0 when the check finishes with a verdict. It does not accept an inconclusive result; that still exits 5 unless `--accept-inconclusive` is set or an interactive yes is given. The JSON field `exitCode` stays the score exit (0 or 1). Exit 5 is the process exit.
 
 `--report` writes a markdown and JSON packet under `linkvet-reports/`. LinkVet does not send that packet anywhere.
 
@@ -90,7 +91,7 @@ linkvet --report https://example.com
 - **GitHub.** Public API only. Age of the repo and the owner, a sample of text files, install scripts, forks of popular repos whose install scripts changed, committed binaries, release assets, and a stargazer sample when `GITHUB_TOKEN` or `GH_TOKEN` is set. GitHub currently refuses the stargazer list without a token.
 - **URLs.** RDAP age, TLS, redirects, and lookalikes of known brands and AI tools. Private, loopback, and link-local hosts are refused before any fetch.
 - **npm and PyPI.** Registry metadata: age, maintainers, install scripts, yanked releases, and typosquat distance from a list of popular names. Tarballs and wheels are not downloaded.
-- **Social.** YouTube and TikTok public oEmbed only. Instagram is not logged into. If the pasted link already contains another URL, that URL can be checked. No account is created, followed, or messaged.
+- **Social.** YouTube and TikTok public oEmbed only. Instagram is not logged into. If the pasted link already contains another URL, that URL can be checked. No account is created, followed, or messaged. When the oEmbed endpoint or a redirect target resolves to a non-public address, LinkVet does not fetch that address. The check is inconclusive unless a high-risk finding is already present.
 
 Optional, and skipped when the key is absent: VirusTotal (`VIRUSTOTAL_API_KEY` or `VT_API_KEY`), Google Web Risk (`GOOGLE_WEB_RISK_API_KEY` or `WEBRISK_API_KEY`), URLScan search (`URLSCAN_API_KEY`). URLScan is search only. LinkVet does not submit scans. `LINKVET_DISABLE_INTEL=1` skips all three.
 
@@ -117,6 +118,8 @@ Weights are added and capped at 100.
 | 1–24 | `legit` | Legit (risk …/100) |
 | 25–59 | `suspicious` | Suspicious (risk …/100) |
 | 60–100 | `high` | BS (risk …/100) |
+
+An inconclusive check is not one of those bands. A refused YouTube or TikTok oEmbed sets `conclusion` to `inconclusive` when the score is below high, and the CLI prints Inconclusive (bold magenta when the terminal has color, plain text otherwise) instead of Legit or Suspicious. The refusal adds no risk weight. With no other risk signals, the score stays `legit` at 0. Other signals can still make it `suspicious`. A high verdict stays BS and is not marked inconclusive.
 
 Info rows are shown and do not add weight. The signal list is in [docs/signals.md](docs/signals.md). Pattern rules live in [`rules/`](rules/) and are the way to add a new phrase. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -224,6 +227,8 @@ Three modes, set with `--mode` or `LINKVET_HOOK_MODE`:
 | `audit` | Observability and testing — log risk findings without ever blocking a command | Nothing for a valid policy. Reports risk findings to stderr and in Claude Code's hook message without blocking. An invalid mode or block value still exits 2. |
 
 `--block` or `LINKVET_HOOK_BLOCK` is `high` by default. `suspicious` also blocks the suspicious verdict. The threshold is independent of the mode: advisory plus `suspicious` still allows a command when the check does not finish. Flags win over the environment variables.
+
+An inconclusive metadata check is not a clean allow. Advisory mode asks (Claude Code `permissionDecision: "ask"`, Cursor `"permission": "ask"`). Enforce mode denies it. Audit mode reports it and does not ask. The message names the metadata that could not be verified, the non-public address, and tells you to check again on a normal network without a VPN or proxy. The status line is `INCONCLUSIVE`.
 
 ```bash
 linkvet hook --mode enforce --block suspicious

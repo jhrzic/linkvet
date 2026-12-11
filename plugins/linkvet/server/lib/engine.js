@@ -2,7 +2,7 @@ import { PRODUCT_NAME } from "./brand.js";
 import { inspectGithub } from "./checks/github.js";
 import { inspectNpm } from "./checks/npm.js";
 import { inspectPypi } from "./checks/pypi.js";
-import { lookupSocial } from "./checks/social.js";
+import { lookupSocial, metadataRefusalText } from "./checks/social.js";
 import { inspectUrl } from "./checks/url.js";
 import { defaultDeps } from "./deps.js";
 import { CheckError } from "./errors.js";
@@ -23,6 +23,8 @@ export async function checkLink(input, overrides = {}, options = {}) {
     return applySummary(report, deps);
 }
 async function applySummary(report, deps) {
+    if (report.conclusion === "inconclusive")
+        return report;
     const llm = await maybeSummarize(report, deps);
     if (!llm)
         return report;
@@ -128,20 +130,31 @@ async function inspectInstall(input, command, urls, deps, rules, depth) {
 }
 async function inspectSocial(input, url, network, deps, rules, depth) {
     const metadata = await lookupSocial(url, deps);
+    const evidence = [
+        {
+            id: "social.metadata",
+            level: "info",
+            title: `${metadata.provider} public metadata`,
+            detail: metadata.title
+                ? `Title: ${metadata.title}${metadata.authorName ? ` — ${metadata.authorName}` : ""}.`
+                : "No public title was available.",
+            url: metadata.authorUrl ?? url,
+            source: "builtin",
+        },
+    ];
+    if (metadata.blocked) {
+        evidence.push({
+            id: "social.metadata-refused",
+            level: "info",
+            title: "Public metadata was not checked",
+            detail: metadataRefusalText(metadata.provider, metadata.blocked),
+            url,
+            source: "builtin",
+        });
+    }
     const partial = {
         target: { kind: "social", label: `${network} video`, url },
-        evidence: [
-            {
-                id: "social.metadata",
-                level: "info",
-                title: `${metadata.provider} public metadata`,
-                detail: metadata.title
-                    ? `Title: ${metadata.title}${metadata.authorName ? ` — ${metadata.authorName}` : ""}.`
-                    : "No public title was available.",
-                url: metadata.authorUrl ?? url,
-                source: "builtin",
-            },
-        ],
+        evidence,
         notes: metadata.notes,
         limitations: metadata.limitations,
         context: {
@@ -150,11 +163,13 @@ async function inspectSocial(input, url, network, deps, rules, depth) {
             primaryUrl: url,
             texts: {
                 description: [metadata.title, metadata.caption, metadata.authorName].filter(Boolean).join("\n"),
-                pageText: [metadata.title, metadata.caption].filter(Boolean).join("\n"),
+                pageText: [metadata.title, metadata.caption, metadata.blocked ? metadataRefusalText(metadata.provider, metadata.blocked) : ""].filter(Boolean).join("\n"),
             },
         },
     };
-    const own = await finalize(input, partial, rules, deps, true);
+    let own = await finalize(input, partial, rules, deps, true);
+    if (metadata.blocked && own.verdict !== "high")
+        own = markInconclusive(own, metadataRefusalText(metadata.provider, metadata.blocked));
     if (depth >= 1 || metadata.childLinks.length === 0)
         return own;
     const children = [];
@@ -192,15 +207,32 @@ function mergeReports(input, reports, target, extra, notes, limitations) {
         label: report.target.label,
         verdict: report.verdict,
         risk: report.risk,
+        conclusion: report.conclusion,
     }));
     const merged = buildReport(input, target, [...reports.flatMap((report) => report.evidence), ...extra], worst?.facts ?? {}, [...reports.flatMap((report) => report.notes), ...notes], [...reports.flatMap((report) => report.limitations), ...limitations], { now: () => new Date(reports[0]?.checkedAt ?? Date.now()) });
-    return { ...merged, components };
+    const refused = reports.find((report) => report.conclusion === "inconclusive");
+    const finished = { ...merged, components };
+    if (refused && merged.verdict !== "high")
+        return markInconclusive(finished, refused.summary.replace(/^Inconclusive\. /, ""));
+    return finished;
+}
+function markInconclusive(report, reason) {
+    return {
+        ...report,
+        conclusion: "inconclusive",
+        verdictLabel: "Inconclusive",
+        summary: `Inconclusive. ${reason}`,
+    };
 }
 function rescore(report, evidence, notes, limitations) {
     const rebuilt = buildReport(report.input, report.target, evidence, report.facts, notes, limitations, {
         now: () => new Date(report.checkedAt),
     });
-    return { ...rebuilt, components: report.components };
+    const finished = { ...rebuilt, components: report.components };
+    if (report.conclusion === "inconclusive" && rebuilt.verdict !== "high") {
+        return markInconclusive(finished, report.summary.replace(/^Inconclusive\. /, ""));
+    }
+    return finished;
 }
 function buildReport(input, target, evidence, facts, notes, limitations, clock) {
     const sorted = sortEvidence(dedupe(evidence));

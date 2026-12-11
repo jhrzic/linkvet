@@ -1,6 +1,10 @@
 import { parseJson } from "../http.js";
 import { classifyConnectError } from "../ssrf.js";
 import { asString, asRecord, extractHttpUrls, USER_AGENT } from "../text.js";
+/** What a refused oEmbed could not verify, and how to try again. The address was not fetched. */
+export function metadataRefusalText(provider, why) {
+    return `${provider} public metadata could not be verified because ${why}. That address was not fetched. Check this link again on a normal network, without a VPN or proxy.`;
+}
 const builtins = [];
 const extras = [];
 export function registerSocialProvider(provider) {
@@ -60,13 +64,19 @@ async function oEmbed(endpoint, page, ctx, provider) {
     }
     catch (err) {
         const failure = classifyConnectError(err);
-        if (failure.kind === "lookup" || failure.kind === "non-public")
+        // A DNS failure is a failed check. A refused address is not: the pasted link is still reported.
+        if (failure.kind === "lookup")
             throw err;
+        const refused = failure.kind === "non-public";
+        const detail = refused
+            ? metadataRefusalText(provider, failure.message)
+            : `${provider} oEmbed failed: ${err instanceof Error ? err.message : String(err)}`;
         return {
             provider,
             links: extractHttpUrls(page.toString()),
-            notes: [`${provider} oEmbed failed: ${err instanceof Error ? err.message : String(err)}`],
+            notes: [detail],
             limitations,
+            blocked: refused ? failure.message : undefined,
         };
     }
 }

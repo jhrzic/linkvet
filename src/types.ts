@@ -5,6 +5,13 @@ export type TargetKind = "github" | "url" | "npm" | "pypi" | "social" | "install
 
 export type Verdict = "legit" | "suspicious" | "high";
 
+/**
+ * Outcome separate from the score band. Omitted when the check finished.
+ * `inconclusive` matches the conclusion value in the unmerged coverage schema
+ * (PR #62) without adopting that schema's version or coverage object.
+ */
+export type Conclusion = "inconclusive";
+
 export type Scalar = string | number | boolean;
 
 export type EvidenceSource = "builtin" | "rule" | "intel";
@@ -30,6 +37,7 @@ export interface ReportComponent {
   label: string;
   verdict: Verdict;
   risk: number;
+  conclusion?: Conclusion;
 }
 
 export interface Report {
@@ -40,10 +48,16 @@ export interface Report {
   checkedAt: string;
   target: TargetInfo;
   verdict: Verdict;
-  verdictLabel: "Legit" | "Suspicious" | "BS";
+  /** Score-band label, or `Inconclusive` when `conclusion` is `inconclusive`. */
+  verdictLabel: "Legit" | "Suspicious" | "BS" | "Inconclusive";
   risk: number;
-  /** 1 when the verdict is high, otherwise 0. The process exit code follows `--fail-on`. */
+  /**
+   * 1 when the verdict is high, otherwise 0. This is the score exit, not the
+   * process exit. An inconclusive check still exits 5 unless the user accepts it.
+   */
   exitCode: number;
+  /** Set when a metadata fetch was refused and the score is not a finished verdict. */
+  conclusion?: Conclusion;
   summary: string;
   summarySource: "deterministic" | "llm";
   evidence: EvidenceItem[];

@@ -52,6 +52,9 @@ describe("hook policy helper", () => {
     expect(dispositionFromReport(report({ verdict: "high", status: "NOT_COVERED" }))).toBe("HIGH_RISK");
     expect(dispositionFromReport(report({ verdict: "suspicious", status: "HIGH_RISK" }))).toBe("WARN");
     expect(dispositionFromReport(report({ verdict: "legit", status: "HIGH_RISK" }))).toBe("HIGH_RISK");
+    expect(dispositionFromReport(report({ verdict: "legit", conclusion: "inconclusive" }))).toBe("INCONCLUSIVE");
+    expect(dispositionFromReport(report({ verdict: "suspicious", conclusion: "inconclusive" }))).toBe("INCONCLUSIVE");
+    expect(dispositionFromReport(report({ verdict: "high", conclusion: "inconclusive" }))).toBe("HIGH_RISK");
   });
 
   it("blocks failed coverage only in enforce, and suspicious only at that threshold", () => {
@@ -64,6 +67,20 @@ describe("hook policy helper", () => {
     expect(blocksDisposition("SCAN_FAILED", advisory)).toBe(false);
     expect(blocksDisposition("SCAN_FAILED", enforce)).toBe(true);
     expect(blocksDisposition("NOT_COVERED", enforce)).toBe(true);
+    expect(blocksDisposition("INCONCLUSIVE", advisory)).toBe(false);
+    expect(blocksDisposition("INCONCLUSIVE", enforce)).toBe(true);
+    const ask = verdictAction(advisory, report({ verdict: "suspicious", conclusion: "inconclusive", summary: "Inconclusive. metadata could not be verified because the host resolves to a non-public address. Check again on a normal network, without a VPN or proxy." }));
+    expect(ask.ask).toBe(true);
+    expect(ask.deny).toBe(false);
+    expect(ask.status).toBe("INCONCLUSIVE");
+    expect(ask.text).toMatch(/VPN or proxy/);
+    const denied = verdictAction(enforce, report({ verdict: "legit", conclusion: "inconclusive", summary: "Inconclusive. metadata could not be verified." }));
+    expect(denied.deny).toBe(true);
+    expect(denied.status).toBe("INCONCLUSIVE");
+    const audit = verdictAction({ mode: "audit", block: "high" }, report({ verdict: "legit", conclusion: "inconclusive", summary: "Inconclusive. metadata could not be verified." }));
+    expect(audit.deny).toBe(false);
+    expect(audit.ask).toBeUndefined();
+    expect(audit.status).toBe("INCONCLUSIVE");
     expect(blocksDisposition("UNKNOWN", enforce)).toBe(true);
     expect(blocksDisposition("CLEAN_NO_SIGNALS", enforce)).toBe(false);
     const covered = verdictAction(enforce, report({ verdict: "legit", status: "NOT_COVERED", summary: "partial" }));
@@ -1187,6 +1204,7 @@ function report(partial: {
   status?: unknown;
   scanStatus?: unknown;
   coverage?: unknown;
+  conclusion?: "inconclusive";
 }) {
   return {
     verdict: partial.verdict,
@@ -1197,6 +1215,7 @@ function report(partial: {
     status: partial.status,
     scanStatus: partial.scanStatus,
     coverage: partial.coverage,
+    conclusion: partial.conclusion,
   };
 }
 

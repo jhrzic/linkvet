@@ -19,6 +19,13 @@ export interface SocialMetadata {
   links: string[];
   notes: string[];
   limitations: string[];
+  /** Set when the metadata host was refused because it is not a public address. */
+  blocked?: string;
+}
+
+/** What a refused oEmbed could not verify, and how to try again. The address was not fetched. */
+export function metadataRefusalText(provider: string, why: string): string {
+  return `${provider} public metadata could not be verified because ${why}. That address was not fetched. Check this link again on a normal network, without a VPN or proxy.`;
 }
 
 /**
@@ -94,12 +101,18 @@ async function oEmbed(endpoint: string, page: URL, ctx: SocialLookupContext, pro
     };
   } catch (err) {
     const failure = classifyConnectError(err);
-    if (failure.kind === "lookup" || failure.kind === "non-public") throw err;
+    // A DNS failure is a failed check. A refused address is not: the pasted link is still reported.
+    if (failure.kind === "lookup") throw err;
+    const refused = failure.kind === "non-public";
+    const detail = refused
+      ? metadataRefusalText(provider, failure.message)
+      : `${provider} oEmbed failed: ${err instanceof Error ? err.message : String(err)}`;
     return {
       provider,
       links: extractHttpUrls(page.toString()),
-      notes: [`${provider} oEmbed failed: ${err instanceof Error ? err.message : String(err)}`],
+      notes: [detail],
       limitations,
+      blocked: refused ? failure.message : undefined,
     };
   }
 }

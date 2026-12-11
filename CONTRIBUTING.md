@@ -90,7 +90,7 @@ echo '{"tool_name":"Bash","tool_input":{"command":"npm install lodash"}}' | node
 echo '{"tool_name":"Bash","tool_input":{"command":"pip install reqeusts"}}' | node dist/cli.js hook --mode enforce --block suspicious; echo "exit $?"
 ```
 
-The last line of stderr is `linkvet status: ...` (`HIGH_RISK`, `WARN`, `SCAN_FAILED`, `NOT_COVERED`, and so on). [docs/claude-integration/SECURITY-LIMITATIONS.md](docs/claude-integration/SECURITY-LIMITATIONS.md) explains each status and mode.
+The last line of stderr is `linkvet status: ...` (`HIGH_RISK`, `WARN`, `INCONCLUSIVE`, `SCAN_FAILED`, `NOT_COVERED`, and so on). [docs/claude-integration/SECURITY-LIMITATIONS.md](docs/claude-integration/SECURITY-LIMITATIONS.md) explains each status and mode.
 
 To try it inside Claude Code with your build:
 
