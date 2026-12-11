@@ -91,7 +91,7 @@ linkvet --report https://example.com
 - **GitHub.** Public API only. Age of the repo and the owner, a sample of text files, install scripts, forks of popular repos whose install scripts changed, committed binaries, release assets, and a stargazer sample when `GITHUB_TOKEN` or `GH_TOKEN` is set. GitHub currently refuses the stargazer list without a token.
 - **URLs.** RDAP age, TLS, redirects, and lookalikes of known brands and AI tools. Private, loopback, and link-local hosts are refused before any fetch.
 - **npm and PyPI.** Registry metadata: age, maintainers, install scripts, yanked releases, and typosquat distance from a list of popular names. Tarballs and wheels are not downloaded.
-- **Social.** YouTube and TikTok public oEmbed only. Instagram is not logged into. If the pasted link already contains another URL, that URL can be checked. No account is created, followed, or messaged. When the oEmbed host resolves to a non-public address, LinkVet does not fetch it. The check is inconclusive unless a high-risk finding is already present.
+- **Social.** YouTube and TikTok public oEmbed only. Instagram is not logged into. If the pasted link already contains another URL, that URL can be checked. No account is created, followed, or messaged. When the oEmbed endpoint or a redirect target resolves to a non-public address, LinkVet does not fetch that address. The check is inconclusive unless a high-risk finding is already present.
 
 Optional, and skipped when the key is absent: VirusTotal (`VIRUSTOTAL_API_KEY` or `VT_API_KEY`), Google Web Risk (`GOOGLE_WEB_RISK_API_KEY` or `WEBRISK_API_KEY`), URLScan search (`URLSCAN_API_KEY`). URLScan is search only. LinkVet does not submit scans. `LINKVET_DISABLE_INTEL=1` skips all three.
 

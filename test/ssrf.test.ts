@@ -386,6 +386,18 @@ describe("inconclusive metadata confirmation", () => {
     }
   });
 
+  it("treats a prompt that closes without a newline as no", async () => {
+    const code = await runCli(["node", "linkvet", youtube], {
+      color: false,
+      deps: refusing(),
+      interactive: true,
+      promptIn: Readable.from([]),
+      stdout: () => undefined,
+      stderr: () => undefined,
+    });
+    expect(code).toBe(5);
+  });
+
   it("writes the confirmation prompt to the injected stderr", async () => {
     let stderr = "";
     const code = await runCli(["node", "linkvet", youtube], {

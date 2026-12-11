@@ -244,10 +244,16 @@ async function confirmInconclusive(summary: string, io: CliIo): Promise<boolean>
   if (io.confirm) return io.confirm(prompt);
   const rl = createInterface({ input: io.promptIn ?? process.stdin, output: promptOutput(io) });
   const answer = await new Promise<string>((resolve) => {
-    rl.question(prompt, (line) => {
+    let settled = false;
+    const finish = (line: string) => {
+      if (settled) return;
+      settled = true;
       rl.close();
       resolve(line);
-    });
+    };
+    // EOF with no newline never calls the question callback. Treat that as no.
+    rl.once("close", () => finish(""));
+    rl.question(prompt, (line) => finish(line));
   });
   return inconclusiveAccepted(answer);
 }

@@ -221,10 +221,17 @@ async function confirmInconclusive(summary, io) {
         return io.confirm(prompt);
     const rl = createInterface({ input: io.promptIn ?? process.stdin, output: promptOutput(io) });
     const answer = await new Promise((resolve) => {
-        rl.question(prompt, (line) => {
+        let settled = false;
+        const finish = (line) => {
+            if (settled)
+                return;
+            settled = true;
             rl.close();
             resolve(line);
-        });
+        };
+        // EOF with no newline never calls the question callback. Treat that as no.
+        rl.once("close", () => finish(""));
+        rl.question(prompt, (line) => finish(line));
     });
     return inconclusiveAccepted(answer);
 }
