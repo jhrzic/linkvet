@@ -1051,7 +1051,7 @@ const PM_VALUE_OPTIONS = new Set([
     "--workspace",
 ]);
 /** `docker` and `podman` global options that take the next word as their value. */
-const CONTAINER_VALUE_OPTIONS = new Set(["--context", "-c", "--host", "-H", "--config", "--log-level", "-l", "--tlscacert", "--tlscert", "--tlskey", "--connection", "--url", "--identity", "--root", "--runroot", "--storage-driver", "--storage-opt", "--runtime", "--runtime-flag", "--cgroup-manager", "--conmon", "--events-backend", "--hooks-dir", "--imagestore", "--module", "--network-cmd-path", "--out", "--ssh", "--tmpdir", "--transient-store"]);
+const CONTAINER_VALUE_OPTIONS = new Set(["--context", "-c", "--host", "-H", "--config", "--log-level", "-l", "--tlscacert", "--tlscert", "--tlskey", "--connection", "--url", "--identity", "--root", "--runroot", "--storage-driver", "--storage-opt", "--runtime", "--runtime-flag", "--cgroup-manager", "--conmon", "--events-backend", "--hooks-dir", "--imagestore", "--module", "--network-cmd-path", "--out", "--ssh", "--tmpdir"]);
 /** Git subcommand after global options. `git log --grep clone` is `log`, not `clone`. */
 function gitInvocation(rest) {
     return invocationAfterOptions(rest, GIT_VALUE_OPTIONS);

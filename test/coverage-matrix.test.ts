@@ -109,6 +109,8 @@ const rows: Row[] = [
   { group: "container", command: "mvn dependency:copy -Dartifact=junit:junit:4.13.2 -DoutputDirectory=lib", expected: "not_covered" },
   { group: "container", command: "mvn dependency:unpack -Dartifact=junit:junit:4.13.2", expected: "not_covered" },
   { group: "container", command: "podman --runtime crun --root /tmp/r pull nginx", expected: "not_covered" },
+  { group: "container", command: "podman --transient-store pull nginx", expected: "not_covered" },
+  { group: "container", command: "docker --debug run nginx", expected: "not_covered" },
   { group: "container", command: "mvn dependency:resolve", expected: "ignored" },
   { group: "container", command: "alias d='docker pull'", expected: "not_covered" },
   { group: "container", command: "echo nginx | xargs docker pull", expected: "not_covered" },
