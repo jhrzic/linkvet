@@ -1028,6 +1028,8 @@ describe("hook modes for installs LinkVet cannot assess", () => {
     "mvn dependency:get -Dartifact=junit:junit:4.13.2",
     "mvn dependency:get@fetch -Dartifact=junit:junit:4.13.2",
     "mvnd dependency:get -Dartifact=junit:junit:4.13.2",
+    "mvn dependency:3.6.0:get -Dartifact=junit:junit:4.13.2",
+    `podman ${"--cdi-spec-dir /etc/cdi ".repeat(8)}-cdefault --log-level warn pull nginx`,
   ];
 
   /** Fails the test on any outbound request, and counts the attempts. */
@@ -1062,6 +1064,19 @@ describe("hook modes for installs LinkVet cannot assess", () => {
       const audit = await hook(claude(command), { ...settings("audit"), deps });
       expect(audit.code, command).toBe(0);
       expect(String(JSON.parse(audit.stdout).systemMessage)).toContain("NOT_COVERED");
+    }
+    expect(counter.calls).toBe(0);
+  });
+
+  it("any number of unknown container options before pull stays NOT_COVERED, in linear time", async () => {
+    const { counter, deps } = countingDeps();
+    for (const count of [8, 9, 64, 2000]) {
+      const command = `podman ${"--unknown-opt /x ".repeat(count)}pull nginx`;
+      const started = Date.now();
+      const result = await hook(claude(command), { ...settings("enforce"), deps });
+      expect(result.code, `${count} options`).toBe(2);
+      expect(result.stderr.trimEnd().endsWith(`${PRODUCT_NAME} status: NOT_COVERED`)).toBe(true);
+      expect(Date.now() - started, `${count} options`).toBeLessThan(2000);
     }
     expect(counter.calls).toBe(0);
   });

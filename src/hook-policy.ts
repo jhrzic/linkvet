@@ -1043,24 +1043,36 @@ const CONTAINER_FETCH_SUBS = new Set(["pull", "run", "create", "image pull", "co
  * may or may not take a value, so both readings are tried: `podman --new-opt /tmp pull nginx` must not
  * read `/tmp` as the subcommand and let the pull through.
  */
-function containerInvocations(rest: string[], start = 0, depth = 0): { sub?: string; after: number }[] {
-  let index = start;
-  while (index < rest.length) {
-    const word = rest[index]!;
-    if (word === "--") return [{ sub: rest[index + 1], after: index + 2 }];
-    if (!word.startsWith("-")) return [{ sub: word, after: index + 1 }];
-    const name = word.split("=")[0] ?? word;
-    index += 1;
-    if (word.includes("=") || CONTAINER_FLAG_OPTIONS.has(name)) continue;
-    if (CONTAINER_VALUE_OPTIONS.has(name)) {
-      index += 1;
+function containerInvocations(rest: string[], start = 0): { sub?: string; after: number }[] {
+  // Every position a subcommand could start at, explored once each, so the work is linear in the
+  // number of words and no reading is dropped however many unknown options come first.
+  const results: { sub?: string; after: number }[] = [];
+  const seen = new Set<number>();
+  const pending = [start];
+  while (pending.length > 0) {
+    const index = pending.pop()!;
+    if (seen.has(index)) continue;
+    seen.add(index);
+    if (index >= rest.length) {
+      results.push({ after: index });
       continue;
     }
-    // Unknown option: it may take the next word as its value. Try both readings, bounded.
-    if (depth >= 8) return [{ sub: rest[index], after: index + 1 }, ...containerInvocations(rest, index + 1, depth + 1)];
-    return [...containerInvocations(rest, index, depth + 1), ...containerInvocations(rest, index + 1, depth + 1)];
+    const word = rest[index]!;
+    if (word === "--") {
+      results.push({ sub: rest[index + 1], after: index + 2 });
+      continue;
+    }
+    if (!word.startsWith("-")) {
+      results.push({ sub: word, after: index + 1 });
+      continue;
+    }
+    const name = word.split("=")[0] ?? word;
+    if (word.includes("=") || CONTAINER_FLAG_OPTIONS.has(name)) pending.push(index + 1);
+    else if (CONTAINER_VALUE_OPTIONS.has(name)) pending.push(index + 2);
+    // Unknown option: it may or may not take the next word as its value. Try both readings.
+    else pending.push(index + 1, index + 2);
   }
-  return [{ after: index }];
+  return results;
 }
 
 /** Git subcommand after global options. `git log --grep clone` is `log`, not `clone`. */
@@ -1200,8 +1212,8 @@ function unsupportedManagerInstall(base: string, rest: string[]): boolean {
       // `mvn dependency:get -Dartifact=...` resolves an artifact from a remote repository. `copy` and
       // `unpack` do the same for the artifact named in -Dartifact. `resolve` and `copy-dependencies`
       // read the project's own pom, like a bare `npm install`, and are not matched. A goal may carry an
-      // execution id: `dependency:get@fetch`.
-      return rest.some((word) => /(?:^|:)dependency:(?:get|copy|unpack)(?:@[\w.-]+)?$|maven-dependency-plugin(?::[\w.-]+)?:(?:get|copy|unpack)(?:@[\w.-]+)?$/.test(word));
+      // execution id: `dependency:get@fetch`, and the plugin prefix can carry a version: `dependency:3.6.0:get`.
+      return rest.some((word) => /(?:^|:)dependency(?::[\w.-]+)?:(?:get|copy|unpack)(?:@[\w.-]+)?$|maven-dependency-plugin(?::[\w.-]+)?:(?:get|copy|unpack)(?:@[\w.-]+)?$/.test(word));
     case "dotnet":
       return (verb === "add" && rest.includes("package") && args(rest.indexOf("package") + 1)) || (verb === "tool" && rest[1] === "install" && args(2));
     default:
