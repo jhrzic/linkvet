@@ -348,6 +348,13 @@ function normalizePath(path: string): string {
   return (absolute ? "/" : "") + parts.join("/");
 }
 
+/** `npx -c '<command>'` runs a shell command the hook does not screen, even when `-p` packages are screened. */
+function runsNpxCall(segment: string): boolean {
+  const words = stripWrappers(shellWords(segment));
+  const base = binBase(words[0] ?? "");
+  return (base === "npx" || base === "pnpx") && npxCallsCommand(words.slice(1));
+}
+
 /**
  * A screened target in a pipeline must not hide another install in a later
  * stage. `curl | sh` stays covered because the extractor already returns it.
@@ -359,13 +366,6 @@ function normalizePath(path: string): string {
  * one operator (bash's `2>&1 |`); the `&` is not part of the next command.
  * Redirects such as `2>&1` stay on their command.
  */
-/** `npx -c '<command>'` runs a shell command the hook does not screen, even when `-p` packages are screened. */
-function runsNpxCall(segment: string): boolean {
-  const words = stripWrappers(shellWords(segment));
-  const base = binBase(words[0] ?? "");
-  return (base === "npx" || base === "pnpx") && npxCallsCommand(words.slice(1));
-}
-
 function segmentHasUncoveredInstall(segment: string): boolean {
   const extracted = extractTargetsFromShell(segment);
   if (extracted.length === 0 && hidesInstall(segment, 0)) return true;
