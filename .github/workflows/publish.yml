@@ -122,6 +122,37 @@ jobs:
           path: pack/*.tgz
           if-no-files-found: error
           retention-days: 7
+      # CycloneDX SBOM of the runtime dependencies, from the same package-lock the tarball
+      # was built from. Kept outside pack/, which the publish job requires to hold only the tarball.
+      - name: Generate SBOM (CycloneDX, runtime dependencies)
+        id: sbom
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+          SHA256: ${{ steps.pack.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p sbom
+          npm sbom --sbom-format cyclonedx --omit dev > sbom/sbom.cdx.json
+          node -e '
+            const s = JSON.parse(require("fs").readFileSync("sbom/sbom.cdx.json", "utf8"));
+            if (s.bomFormat !== "CycloneDX") { console.error("::error::npm sbom did not write a CycloneDX document"); process.exit(1); }
+            console.log(`CycloneDX ${s.specVersion}, ${(s.components || []).length} components`);
+          '
+          sbom_sha="$(sha256sum sbom/sbom.cdx.json | cut -d' ' -f1)"
+          {
+            echo "### Release evidence"
+            echo ""
+            echo "| File | SHA-256 |"
+            echo "| --- | --- |"
+            echo "| $TARBALL | $SHA256 |"
+            echo "| sbom.cdx.json | $sbom_sha |"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sbom
+          path: sbom/sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 90
 
   publish:
     name: npm publish --provenance
