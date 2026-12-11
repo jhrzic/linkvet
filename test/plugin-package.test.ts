@@ -85,10 +85,14 @@ describe("plugin runtime contents", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("keeps each vendored package.json to the fields the directory accepts", () => {
-    const allowed = new Set(["name", "version", "license", "type"]);
-    for (const path of files.filter((p) => p.startsWith(join(serverDir, "vendor")) && p.endsWith("package.json"))) {
-      expect(Object.keys(JSON.parse(text(path))).every((key) => allowed.has(key))).toBe(true);
+  it("keeps every package.json in the plugin to the fields the directory accepts", () => {
+    // The directory's list for package.json, from its validation report (LOCAL_CODE_UNKNOWN_KEY).
+    const allowed = new Set(["name", "displayName", "version", "description", "keywords", "homepage", "bugs", "license", "author", "contributors", "maintainers", "funding", "repository", "private", "type", "files", "engines", "$schema"]);
+    const manifests = files.filter((p) => p.endsWith("package.json"));
+    expect(manifests.length).toBeGreaterThan(1);
+    for (const path of manifests) {
+      const extra = Object.keys(JSON.parse(text(path))).filter((key) => !allowed.has(key));
+      expect({ path: relative(pluginDir, path), extra }).toEqual({ path: relative(pluginDir, path), extra: [] });
     }
   });
 
