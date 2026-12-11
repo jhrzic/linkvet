@@ -87,7 +87,7 @@ Every hook message ends with `linkvet status: <STATUS>`.
 
 `test/coverage-matrix.test.ts` is the regression matrix. Each row is a harmless command and the class the hook must give it: screened, `NOT_COVERED`, or ignored.
 
-Now reported as `NOT_COVERED` (they passed silently before this change; the matrix has 96 `not_covered` rows in all):
+Now reported as `NOT_COVERED` (they passed silently before this change; each has a `not_covered` row in `test/coverage-matrix.test.ts`):
 
 - `sh -c "$(curl …)"` and `bash <(curl …)`
 - a downloaded file run by a later command: `curl -o i.sh URL && sh i.sh`, `curl -O …; bash install.sh`, `wget URL && ./install.sh`
@@ -97,7 +97,7 @@ Now reported as `NOT_COVERED` (they passed silently before this change; the matr
 - package names or commands filled in at run time: `npm install $P`, `npm install $(cat list)`, `$(echo npm) install …`, and a command substitution in a leading assignment (`FOO="$(…)" npm install …`)
 - `npm exec`, `npm x`, `npm create`, `npm init <pkg>`, `yarn global add`, `bun x`, `deno run npm:`
 - package managers LinkVet does not query: `apt`, `apt-get`, `aptitude`, `yum`, `dnf`, `zypper`, `apk add`, `pacman -S`, `brew`, `port`, `snap`, `flatpak`, `choco`, `winget`, `scoop`, `nuget`, `conda`, `mamba`, `micromamba`, `composer require`, `dotnet add package`, `dotnet tool install`, `gem`, `cargo`, `go install`, `gh repo clone`, `uvx`, `pipx`, `uv add`, `poetry add` (the last nine were already covered)
-- container and Maven fetches: `docker pull`, `docker run` and `docker create` with an image, the `image pull` and `container run` forms, the same for `podman`, and `mvn dependency:get`, `dependency:copy` and `dependency:unpack` (also `mvnw` and the full plugin goal). LinkVet does not query Docker Hub or Maven Central. `docker run` counts even when the image may already be local, because the hook cannot tell. `docker build`, `docker compose` and Maven goals that read the project's own pom (`dependency:resolve`, `install`) are not recognised
+- container and Maven fetches: `docker pull`, `docker run` and `docker create` with an image, the `image pull`, `container run` and `container create` forms, `docker plugin install` and `docker service create`, the same for `podman`, and `mvn dependency:get`, `dependency:copy` and `dependency:unpack` (also with an execution id such as `dependency:get@fetch`, through `mvnw`, `mvnd`, a `.exe`/`.cmd` name, and the full plugin goal). A `docker`/`podman` global option the hook does not know is read both as a flag and as taking a value, so an unfamiliar option cannot hide the subcommand. LinkVet does not query Docker Hub or Maven Central. `docker run` counts even when the image may already be local, because the hook cannot tell. `docker build`, `docker compose`, `docker buildx` and Maven goals that read the project's own pom (`dependency:resolve`, `install`) are not recognised; the first two and `dependency:resolve` are `gap` rows in the matrix
 
 Bypass attempts in the matrix (`bypass` group, 35 rows): aliases (`alias ni='npm install'`), shell functions and `{ ...; }` groups, `if ...; then`, chaining with `&&`, `||`, `;`, `&` and newlines (screened), `sudo` with options, `sudo env`, `sudo sh -c`, `doas`, `su -c`, `script -c`, `exec`, `builtin`, `timeout`, `stdbuf`, `ionice`, `nice`, options before the verb (`apt-get -y install`, `apt-get -o … install`, `conda -y install`), environment prefixes, `curl -o/path` with the value attached, `bash < downloaded.sh`, and a command name from `$(...)` followed by options.
 
