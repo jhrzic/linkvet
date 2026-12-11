@@ -34,10 +34,10 @@ __STYLE__
         <ul>
           <li><strong>GitHub repo:</strong> api.github.com and raw.githubusercontent.com.</li>
           <li><strong>npm or PyPI package:</strong> registry.npmjs.org or pypi.org.</li>
-          <li><strong>URL:</strong> the full URL you gave, including its path and query string, is requested from its host, and from each host it redirects to. The registered domain is sent to rdap.org for registration data.</li>
+          <li><strong>URL:</strong> the full URL you gave, including its path and query string, is requested from its host. If that host redirects to another public address, the URL in the redirect is requested too; a redirect to a private or local address is refused and not fetched. The registered domain is sent to rdap.org for registration data.</li>
           <li><strong>YouTube or TikTok link:</strong> that site's public oEmbed endpoint.</li>
         </ul>
-        <p>Those services see your IP address and what you looked up (a repository or package name, or for a URL check the full URL), as they would for any request. If a URL carries a token or other secret in its path or query, that host and any redirect target receive it. The requests carry a <code>User-Agent</code> that names __DISPLAY__, its version and its repository. __DISPLAY__ never clones, installs or runs the target.</p>
+        <p>Those services see your IP address and what you looked up (a repository or package name, or for a URL check the full URL), as they would for any request. If a URL carries a token or other secret in its path or query, its host receives it, and so does a redirect target whose redirect URL includes it. The requests carry a <code>User-Agent</code> that names __DISPLAY__, its version and its repository. __DISPLAY__ never clones, installs or runs the target.</p>
       </section>
 
       <section>
