@@ -1,5 +1,6 @@
 import { envVar, PRODUCT_NAME } from "./brand.js";
 import { packageArgs, shellWords, substitutionMatcher } from "./parse.js";
+import { npxCallsCommand } from "./npx.js";
 import { extractTargetsFromShell, shellSegments } from "./shell.js";
 import type { Verdict } from "./types.js";
 
@@ -121,7 +122,7 @@ export function classifyCommand(command: string): CommandCoverage {
     else targets.push(...found);
   }
   for (const segment of segments) {
-    if (segmentHasUncoveredInstall(segment)) uncovered.push(segment);
+    if (segmentHasUncoveredInstall(segment) || pipeStages(segment).some(runsNpxCall)) uncovered.push(segment);
   }
   for (const segment of downloadThenRun(segments)) {
     if (!uncovered.includes(segment)) uncovered.push(segment);
@@ -358,6 +359,13 @@ function normalizePath(path: string): string {
  * one operator (bash's `2>&1 |`); the `&` is not part of the next command.
  * Redirects such as `2>&1` stay on their command.
  */
+/** `npx -c '<command>'` runs a shell command the hook does not screen, even when `-p` packages are screened. */
+function runsNpxCall(segment: string): boolean {
+  const words = stripWrappers(shellWords(segment));
+  const base = binBase(words[0] ?? "");
+  return (base === "npx" || base === "pnpx") && npxCallsCommand(words.slice(1));
+}
+
 function segmentHasUncoveredInstall(segment: string): boolean {
   const extracted = extractTargetsFromShell(segment);
   if (extracted.length === 0 && hidesInstall(segment, 0)) return true;
@@ -1134,6 +1142,8 @@ function directRemoteInstall(words: string[]): boolean {
     return packageArgs(pm.args).length > 0;
   }
   if (base === "npx" || base === "pnpx" || base === "bunx" || base === "uvx") {
+    // `npx -c '<command>'` / `--call` runs a shell command the hook does not screen.
+    if ((base === "npx" || base === "pnpx") && npxCallsCommand(rest)) return true;
     return remotePackages(rest).length > 0;
   }
   if (base === "pip" || base === "pip3") {
