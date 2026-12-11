@@ -371,7 +371,7 @@ describe("plugin hook timeouts and runtime guard", () => {
     expect(wrong.stderr).toContain("bundled runtime is missing");
   });
 
-  it("finds the runtime when run by hand without CLAUDE_PLUGIN_ROOT, from any of the usual folders", () => {
+  it("finds the runtime when run by hand without CLAUDE_PLUGIN_ROOT from the plugin folder or by full path", () => {
     const pluginRoot = join(root, "plugins", "linkvet");
     const clean: Record<string, string | undefined> = { ...process.env, CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" };
     delete clean.CLAUDE_PLUGIN_ROOT;
@@ -380,12 +380,16 @@ describe("plugin hook timeouts and runtime guard", () => {
     for (const [cwd, path] of [
       [pluginRoot, "scripts/node-guard.sh"],
       [pluginRoot, "./scripts/node-guard.sh"],
-      [join(pluginRoot, "scripts"), "node-guard.sh"],
       [tmpdir(), guard],
     ] as const) {
       const result = spawnSync("/bin/sh", [path, "pretooluse"], { cwd, env: clean, encoding: "utf8" });
       expect(result.status, `${cwd} ${path}: ${result.stderr}`).toBe(0);
     }
+    // Run from inside scripts/, the root would be "..", a path the directory refuses, so the guard does not
+    // guess it: the runtime counts as missing and strict mode blocks.
+    const inside = spawnSync("/bin/sh", ["node-guard.sh", "pretooluse"], { cwd: join(pluginRoot, "scripts"), env: clean, encoding: "utf8" });
+    expect(inside.status).toBe(2);
+    expect(inside.stderr).toContain("bundled runtime is missing");
     // A copy outside the plugin has no runtime beside it, so strict mode blocks.
     const dir = mkdtempSync(join(tmpdir(), "linkvet-guard-copy-"));
     try {
@@ -412,6 +416,8 @@ describe("plugin hook timeouts and runtime guard", () => {
     expect(code).toContain('case "$0" in');
     expect(code).toContain('root="${0%/scripts/node-guard.sh}"');
     expect(code).not.toContain('here=');
+    // The directory refuses a command whose script names a path above the plugin folder.
+    expect(code).not.toMatch(/(^|[^.])\.\.([^.]|$)/m);
     expect(code).not.toMatch(/(^|\s)\[\s/m);
   });
 
