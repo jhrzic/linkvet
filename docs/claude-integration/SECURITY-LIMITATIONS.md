@@ -87,7 +87,7 @@ Every hook message ends with `linkvet status: <STATUS>`.
 
 `test/coverage-matrix.test.ts` is the regression matrix. Each row is a harmless command and the class the hook must give it: screened, `NOT_COVERED`, or ignored.
 
-Now reported as `NOT_COVERED` (they passed silently before this change; each has a `not_covered` row in `test/coverage-matrix.test.ts`):
+Now reported as `NOT_COVERED` (they passed silently before this change; `test/coverage-matrix.test.ts` has `not_covered` rows for a sample of them, not for every form listed):
 
 - `sh -c "$(curl …)"` and `bash <(curl …)`
 - a downloaded file run by a later command: `curl -o i.sh URL && sh i.sh`, `curl -O …; bash install.sh`, `wget URL && ./install.sh`
