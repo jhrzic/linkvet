@@ -305,3 +305,121 @@ export function notFound(kind: "npm" | "pypi", name: string, url: string): Check
     context: { kind, facts, primaryUrl: url, texts: {} },
   };
 }
+
+/** Names kept from one lockfile. Past this, the rest are reported and not compared. */
+export const LOCKFILE_NAME_CAP = 5000;
+
+const PACKAGE_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+
+export interface NpmLockfileNames {
+  names: string[];
+  /** Valid dependency names before the cap. */
+  total: number;
+  truncated: boolean;
+  /** `parse` is not JSON. `shape` is JSON with no packages or dependencies object. */
+  error?: "parse" | "shape";
+}
+
+export interface LockfileTyposquat {
+  name: string;
+  popular: string;
+  distance: number;
+  weight: number;
+}
+
+/**
+ * Dependency names npm would install from a package-lock.json or npm-shrinkwrap.json.
+ * Lockfile v2/v3 uses `packages` (the install set). v1 uses the nested `dependencies`
+ * tree. `requires` ranges and `resolved` tarball URLs are not names and are not fetched.
+ * The root package and workspace paths are not dependencies.
+ */
+export function extractNpmLockfileNames(text: string, maxNames = LOCKFILE_NAME_CAP): NpmLockfileNames {
+  let json: unknown;
+  try {
+    json = JSON.parse(text) as unknown;
+  } catch {
+    return { names: [], total: 0, truncated: false, error: "parse" };
+  }
+  const record = asRecord(json);
+  if (!record) return { names: [], total: 0, truncated: false, error: "shape" };
+
+  const names = new Set<string>();
+  const packages = asRecord(record.packages);
+  const dependencies = asRecord(record.dependencies);
+  if (packages && Object.keys(packages).some((key) => key.includes("node_modules/"))) {
+    for (const [key, value] of Object.entries(packages)) {
+      if (!key.includes("node_modules/")) continue;
+      const fromPath = nameFromPackagesKey(key);
+      if (fromPath) addPackageName(names, fromPath);
+      const declared = asString(asRecord(value)?.name);
+      if (declared) addPackageName(names, declared);
+    }
+  } else if (dependencies) {
+    walkDependencyTree(dependencies, names);
+  } else if (!packages) {
+    return { names: [], total: 0, truncated: false, error: "shape" };
+  }
+
+  const all = [...names];
+  const cap = Math.max(0, maxNames);
+  const kept = all.slice(0, cap);
+  return { names: kept, total: all.length, truncated: all.length > kept.length };
+}
+
+/**
+ * Typosquat hits for lockfile names. Age and version count stay unknown: the
+ * registry is not queried and tarballs are not downloaded, so the weight is
+ * not reduced the way an old published package is.
+ */
+export function findLockfileTyposquats(names: readonly string[]): LockfileTyposquat[] {
+  const seen = new Set<string>();
+  const hits: LockfileTyposquat[] = [];
+  for (const raw of names) {
+    const name = raw.trim().toLowerCase();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    const hit = findTyposquat(name, POPULAR_NPM);
+    if (!hit) continue;
+    hits.push({
+      name,
+      popular: hit.popular,
+      distance: hit.distance,
+      weight: typosquatWeight(hit.distance, undefined, 0),
+    });
+  }
+  hits.sort((a, b) => a.distance - b.distance || a.name.localeCompare(b.name));
+  return hits;
+}
+
+function addPackageName(names: Set<string>, raw: string): void {
+  const name = raw.trim().toLowerCase();
+  if (name.length < 1 || name.length > 214) return;
+  if (!PACKAGE_NAME.test(name)) return;
+  names.add(name);
+}
+
+function nameFromPackagesKey(key: string): string | null {
+  const marker = "node_modules/";
+  const index = key.lastIndexOf(marker);
+  if (index === -1) return null;
+  const rest = key.slice(index + marker.length);
+  if (!rest || rest.startsWith(".")) return null;
+  const parts = rest.split("/");
+  if (parts[0]?.startsWith("@")) {
+    if (parts.length !== 2 || !parts[1]) return null;
+    return `${parts[0]}/${parts[1]}`;
+  }
+  if (parts.length !== 1 || !parts[0]) return null;
+  return parts[0];
+}
+
+function walkDependencyTree(dependencies: Record<string, unknown>, names: Set<string>): void {
+  for (const [key, value] of Object.entries(dependencies)) {
+    addPackageName(names, key);
+    const entry = asRecord(value);
+    const declared = asString(entry?.name);
+    if (declared) addPackageName(names, declared);
+    const nested = asRecord(entry?.dependencies);
+    if (nested) walkDependencyTree(nested, names);
+  }
+}

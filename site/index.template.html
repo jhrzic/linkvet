@@ -183,7 +183,7 @@
         <div class="grid">
           <article>
             <h3>GitHub repositories</h3>
-            <p>Repository age, install scripts, forks that drift from a popular parent, committed binaries, release assets and star bursts. Stargazer sampling needs a GitHub token.</p>
+            <p>Repository age, install scripts, forks that drift from a popular parent, committed binaries, release assets, star bursts, and dependency names in package-lock.json. The package tarballs are not downloaded. Stargazer sampling needs a GitHub token.</p>
           </article>
           <article>
             <h3>npm and PyPI</h3>
@@ -208,7 +208,7 @@
             <h3>What it does not do</h3>
             <ul class="list no">
               <li>Clone, install or execute the target.</li>
-              <li>Download npm tarballs or PyPI wheels, or read lockfiles in this version.</li>
+              <li>Download npm tarballs or PyPI sdists. A GitHub check reads dependency names from package-lock.json or npm-shrinkwrap.json and does not fetch those packages.</li>
               <li>Send your code, reports or commands to a LinkVet server. There is none.</li>
               <li>Log into social accounts, or submit scans and abuse reports.</li>
             </ul>

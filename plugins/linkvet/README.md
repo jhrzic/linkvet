@@ -2,7 +2,7 @@
 
 LinkVet screens a `git clone`, `npm` / `pnpm` / `yarn` install, `npx` / `pnpx` run, `pip install`, or download-to-shell installer (a download piped into `sh`, `bash` or `zsh`) target before Claude Code runs it, and blocks the high-risk ones. In the default advisory mode, a command it cannot screen or check is allowed with a warning; strict mode blocks it. Strict mode also treats `bunx`, `uvx`, `pipx` and `uv` installs as installs it must screen. It also gives Claude a `check_link` tool and a `/linkvet:inspect` skill for vetting a link on request.
 
-The target is never cloned, installed, or executed. LinkVet reads public metadata only. A low score is a heuristic, not a guarantee.
+The target is never cloned, installed, or executed. LinkVet reads public metadata only. A GitHub repository check also reads dependency names from `package-lock.json` or `npm-shrinkwrap.json` and does not download those packages. A low score is a heuristic, not a guarantee.
 
 ## Install
 

@@ -87,7 +87,7 @@ linkvet --report https://example.com
 
 ## What a check looks at
 
-- **GitHub.** Public API only. Age of the repo and the owner, a sample of text files, install scripts, forks of popular repos whose install scripts changed, committed binaries, release assets, and a stargazer sample when `GITHUB_TOKEN` or `GH_TOKEN` is set. GitHub currently refuses the stargazer list without a token.
+- **GitHub.** Public API only. Age of the repo and the owner, a sample of text files, install scripts, forks of popular repos whose install scripts changed, committed binaries, release assets, dependency names in `package-lock.json` or `npm-shrinkwrap.json` (typosquat check only; the package tarballs are not downloaded), and a stargazer sample when `GITHUB_TOKEN` or `GH_TOKEN` is set. GitHub currently refuses the stargazer list without a token. `yarn.lock` and `pnpm-lock.yaml` names are not checked.
 - **URLs.** RDAP age, TLS, redirects, and lookalikes of known brands and AI tools. Private, loopback, and link-local hosts are refused before any fetch.
 - **npm and PyPI.** Registry metadata: age, maintainers, install scripts, yanked releases, and typosquat distance from a list of popular names. Tarballs and wheels are not downloaded.
 - **Social.** YouTube and TikTok public oEmbed only. Instagram is not logged into. If the pasted link already contains another URL, that URL can be checked. No account is created, followed, or messaged.
@@ -211,7 +211,7 @@ Cursor, after the package is published:
 
 From a checkout, the same server is `node dist/cli.js mcp`. The tool is `check_link` and takes `{ "link": "..." }`. The same JSON report comes back. The server does not print a banner on stdout.
 
-Claude Code and Cursor can run `linkvet hook` before a shell command. The hook screens `git clone`, `npm` / `pnpm` / `yarn` / `npx` installs, `pip install`, `python -m pip install`, and `curl` or `wget` piped to `sh`, `bash`, or `zsh`, including `|&` and a path such as `/bin/sh`. `npm test`, `npm ci`, and a bare `npm install` of the current project are left alone. Exit 0 allows. Exit 2 blocks.
+Claude Code and Cursor can run `linkvet hook` before a shell command. The hook screens `git clone`, `npm` / `pnpm` / `yarn` / `npx` installs, `pip install`, `python -m pip install`, and `curl` or `wget` piped to `sh`, `bash`, or `zsh`, including `|&` and a path such as `/bin/sh`. `npm test`, `npm ci`, and a bare `npm install` of the current project are left alone: the hook does not read a lockfile on disk. A `git clone` of a GitHub repository does check dependency names in that repo's `package-lock.json` or `npm-shrinkwrap.json`. A name one edit from a popular package scores suspicious (50). The default hook warns and still allows the clone; it blocks that score only when the threshold is `suspicious`. Exit 0 allows. Exit 2 blocks.
 
 A redirect is not a package name, so `npm install some-pkg > log 2>&1` checks `some-pkg` only, and `tee` in `npm install some-pkg | tee log` is not a package. A package after the redirect is still checked, so `npm install lodash 2>/dev/null express` checks both. Another install after `|` or `&` is still checked, so `npm install lodash & npm install other` checks both. Quoted names such as `"left|right"` stay intact. `curl | bash` stays one install-script target.
 
@@ -244,7 +244,7 @@ Enforce mode is not a full shell parser. It fail-closes install and clone shapes
 - It does not log into TikTok, Instagram, YouTube, or anything else, and it does not read messages.
 - It does not submit URLScan jobs, Safe Browsing reports, or registrar complaints. `--report` is a file on your machine.
 - A low score is not a guarantee. A high score is not a legal finding.
-- It does not read lockfiles, npm tarballs, or PyPI sdists in this version. Those are listed in [docs/good-first-issues.md](docs/good-first-issues.md).
+- It reads dependency names from a GitHub repository's `package-lock.json` or `npm-shrinkwrap.json` and checks them for typosquats. It does not download npm tarballs or PyPI sdists. It does not read `yarn.lock`, `pnpm-lock.yaml`, or a lockfile that exists only on disk. `npm ci` and a bare `npm install` in the shell hook are still not screened. Those remaining gaps are listed in [docs/good-first-issues.md](docs/good-first-issues.md).
 - On a very large GitHub repo the recursive tree is sampled from the root when GitHub or the size cap truncates it. `vercel/next.js` is in that category, and the note says so.
 - Stargazer sampling needs `GITHUB_TOKEN`. Without it, that one signal is skipped and the rest of the check still runs.
 

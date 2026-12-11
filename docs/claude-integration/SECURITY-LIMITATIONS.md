@@ -110,7 +110,7 @@ Known gaps. These run code or fetch packages and the hook says nothing, in every
 | --- | --- |
 | `sh ./install.sh`, `./install.sh`, `source setup.sh`, `cat install.sh \| sh` | Local script; the hook does not read files. |
 | `make install`, `npm run …`, other build tools | Recipes and scripts are not read. |
-| `npm install`, `npm ci`, `pip install -r requirements.txt`, `pip install -e .` | Manifest or lockfile installs; dependencies are not read. |
+| `npm install`, `npm ci`, `pip install -r requirements.txt`, `pip install -e .` | The hook does not read the working tree. A GitHub clone check reads dependency names in that repo's `package-lock.json` or `npm-shrinkwrap.json`. `yarn.lock`, `pnpm-lock.yaml`, and a lockfile that exists only on disk are not read. |
 | `python -c "subprocess.run(['pip', 'install', 'x'])"` | Argument lists inside code are not parsed. |
 | `curl -o a.sh URL && mv a.sh b.sh && sh b.sh` | The download is renamed before it runs. |
 | Aliases, shell functions, and variables set in an earlier Bash call or a shell profile (`ni lodash`) | The hook sees one command string, not the shell's state. |

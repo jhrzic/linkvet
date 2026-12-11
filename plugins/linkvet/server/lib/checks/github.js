@@ -2,9 +2,13 @@ import { CheckError } from "../errors.js";
 import { fetchLimited, parseJson } from "../http.js";
 import { GITHUB_SETTING_HINT, githubToken } from "../runtime-config.js";
 import { ageDays, asArray, asBool, asNumber, asRecord, asString, looksBinary, networkScriptReason, redact } from "../text.js";
+import { extractNpmLockfileNames, findLockfileTyposquats } from "./npm.js";
 const INSTALL_KEYS = ["install", "preinstall", "postinstall"];
 const MAX_FILES = 12;
 const TREE_MAX_BYTES = 1_500_000;
+const LOCKFILE_MAX_BYTES = 1_500_000;
+const LOCKFILE_MAX_FILES = 3;
+const LOCKFILE_BASENAME = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json)$/i;
 export async function inspectGithub(target, deps) {
     const { owner, repo } = target;
     const repoUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
@@ -70,7 +74,11 @@ export async function inspectGithub(target, deps) {
         notes.push("Stargazer sample could not be loaded.");
     }
     const selected = selectFiles(tree, tree.length > 800 ? 6 : MAX_FILES);
-    const downloaded = await downloadFiles(owner, repo, branch, selected, deps);
+    const [downloaded, lockfileAudit] = await Promise.all([
+        downloadFiles(owner, repo, branch, selected, deps),
+        auditLockfiles(owner, repo, branch, tree, deps),
+    ]);
+    notes.push(...lockfileAudit.notes);
     const parentScripts = isFork && parentFull ? await readParentScripts(parentFull, parentBranch, deps, notes) : undefined;
     const packageFiles = downloaded.filter((file) => file.path.endsWith("package.json"));
     const scriptMap = new Map();
@@ -125,6 +133,7 @@ export async function inspectGithub(target, deps) {
     }
     const filesText = downloaded.map((file) => `===== FILE ${file.path} =====\n${file.text}`).join("\n\n");
     pushGrouped(evidence, downloaded.flatMap((file) => codeSignals(file.path, file.text, blobUrl(owner, repo, branch, file.path))));
+    evidence.push(...lockfileAudit.evidence);
     const binaries = tree.filter((entry) => entry.type === "blob" && !isSkippedPath(entry.path) && isRiskyBinary(entry.path));
     if (binaries.length > 0) {
         const named = binaries.filter((entry) => /crack|keygen|miner|stealer/i.test(entry.path) || /\.scr$/i.test(entry.path));
@@ -264,12 +273,16 @@ export async function inspectGithub(target, deps) {
         facts.ownerAgeDays = ownerAge;
     if (parentStars !== undefined)
         facts.parentStars = parentStars;
+    if (lockfileAudit.namesChecked !== undefined) {
+        facts.lockfileNamesChecked = lockfileAudit.namesChecked;
+        facts.lockfileTyposquats = lockfileAudit.typosquats;
+    }
     const packageScripts = [...scriptMap.entries()].map(([filePath, scripts]) => `${filePath}\n${JSON.stringify(scripts)}`).join("\n");
     return {
         target: { kind: "github", label: `${owner}/${repo}`, url: htmlUrl },
         notes,
         limitations: [
-            "GitHub scan uses the public API plus a sample of small text files and stargazers. It does not clone the repo or run its code.",
+            "GitHub scan uses the public API plus a sample of small text files, stargazers, and dependency names from package-lock.json or npm-shrinkwrap.json when those files are present. It does not clone the repo, run its code, or download package tarballs. yarn.lock and pnpm-lock.yaml names are not checked.",
         ],
         evidence,
         context: {
@@ -284,6 +297,33 @@ export async function inspectGithub(target, deps) {
                 packageScripts,
             },
         },
+    };
+}
+export function selectLockfiles(entries) {
+    const byDir = new Map();
+    for (const entry of entries) {
+        if (entry.type !== "blob" || isSkippedPath(entry.path) || !LOCKFILE_BASENAME.test(entry.path))
+            continue;
+        const dir = directoryOf(entry.path);
+        const list = byDir.get(dir) ?? [];
+        list.push(entry);
+        byDir.set(dir, list);
+    }
+    const preferred = [];
+    for (const list of byDir.values()) {
+        const shrink = list.filter((entry) => /npm-shrinkwrap\.json$/i.test(entry.path)).sort((a, b) => a.path.localeCompare(b.path));
+        const locks = list.filter((entry) => /package-lock\.json$/i.test(entry.path)).sort((a, b) => a.path.localeCompare(b.path));
+        const chosen = shrink[0] ?? locks[0];
+        if (chosen)
+            preferred.push(chosen);
+    }
+    const byDepth = (a, b) => depth(a.path) - depth(b.path) || a.path.localeCompare(b.path);
+    const readable = preferred.filter((entry) => (entry.size ?? 0) <= LOCKFILE_MAX_BYTES).sort(byDepth);
+    const oversized = preferred.filter((entry) => (entry.size ?? 0) > LOCKFILE_MAX_BYTES).sort(byDepth);
+    return {
+        selected: readable.slice(0, LOCKFILE_MAX_FILES),
+        oversized,
+        extraCount: Math.max(0, readable.length - LOCKFILE_MAX_FILES),
     };
 }
 export function selectFiles(entries, limit = MAX_FILES) {
@@ -465,6 +505,126 @@ async function readParentScripts(fullName, branch, deps, notes) {
         notes.push(`Could not compare install scripts with parent ${fullName}.`);
         return undefined;
     }
+}
+async function auditLockfiles(owner, repo, branch, tree, deps) {
+    const choice = selectLockfiles(tree);
+    const notes = [];
+    if (choice.extraCount === 1)
+        notes.push("1 more package lockfile was not checked.");
+    else if (choice.extraCount > 1)
+        notes.push(`${choice.extraCount} more package lockfiles were not checked.`);
+    if (choice.oversized.length === 1) {
+        notes.push(`${choice.oversized[0].path} is larger than 1.5 MB, so its dependency names were not checked.`);
+    }
+    else if (choice.oversized.length > 1) {
+        const sample = choice.oversized.slice(0, 3).map((entry) => entry.path).join(", ");
+        notes.push(`${choice.oversized.length} package lockfiles are larger than 1.5 MB, including ${sample}, so their dependency names were not checked.`);
+    }
+    const parsed = await Promise.all(choice.selected.map((file) => readLockfile(owner, repo, branch, file, deps)));
+    for (const file of parsed) {
+        if (file.error === "fetch")
+            notes.push(`${file.path} could not be read, so its dependency names were not checked.`);
+        else if (file.error === "size")
+            notes.push(`${file.path} is larger than 1.5 MB, so its dependency names were not checked.`);
+        else if (file.error === "parse")
+            notes.push(`${file.path} could not be parsed, so its dependency names were not checked.`);
+        else if (file.error === "shape")
+            notes.push(`${file.path} is not an npm lockfile, so its dependency names were not checked.`);
+        else if (file.truncated)
+            notes.push(`${file.path} lists ${file.total} dependency names. Checked the first ${file.names.length}.`);
+    }
+    const readable = parsed.filter((file) => !file.error);
+    const sawLockfile = choice.selected.length > 0 || choice.oversized.length > 0 || choice.extraCount > 0;
+    const hasPackageJson = tree.some((entry) => entry.type === "blob" && !isSkippedPath(entry.path) && /(^|\/)package\.json$/i.test(entry.path));
+    if (hasPackageJson && !sawLockfile) {
+        notes.push("A package.json is present, but no package-lock.json or npm-shrinkwrap.json was found, so dependency names were not checked.");
+    }
+    if (readable.length === 0)
+        return { evidence: [], notes, typosquats: 0 };
+    const uniqueNames = new Set();
+    const hits = [];
+    const hitIndex = new Map();
+    for (const file of readable) {
+        for (const name of file.names)
+            uniqueNames.add(name);
+        for (const hit of findLockfileTyposquats(file.names)) {
+            const existing = hitIndex.get(hit.name);
+            if (existing) {
+                if (!existing.paths.includes(file.path))
+                    existing.paths.push(file.path);
+                continue;
+            }
+            const row = { hit, paths: [file.path] };
+            hitIndex.set(hit.name, row);
+            hits.push(row);
+        }
+    }
+    const files = readable.map((file) => file.path);
+    const evidence = [{
+            id: "github.lockfile-audited",
+            level: "info",
+            title: "Lockfile dependency names checked",
+            detail: `Checked ${uniqueNames.size} dependency ${uniqueNames.size === 1 ? "name" : "names"} in ${fileList(files)}. Package tarballs were not downloaded.`,
+            url: blobUrl(owner, repo, branch, files[0]),
+            source: "builtin",
+        }];
+    if (hits.length > 0) {
+        const ranked = [...hits].sort((a, b) => a.hit.distance - b.hit.distance || a.hit.name.localeCompare(b.hit.name));
+        const weight = Math.max(...ranked.map((row) => row.hit.weight));
+        const shown = ranked.slice(0, 3).map((row) => `“${row.hit.name}” is edit distance ${row.hit.distance} from “${row.hit.popular}”`);
+        const more = ranked.length > 3 ? `, and ${ranked.length - 3} more` : "";
+        const where = fileList([...new Set(ranked.flatMap((row) => row.paths))]);
+        const noun = ranked.length === 1 ? "a name close to a popular package" : `${ranked.length} names close to popular packages`;
+        evidence.push({
+            id: "lockfile.typosquat",
+            level: "risk",
+            title: "Lockfile names a package close to a popular package",
+            detail: `${where} includes ${noun}: ${shown.join("; ")}${more}. Confirm the ${ranked.length === 1 ? "name" : "names"} before installing. Package tarballs were not downloaded.`,
+            url: blobUrl(owner, repo, branch, ranked[0].paths[0]),
+            weight,
+            source: "builtin",
+        });
+    }
+    return { evidence, notes, namesChecked: uniqueNames.size, typosquats: hits.length };
+}
+async function readLockfile(owner, repo, branch, file, deps) {
+    try {
+        const response = await fetchLimited(rawUrl(owner, repo, branch, file.path), deps, {
+            headers: { accept: "application/json, text/plain;q=0.9" },
+            maxBytes: LOCKFILE_MAX_BYTES,
+        });
+        if (response.status !== 200)
+            return { path: file.path, names: [], total: 0, truncated: false, error: "fetch" };
+        const extracted = extractNpmLockfileNames(response.text);
+        const filledCap = response.bytes.byteLength >= LOCKFILE_MAX_BYTES && (file.size === undefined || file.size > LOCKFILE_MAX_BYTES);
+        if (filledCap && extracted.error === "parse") {
+            return { path: file.path, names: [], total: 0, truncated: false, error: "size" };
+        }
+        return {
+            path: file.path,
+            names: extracted.names,
+            total: extracted.total,
+            truncated: extracted.truncated,
+            error: extracted.error,
+        };
+    }
+    catch {
+        return { path: file.path, names: [], total: 0, truncated: false, error: "fetch" };
+    }
+}
+function directoryOf(filePath) {
+    const index = filePath.lastIndexOf("/");
+    return index === -1 ? "" : filePath.slice(0, index);
+}
+function depth(filePath) {
+    return filePath.split("/").length;
+}
+function fileList(paths) {
+    if (paths.length <= 1)
+        return paths[0] ?? "the lockfile";
+    if (paths.length === 2)
+        return `${paths[0]} and ${paths[1]}`;
+    return `${paths.slice(0, -1).join(", ")}, and ${paths[paths.length - 1]}`;
 }
 async function downloadFiles(owner, repo, branch, files, deps) {
     const results = await Promise.all(files.map(async (file) => {
