@@ -1,6 +1,8 @@
 import { PRODUCT_NAME } from "./brand.js";
-/** Human-readable verdict line for terminal output (JSON keeps `verdictLabel` unchanged). */
-export function verdictDisplayLine(verdict, risk) {
+/** Human-readable verdict line for terminal output. An inconclusive check does not use the score label. */
+export function verdictDisplayLine(verdict, risk, conclusion) {
+    if (conclusion === "inconclusive" && verdict !== "high")
+        return "Inconclusive";
     const riskPart = `risk ${risk}/100`;
     if (verdict === "legit" && risk === 0) {
         return `No risk signals found (${riskPart})`;
@@ -15,13 +17,14 @@ export function verdictDisplayLine(verdict, risk) {
 }
 export function formatReport(report, color) {
     const paint = (text, code) => (color ? `\u001b[${code}m${text}\u001b[0m` : text);
-    const tone = report.verdict === "high" ? "31" : report.verdict === "suspicious" ? "33" : "32";
+    const inconclusive = report.conclusion === "inconclusive" && report.verdict !== "high";
+    const tone = inconclusive ? "1;35" : report.verdict === "high" ? "31" : report.verdict === "suspicious" ? "33" : "32";
     const lines = [
         `${paint(PRODUCT_NAME, "1")} ${report.version}`,
         "",
         `${pad("Target")} ${report.target.url ?? report.input}`,
         `${pad("Kind")} ${report.target.kind}`,
-        `${pad("Verdict")} ${paint(verdictDisplayLine(report.verdict, report.risk), tone)}`,
+        `${pad("Verdict")} ${paint(verdictDisplayLine(report.verdict, report.risk, report.conclusion), tone)}`,
         "",
         paint("Summary", "1"),
         wrap(report.summary),
@@ -40,7 +43,8 @@ export function formatReport(report, color) {
     if (report.components && report.components.length > 1) {
         lines.push("", paint("Components", "1"));
         for (const component of report.components) {
-            lines.push(`  - ${component.label}: ${component.verdict} (${component.risk}/100)`);
+            const label = component.conclusion === "inconclusive" ? "inconclusive" : component.verdict;
+            lines.push(`  - ${component.label}: ${label} (${component.risk}/100)`);
         }
     }
     if (report.notes.length > 0) {

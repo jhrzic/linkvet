@@ -14,7 +14,7 @@ export function createMcpServer(deps: Partial<Deps> = {}): McpServer {
     "check_link",
     {
       title: "Check a link",
-      description: "Check a URL, GitHub repository, npm or PyPI package, or install command. Returns a 0-100 risk score, a legit / suspicious / BS verdict, and evidence. Does not execute, install, or clone the target.",
+      description: "Check a URL, GitHub repository, npm or PyPI package, or install command. Returns a 0-100 risk score, a legit / suspicious / BS verdict, and evidence. A refused metadata lookup is inconclusive (conclusion: inconclusive) and was not fetched. Does not execute, install, or clone the target.",
       inputSchema: {
         link: z.string().min(1).describe("URL, GitHub repo, npm/pip install command, or curl | bash command"),
       },

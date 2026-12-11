@@ -29,6 +29,7 @@ Decision (John, 8 December 2026): strict mode fails closed on package managers L
 | Scanned, `WARN` | Checked; suspicious (25 to 59). | Allow, report | Allow with a visible warning (block with `block_on=suspicious`) | Same as advisory |
 | Scanned, `HIGH_RISK` | Checked; 60 or more. | Allow, report | **Blocked** | **Blocked** |
 | Supported, `SCAN_FAILED` | A check LinkVet supports failed, timed out or ran out of the shared deadline. | Allow, report | Allow with a visible warning | **Blocked: not assessed** |
+| Metadata refused, `INCONCLUSIVE` | A YouTube or TikTok metadata lookup was refused because the host resolved to a non-public address. The address was not fetched. | Allow, report the reason | **Ask**: the message says what could not be verified and to check again without a VPN or proxy | **Blocked** |
 | Unsupported, `NOT_COVERED` | An install, clone or remote script LinkVet recognises but cannot assess: unsupported package managers, wrappers, substitutions, encoded scripts. | Allow, report "ran unscanned" | **Ask**: the user must approve; the prompt says it was not assessed | **Blocked: not assessed** |
 | `UNKNOWN` | The hook payload could not be read. | Allow | Allow with a visible warning | **Blocked** |
 | Approved without scan | The user approved an advisory ask. LinkVet did not verify it. | n/a | Runs; the message says it was not verified as safe | Never: strict does not ask |
@@ -79,6 +80,7 @@ Every hook message ends with `linkvet status: <STATUS>`.
 | `HIGH_RISK` | Target scored at the BS level (60+). | Block | Block |
 | `WARN` | Target scored suspicious (25 to 59). | Allow with warning (block if `block_on=suspicious`) | Same as advisory |
 | `SCAN_FAILED` | The check errored, timed out, or ran out of the shared deadline, or the hook could not run (watchdog, Node guard). | Allow with warning | Block |
+| `INCONCLUSIVE` | Public metadata could not be verified because the host resolved to a non-public address. That address was not fetched. | Ask for approval | Block |
 | `NOT_COVERED` | The hook recognised an install, clone or remote script it cannot screen. | Ask for approval | Block |
 | `UNKNOWN` | The hook payload could not be read, or a report carried an explicit unknown status. The current engine does not produce an unknown verdict itself. | Allow (warning for invalid JSON) | Block |
 | (no message) | Screened and clean, or not an install. | Allow | Allow |

@@ -1,21 +1,24 @@
 import { envVar, PRODUCT_NAME } from "./brand.js";
 import { packageArgs, shellWords, substitutionMatcher } from "./parse.js";
 import { extractTargetsFromShell, shellSegments } from "./shell.js";
-import type { Verdict } from "./types.js";
+import type { Conclusion, Verdict } from "./types.js";
 
 /**
  * Dispositions the hook uses when deciding to allow or deny.
  *
  * Names match the coverage statuses a parallel change adds to reports
- * (`NOT_COVERED`, `SCAN_FAILED`, and the scored outcomes). This module does
- * not write them onto the public report. A high or suspicious verdict is
- * kept. When the verdict is legit, an explicit `status`, `scanStatus`, or
- * `coverage.status` is used, so either change can land first.
+ * (`NOT_COVERED`, `SCAN_FAILED`, and the scored outcomes). `INCONCLUSIVE`
+ * matches that change's conclusion value. This module does not write them
+ * onto the public report. A high verdict is kept. An inconclusive metadata
+ * check is next, including when the score band is suspicious, so the hook
+ * asks instead of allowing. When the verdict is legit, an explicit `status`,
+ * `scanStatus`, or `coverage.status` is used, so either change can land first.
  */
 export const SCAN_DISPOSITIONS = [
   "CLEAN_NO_SIGNALS",
   "WARN",
   "HIGH_RISK",
+  "INCONCLUSIVE",
   "UNKNOWN",
   "NOT_COVERED",
   "SCAN_FAILED",
@@ -47,6 +50,7 @@ export interface DispositionReport {
   status?: unknown;
   scanStatus?: unknown;
   coverage?: unknown;
+  conclusion?: Conclusion;
 }
 
 export interface PolicyEffect {
@@ -87,10 +91,13 @@ export function resolveHookPolicy(input: {
 }
 
 export function dispositionFromReport(report: DispositionReport): ScanDisposition {
-  // A finished suspicious or high verdict wins, so a coverage label cannot
-  // relabel it clean. Any explicit status is used when the verdict is legit,
-  // which is how a later NOT_COVERED or SCAN_FAILED field is picked up.
+  // A high verdict wins, so a coverage label cannot relabel it clean. An
+  // inconclusive metadata check wins over a suspicious score: the hook must
+  // ask rather than warn and allow. Any explicit status is used when the
+  // verdict is legit, which is how a later NOT_COVERED or SCAN_FAILED field
+  // is picked up.
   if (report.verdict === "high") return "HIGH_RISK";
+  if (report.conclusion === "inconclusive") return "INCONCLUSIVE";
   if (report.verdict === "suspicious") return "WARN";
   return readExplicitDisposition(report) ?? "CLEAN_NO_SIGNALS";
 }
@@ -99,7 +106,7 @@ export function blocksDisposition(disposition: ScanDisposition, policy: HookPoli
   if (policy.mode === "audit") return false;
   if (disposition === "HIGH_RISK") return true;
   if (disposition === "WARN") return policy.block === "suspicious";
-  if (disposition === "SCAN_FAILED" || disposition === "NOT_COVERED" || disposition === "UNKNOWN") {
+  if (disposition === "SCAN_FAILED" || disposition === "NOT_COVERED" || disposition === "UNKNOWN" || disposition === "INCONCLUSIVE") {
     return policy.mode === "enforce";
   }
   return false;
@@ -506,6 +513,28 @@ export function failureAction(policy: HookPolicy, target: string, message: strin
 
 export function verdictAction(policy: HookPolicy, report: DispositionReport): PolicyEffect {
   const disposition = dispositionFromReport(report);
+  if (disposition === "INCONCLUSIVE") {
+    if (policy.mode === "enforce") {
+      return {
+        deny: true,
+        status: "INCONCLUSIVE",
+        text: `${PRODUCT_NAME} blocked ${report.target.label} because the check is inconclusive and hook mode is enforce. ${report.summary}`,
+      };
+    }
+    if (policy.mode === "advisory") {
+      return {
+        deny: false,
+        ask: true,
+        status: "INCONCLUSIVE",
+        text: `${PRODUCT_NAME} could not finish checking ${report.target.label}, so it needs your approval. ${report.summary}`,
+      };
+    }
+    return {
+      deny: false,
+      status: "INCONCLUSIVE",
+      text: `${PRODUCT_NAME} audit: ${report.target.label} is inconclusive and was not blocked because hook mode is audit. ${report.summary}`,
+    };
+  }
   if (disposition === "NOT_COVERED" || disposition === "SCAN_FAILED" || disposition === "UNKNOWN") {
     const status = disposition;
     if (policy.mode === "enforce") {

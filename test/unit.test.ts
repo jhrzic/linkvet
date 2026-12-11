@@ -41,6 +41,9 @@ describe("verdict display line", () => {
     expect(verdictDisplayLine("legit", 12)).toBe("Legit (risk 12/100)");
     expect(verdictDisplayLine("suspicious", 40)).toBe("Suspicious (risk 40/100)");
     expect(verdictDisplayLine("high", 75)).toBe("BS (risk 75/100)");
+    expect(verdictDisplayLine("legit", 0, "inconclusive")).toBe("Inconclusive");
+    expect(verdictDisplayLine("suspicious", 30, "inconclusive")).toBe("Inconclusive");
+    expect(verdictDisplayLine("high", 80, "inconclusive")).toBe("BS (risk 80/100)");
   });
 });
 

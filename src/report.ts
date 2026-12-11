@@ -13,7 +13,7 @@ export function renderEvidencePacket(report: Report): string {
 - Input: ${report.input}
 - Target: ${report.target.label}
 - URL: ${report.target.url ?? "(none)"}
-- Verdict: ${report.verdictLabel}
+- Verdict: ${report.verdictLabel}${report.conclusion ? `\n- Conclusion: ${report.conclusion}` : ""}
 - Risk: ${report.risk}/100
 
 This packet was generated locally. ${PRODUCT_NAME} did not submit it to a registrar, host, Google Safe Browsing, or a platform.

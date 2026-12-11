@@ -47,7 +47,7 @@ Milestone: the CLI, hook, MCP tool, and report JSON are frozen as the 1.0 contra
 
 Deliverables:
 
-1. A written stability contract: CLI flags, exit codes (0 to 4), hook statuses, MCP `check_link` input and output, and the `--json` report schema, with a note on what counts as a breaking change.
+1. A written stability contract: CLI flags, exit codes (0 to 5), hook statuses, MCP `check_link` input and output, and the `--json` report schema, with a note on what counts as a breaking change.
 2. False positives reported during the beta triaged: each fixed, or listed in `docs/claude-integration/SECURITY-LIMITATIONS.md` under "Known false positives".
 3. `docs/ACCURACY.md` re-measured on the bench sets at the RC commit, with the commands to reproduce it.
 4. The publish workflow updated so a stable version can be published to `latest` (today it always uses `--tag beta`).

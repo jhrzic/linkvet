@@ -23,6 +23,11 @@ export interface SocialMetadata {
   blocked?: string;
 }
 
+/** What a refused oEmbed could not verify, and how to try again. The address was not fetched. */
+export function metadataRefusalText(provider: string, why: string): string {
+  return `${provider} public metadata could not be verified because ${why}. That address was not fetched. Check this link again on a normal network, without a VPN or proxy.`;
+}
+
 /**
  * Public-metadata provider. Implementations must not log in, follow, comment,
  * post, or read private messages. See CONTRIBUTING.md.
@@ -100,7 +105,7 @@ async function oEmbed(endpoint: string, page: URL, ctx: SocialLookupContext, pro
     if (failure.kind === "lookup") throw err;
     const refused = failure.kind === "non-public";
     const detail = refused
-      ? `${provider} oEmbed was refused: ${failure.message}`
+      ? metadataRefusalText(provider, failure.message)
       : `${provider} oEmbed failed: ${err instanceof Error ? err.message : String(err)}`;
     return {
       provider,

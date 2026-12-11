@@ -1,6 +1,10 @@
 import { parseJson } from "../http.js";
 import { classifyConnectError } from "../ssrf.js";
 import { asString, asRecord, extractHttpUrls, USER_AGENT } from "../text.js";
+/** What a refused oEmbed could not verify, and how to try again. The address was not fetched. */
+export function metadataRefusalText(provider, why) {
+    return `${provider} public metadata could not be verified because ${why}. That address was not fetched. Check this link again on a normal network, without a VPN or proxy.`;
+}
 const builtins = [];
 const extras = [];
 export function registerSocialProvider(provider) {
@@ -65,7 +69,7 @@ async function oEmbed(endpoint, page, ctx, provider) {
             throw err;
         const refused = failure.kind === "non-public";
         const detail = refused
-            ? `${provider} oEmbed was refused: ${failure.message}`
+            ? metadataRefusalText(provider, failure.message)
             : `${provider} oEmbed failed: ${err instanceof Error ? err.message : String(err)}`;
         return {
             provider,
