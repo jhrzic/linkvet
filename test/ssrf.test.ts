@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { checkLink } from "../src/engine.js";
 import { CheckError } from "../src/errors.js";
-import { isPrivateAddress } from "../src/ssrf.js";
-import { testDeps } from "./helpers.js";
+import { HostLookupError, isPrivateAddress, NonPublicAddressError } from "../src/ssrf.js";
+import { testDeps, toUrl } from "./helpers.js";
 
 const NEWLY_BLOCKED: [string, string][] = [
   ["reserved 240/4", "240.0.0.1"],
@@ -148,6 +148,61 @@ describe("lookup failure is not a clean result", () => {
       },
     }))).rejects.toMatchObject({ code: "lookup" });
     expect(called).toBe(false);
+  });
+});
+
+describe("auxiliary non-public refusals stay in the report", () => {
+  it("still checks the page when the RDAP lookup is refused", async () => {
+    const fetched: string[] = [];
+    const report = await checkLink("https://example.com/docs", testDeps({
+      fetch: async (input) => {
+        const url = toUrl(input);
+        fetched.push(url.hostname);
+        if (url.hostname === "rdap.org") throw new NonPublicAddressError("rdap.example", ["127.0.0.1"]);
+        return html("<h1>Example Domain</h1><p>This domain is for use in documentation.</p>");
+      },
+    }));
+    expect(fetched).toContain("example.com");
+    expect(report.notes.join(" ")).toMatch(/RDAP lookup for example.com was refused: rdap.example resolves to a non-public address \(127\.0\.0\.1\)/);
+    expect(report.signals.map((signal) => signal.id)).not.toContain("url.private-host");
+    expect(report.verdict).toBe("legit");
+  });
+
+  it("reports a non-public RDAP refusal when the error is wrapped", async () => {
+    const report = await checkLink("https://example.com/docs", testDeps({
+      fetch: async (input) => {
+        const url = toUrl(input);
+        if (url.hostname === "rdap.org") {
+          throw new Error("connect failed", { cause: new NonPublicAddressError("rdap.example", ["10.0.0.1"]) });
+        }
+        return html("<h1>Example Domain</h1><p>This domain is for use in documentation.</p>");
+      },
+    }));
+    expect(report.notes.join(" ")).toMatch(/RDAP lookup for example.com was refused: rdap.example resolves to a non-public address \(10\.0\.0\.1\)/);
+    expect(report.verdict).toBe("legit");
+  });
+
+  it("returns a social report when oEmbed is refused", async () => {
+    const report = await checkLink("https://www.youtube.com/watch?v=abcdefghijk", testDeps({
+      fetch: async () => {
+        throw new NonPublicAddressError("www.youtube.com", ["127.0.0.1"]);
+      },
+    }));
+    expect(report.target.kind).toBe("social");
+    expect(report.notes.join(" ")).toMatch(/YouTube oEmbed was refused: www.youtube.com resolves to a non-public address \(127\.0\.0\.1\)/);
+    expect(report.limitations.join(" ")).toMatch(/oEmbed/);
+    const refusal = report.signals.find((signal) => signal.id === "url.private-host");
+    expect(refusal?.weight).toBe(20);
+    expect(report.verdict).toBe("legit");
+    expect(report.risk).toBe(20);
+  });
+
+  it("still fails the social check when oEmbed cannot resolve the host", async () => {
+    await expect(checkLink("https://www.youtube.com/watch?v=abcdefghijk", testDeps({
+      fetch: async () => {
+        throw new HostLookupError("www.youtube.com", new Error("dns timeout"));
+      },
+    }))).rejects.toMatchObject({ name: "HostLookupError" });
   });
 });
 

@@ -150,20 +150,33 @@ async function inspectSocial(
   depth: number,
 ): Promise<Report> {
   const metadata = await lookupSocial(url, deps);
+  const evidence: EvidenceItem[] = [
+    {
+      id: "social.metadata",
+      level: "info",
+      title: `${metadata.provider} public metadata`,
+      detail: metadata.title
+        ? `Title: ${metadata.title}${metadata.authorName ? ` — ${metadata.authorName}` : ""}.`
+        : "No public title was available.",
+      url: metadata.authorUrl ?? url,
+      source: "builtin",
+    },
+  ];
+  if (metadata.blocked) {
+    // Same weight as a public name that resolves to a non-public address. The host was not fetched.
+    evidence.push({
+      id: "url.private-host",
+      level: "risk",
+      title: "Refusing to fetch a non-public host",
+      detail: metadata.blocked,
+      url,
+      weight: 20,
+      source: "builtin",
+    });
+  }
   const partial: CheckPartial = {
     target: { kind: "social", label: `${network} video`, url },
-    evidence: [
-      {
-        id: "social.metadata",
-        level: "info",
-        title: `${metadata.provider} public metadata`,
-        detail: metadata.title
-          ? `Title: ${metadata.title}${metadata.authorName ? ` — ${metadata.authorName}` : ""}.`
-          : "No public title was available.",
-        url: metadata.authorUrl ?? url,
-        source: "builtin",
-      },
-    ],
+    evidence,
     notes: metadata.notes,
     limitations: metadata.limitations,
     context: {

@@ -222,7 +222,12 @@ async function addDomainAge(
       });
     }
   } catch (err) {
-    if (classifyConnectError(err).kind === "non-public") throw err;
+    const failure = classifyConnectError(err);
+    // Domain age is auxiliary. A refused registration host must not drop the page scan.
+    if (failure.kind === "non-public") {
+      notes.push(`RDAP lookup for ${registrable} was refused: ${failure.message}. Domain age is unknown.`);
+      return;
+    }
     notes.push(`RDAP lookup failed for ${registrable}: ${err instanceof Error ? err.message : String(err)}`);
   }
 }

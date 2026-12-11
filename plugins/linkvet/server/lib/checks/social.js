@@ -60,13 +60,19 @@ async function oEmbed(endpoint, page, ctx, provider) {
     }
     catch (err) {
         const failure = classifyConnectError(err);
-        if (failure.kind === "lookup" || failure.kind === "non-public")
+        // A DNS failure is a failed check. A refused address is not: the pasted link is still reported.
+        if (failure.kind === "lookup")
             throw err;
+        const refused = failure.kind === "non-public";
+        const detail = refused
+            ? `${provider} oEmbed was refused: ${failure.message}`
+            : `${provider} oEmbed failed: ${err instanceof Error ? err.message : String(err)}`;
         return {
             provider,
             links: extractHttpUrls(page.toString()),
-            notes: [`${provider} oEmbed failed: ${err instanceof Error ? err.message : String(err)}`],
+            notes: [detail],
             limitations,
+            blocked: refused ? failure.message : undefined,
         };
     }
 }
