@@ -1,6 +1,6 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { z } from "zod";
+import { McpServer } from "../vendor/@modelcontextprotocol/sdk/dist/esm/server/mcp.js";
+import { StdioServerTransport } from "../vendor/@modelcontextprotocol/sdk/dist/esm/server/stdio.js";
+import { z } from "../vendor/zod/index.js";
 import { PRODUCT_NAME } from "./brand.js";
 import { checkLink } from "./engine.js";
 import { errorMessage } from "./errors.js";

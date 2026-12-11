@@ -7,5 +7,5 @@
 //
 // The library entry (index.ts) does not import this, so it never changes zod's global
 // settings in a program that embeds LinkVet.
-import { z } from "zod";
+import { z } from "../vendor/zod/index.js";
 z.config({ jitless: true });

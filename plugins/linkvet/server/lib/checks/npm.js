@@ -85,12 +85,12 @@ export async function inspectNpm(specName, version, deps) {
     let hasInstallScript = false;
     let suspicious = false;
     const scriptLines = [];
-    for (const key of INSTALL_KEYS) {
-        const script = asString(scripts?.[key]);
+    for (const hookName of INSTALL_KEYS) {
+        const script = asString(scripts?.[hookName]);
         if (!script)
             continue;
         hasInstallScript = true;
-        scriptLines.push(`${key}: ${script}`);
+        scriptLines.push(`${hookName}: ${script}`);
         const reason = networkScriptReason(script);
         if (!reason)
             continue;
@@ -99,7 +99,7 @@ export async function inspectNpm(specName, version, deps) {
             id: "install-script.network",
             level: "risk",
             title: "Install script contacts the network or a shell",
-            detail: `${name}@${latest ?? "latest"} ${key} ${reason}: ${redact(script).slice(0, 160)}`,
+            detail: `${name}@${latest ?? "latest"} ${hookName} ${reason}: ${redact(script).slice(0, 160)}`,
             url: page,
             weight: 60,
             source: "builtin",

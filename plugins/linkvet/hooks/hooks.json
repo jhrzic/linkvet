@@ -1,5 +1,5 @@
 {
-  "description": "LinkVet screens git clone, package installs and curl | bash before the Bash tool runs them. A Node-free guard warns at session start, and blocks in strict mode, when that hook cannot run.",
+  "description": "LinkVet screens git clone, package installs and installers piped from a download into a shell before the Bash tool runs them. A Node-free guard warns at session start, and blocks in strict mode, when that hook cannot run.",
   "hooks": {
     "SessionStart": [
       {

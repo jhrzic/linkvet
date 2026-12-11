@@ -1,0 +1,6 @@
+{
+  "name": "zod-to-json-schema",
+  "version": "3.25.2",
+  "license": "ISC",
+  "type": "module"
+}

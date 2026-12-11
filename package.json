@@ -1,6 +1,6 @@
 {
   "name": "linkvet",
-  "version": "0.2.0-beta.1",
+  "version": "0.2.0-beta.2",
   "description": "Check a link before you clone, install, or trust it. Plain-English legit, suspicious, or BS, with evidence.",
   "license": "MIT",
   "type": "module",

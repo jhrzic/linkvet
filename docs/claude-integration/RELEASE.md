@@ -1,4 +1,32 @@
-# Release v0.2.0-beta.1 (published)
+# Release v0.2.0-beta.2 (candidate, not tagged or published)
+
+Prepared on 11 December 2026 on branch `claude/project-thread-nhf26o`. Nothing here has been tagged, released or published. Each step below needs the owner's approval.
+
+## Preconditions
+
+1. The directory-remediation PR is merged, and CI is green on Node 20 and 22, including "Plugin runtime matches source".
+2. The versions agree: `package.json`, `package-lock.json`, `plugins/linkvet/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, and `plugins/linkvet/server/package.json` all say `0.2.0-beta.2` (`test/plugin.test.ts` checks this).
+3. `claude plugin validate plugins/linkvet --strict` and `claude plugin validate .` pass on `main`.
+4. The official directory portal's **Validate** has been re-run on the merge commit with the plugin path `plugins/linkvet`, and its report is saved with the release evidence.
+5. The focused live run (`docs/claude-integration/validate-live.sh <sha>`) has passed on the merge commit.
+
+## Steps (after approval)
+
+```bash
+# 1. Rename "## Unreleased" to "## 0.2.0-beta.2" in CHANGELOG.md, commit on main via PR.
+# 2. Tag the merge commit (annotated, on main). Do not move v0.2.0-beta.1.
+git tag -a v0.2.0-beta.2 -m "LinkVet 0.2.0-beta.2"
+git push origin v0.2.0-beta.2
+# 3. GitHub pre-release from the tag.
+# 4. Optional, separate approval: npm publish through publish.yml (Trusted Publishing, --tag beta).
+#    See ../releasing.md. Keep NPM_TOKEN until one OIDC publish has succeeded.
+```
+
+Marketplace users get the plugin from the default branch. Because `version` is set in `plugin.json`, they move to 0.2.0-beta.2 only once it is on `main`.
+
+---
+
+## Previous: v0.2.0-beta.1 (published)
 
 This was the plan, kept for the record. `v0.2.0-beta.1` was tagged at `5fa068d`, and `linkvet@0.2.0-beta.1` was published to npm on 9 December 2026 through `publish.yml` with the `NPM_TOKEN` secret. Later releases are planned to use Trusted Publishing, which is not yet verified by a real publish; see [../releasing.md](../releasing.md). The Preconditions and Steps below are the plan as written before the release; step 4's note about `--tag beta` was fixed in PR #68.
 

@@ -6,8 +6,12 @@
 // The runtime is shipped as readable files, not one bundle, so each file can be reviewed
 // and stays far below the plugin directory's per-file size limit:
 //   server/lib/          one ES module per file in src/, compiled by TypeScript with comments kept.
-//   server/node_modules/ the files of the npm dependencies that the runtime loads, copied
-//                        unchanged, with each package's package.json and license.
+//   server/vendor/       the files of the npm dependencies that the runtime loads, copied
+//                        unchanged except that each import of another package names the
+//                        vendored file by a relative path, with a minimal package.json and the
+//                        package's license. The folder is not named node_modules: the plugin
+//                        directory asks plugins not to ship one, and with relative imports Node
+//                        never searches a node_modules folder for the runtime.
 //
 // Three modules are swapped for their src/plugin-build/ versions, so the plugin holds no code
 // that reads ambient credentials, threat-intel or LLM API keys, or a rules folder from the
@@ -30,6 +34,7 @@ const srcDir = join(root, "src");
 const variantDir = join(srcDir, "plugin-build");
 const nodeModules = join(root, "node_modules");
 const posix = (path) => path.split(sep).join("/");
+const VENDOR = "vendor";
 
 /** src modules replaced in the plugin runtime by the file of the same name in src/plugin-build/. */
 const VARIANTS = ["intel.ts", "llm.ts", "runtime-config.ts"];
@@ -65,6 +70,36 @@ const analysis = await build({
 });
 const inputs = Object.keys(analysis.metafile.inputs).map((p) => join(root, p));
 
+// Where each runtime input is written, so imports of other packages can be pointed at it.
+const outputOf = (input) => {
+  if (input.startsWith(srcDir + sep)) return join(serverDir, "lib", relative(srcDir, input).replace(/\.ts$/, ".js"));
+  if (input.startsWith(nodeModules + sep)) return join(serverDir, VENDOR, relative(nodeModules, input));
+  throw new Error(`Unexpected runtime input outside src/ and node_modules/: ${input}`);
+};
+/**
+ * Rewrites each import of another package (a bare specifier such as "zod/v4") in a file to the
+ * relative path of the vendored file that esbuild resolved it to, the file Node would load.
+ */
+function relink(input, code) {
+  const meta = analysis.metafile.inputs[posix(relative(root, input))];
+  const done = new Set();
+  for (const entry of meta?.imports ?? []) {
+    const original = entry.original;
+    if (!original || done.has(original) || entry.external || original.startsWith(".") || original.startsWith("/") || original.startsWith("node:")) continue;
+    const target = join(root, entry.path);
+    if (!target.startsWith(nodeModules + sep)) continue;
+    let spec = posix(relative(dirname(outputOf(input)), outputOf(target)));
+    if (!spec.startsWith(".")) spec = `./${spec}`;
+    const quoted = original.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+    const pattern = new RegExp(`(\\bfrom\\s*|\\bimport\\s*\\(?\\s*|\\brequire\\s*\\(\\s*)(["'])${quoted}\\2`, "g");
+    const next = code.replace(pattern, (_m, lead, q) => `${lead}${q}${spec}${q}`);
+    if (next === code) throw new Error(`Could not relink import "${original}" in ${relative(root, input)}`);
+    done.add(original);
+    code = next;
+  }
+  return code;
+}
+
 rmSync(serverDir, { recursive: true, force: true });
 mkdirSync(join(serverDir, "lib"), { recursive: true });
 
@@ -84,23 +119,38 @@ for (const input of inputs.sort()) {
       throw new Error(`src/plugin-build/${rel} must not import other modules at runtime`);
     }
     mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(out, outputText);
+    writeFileSync(out, relink(input, outputText));
   } else if (input.startsWith(nodeModules + sep)) {
     // 3. Copy dependency files unchanged, except the ajv provider.
     const rel = relative(nodeModules, input);
     const parts = rel.split(sep);
     packages.add(parts[0].startsWith("@") ? join(parts[0], parts[1]) : parts[0]);
-    const out = join(serverDir, "node_modules", rel);
+    const out = outputOf(input);
     mkdirSync(dirname(out), { recursive: true });
-    copyFileSync(input === AJV_PROVIDER ? AJV_STAND_IN : input, out);
+    if (input === AJV_PROVIDER) copyFileSync(AJV_STAND_IN, out);
+    else if (/\.(c?js|mjs)$/.test(input)) writeFileSync(out, relink(input, readFileSync(input, "utf8")));
+    else copyFileSync(input, out);
   } else {
     throw new Error(`Unexpected runtime input outside src/ and node_modules/: ${input}`);
   }
 }
 for (const name of [...packages].sort()) {
   const from = join(nodeModules, name);
-  const to = join(serverDir, "node_modules", name);
-  copyFileSync(join(from, "package.json"), join(to, "package.json"));
+  const to = join(serverDir, VENDOR, name);
+  // Only the fields Node reads for a file loaded by path ("type") and the identifying ones.
+  // exports, scripts and the rest do not apply once every import is a relative path.
+  // When upstream sets no "type", it is taken from the module format esbuild found in the files
+  // shipped, so Node does not have to guess (and warn) while loading them.
+  const upstream = JSON.parse(readFileSync(join(from, "package.json"), "utf8"));
+  const formats = new Set(
+    Object.entries(analysis.metafile.inputs)
+      .filter(([path]) => join(root, path).startsWith(from + sep) && /\.js$/.test(path))
+      .map(([, meta]) => meta.format),
+  );
+  const detected = formats.size === 1 ? ({ esm: "module", cjs: "commonjs" })[[...formats][0]] : undefined;
+  const type = upstream.type ?? detected;
+  const minimal = { name: upstream.name, version: upstream.version, license: upstream.license, ...(type ? { type } : {}) };
+  writeFileSync(join(to, "package.json"), `${JSON.stringify(minimal, null, 2)}\n`);
   for (const file of readdirSync(from)) {
     if (/^(licen[cs]e|copying|notice)(\.|$)/i.test(file)) copyFileSync(join(from, file), join(to, file));
   }
@@ -108,7 +158,7 @@ for (const name of [...packages].sort()) {
 for (const name of ["ajv", "ajv-formats"]) {
   if (packages.has(name)) throw new Error(`${name} must not be shipped in the plugin runtime`);
 }
-if (!existsSync(join(serverDir, "node_modules", relative(nodeModules, AJV_PROVIDER)))) {
+if (!existsSync(join(serverDir, VENDOR, relative(nodeModules, AJV_PROVIDER)))) {
   throw new Error("The MCP SDK no longer loads validation/ajv-provider.js; review scripts/plugin-vendor/ajv-provider.js");
 }
 

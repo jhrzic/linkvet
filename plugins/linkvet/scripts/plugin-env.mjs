@@ -3,7 +3,9 @@
 // Credentials: the plugin does not pick up tokens or API keys that happen to be
 // in the environment Claude Code runs in. The plugin runtime (server/lib) is built
 // without the threat-intel and LLM-summary code and reads only
-// LINKVET_PLUGIN_GITHUB_TOKEN, which this file sets from the `github_token` setting.
+// LINKVET_PLUGIN_GITHUB_TOKEN, which this file sets from the `github_token` setting. Claude Code
+// exports that setting to hooks as CLAUDE_PLUGIN_OPTION_GITHUB_TOKEN, and .mcp.json hands it to the
+// MCP server under the same name, so both read one name that the plugin directory accepts.
 // As a second layer it also removes the ambient names below before LinkVet starts.
 //
 // Cache: lookups are cached in the plugin's data folder (CLAUDE_PLUGIN_DATA), which
@@ -76,14 +78,16 @@ export function hookArgs(env) {
 export function pluginEnv(env, command) {
   // An unset option can reach the MCP server as the literal placeholder text.
   const usable = (value) => typeof value === "string" && value.trim() !== "" && !value.includes("${user_config.");
-  // LINKVET_PLUGIN_GITHUB_TOKEN is how .mcp.json hands the plugin's own github_token setting to the MCP server.
-  // It is read only for `mcp`: there .mcp.json always sets it (to the setting, or to empty or the placeholder
-  // when unset), which replaces any inherited value. The hook and check commands get no such override,
-  // so for them an inherited LINKVET_PLUGIN_GITHUB_TOKEN would be an ambient credential, and it is ignored.
-  const candidates = command === "mcp" ? [env.CLAUDE_PLUGIN_OPTION_GITHUB_TOKEN, env.LINKVET_PLUGIN_GITHUB_TOKEN] : [env.CLAUDE_PLUGIN_OPTION_GITHUB_TOKEN];
-  const githubToken = candidates.find(usable) ?? "";
+  // CLAUDE_PLUGIN_OPTION_GITHUB_TOKEN carries the plugin's own github_token setting: Claude Code exports it
+  // to hooks, and .mcp.json sets it for the MCP server (to the setting, or to empty or the placeholder when
+  // unset), which replaces any inherited value. An inherited LINKVET_PLUGIN_GITHUB_TOKEN is never read: it
+  // would be an ambient credential. `command` is kept for callers; every command reads the same name.
+  void command;
+  const githubToken = usable(env.CLAUDE_PLUGIN_OPTION_GITHUB_TOKEN) ? env.CLAUDE_PLUGIN_OPTION_GITHUB_TOKEN : "";
   for (const key of AMBIENT_CREDENTIALS) delete env[key];
   delete env.LINKVET_PLUGIN_GITHUB_TOKEN;
+  // The runtime reads the token only as LINKVET_PLUGIN_GITHUB_TOKEN, set below.
+  delete env.CLAUDE_PLUGIN_OPTION_GITHUB_TOKEN;
   env.LINKVET_DISABLE_INTEL = "1";
   if (githubToken) env.LINKVET_PLUGIN_GITHUB_TOKEN = githubToken;
   // Keep the cache inside the plugin's data folder. An explicit LINKVET_CACHE_DIR still wins,

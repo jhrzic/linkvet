@@ -46,7 +46,7 @@ describe("plugin runtime contents", () => {
   });
 
   it("does not ship ajv, and replaces the SDK's ajv provider with the fail-closed stand-in", () => {
-    const modules = join(serverDir, "node_modules");
+    const modules = join(serverDir, "vendor");
     expect(readdirSync(modules)).not.toContain("ajv");
     expect(readdirSync(modules)).not.toContain("ajv-formats");
     const provider = join(modules, "@modelcontextprotocol", "sdk", "dist", "esm", "validation", "ajv-provider.js");
@@ -57,12 +57,39 @@ describe("plugin runtime contents", () => {
     const hits = shipped
       .filter((path) => /new Function\(|new F\(|\beval\(/.test(text(path)))
       .map((path) => relative(serverDir, path).split("\\").join("/"));
-    expect(hits.every((path) => path.startsWith("node_modules/zod/"))).toBe(true);
+    expect(hits.every((path) => path.startsWith("vendor/zod/"))).toBe(true);
   });
 
-  it("declares the fixed hosts it reads from", () => {
+  it("discloses the fixed hosts it reads from in the plugin README, and keeps plugin.json to fields the directory accepts", () => {
+    const readme = text(join(pluginDir, "README.md"));
+    for (const host of ["api.github.com", "github.com", "raw.githubusercontent.com", "registry.npmjs.org", "pypi.org", "rdap.org", "www.youtube.com", "www.tiktok.com"]) {
+      expect(readme).toContain(`\`${host}\``);
+    }
     const manifest = JSON.parse(text(join(pluginDir, ".claude-plugin", "plugin.json")));
-    expect(manifest.network.hosts).toEqual(expect.arrayContaining(["api.github.com", "registry.npmjs.org", "pypi.org", "rdap.org"]));
+    expect(manifest.network).toBeUndefined();
+  });
+
+  it("ships no node_modules folder, and every import of another package is a relative path into vendor/", () => {
+    expect(files.some((path) => relative(pluginDir, path).split(/[\\/]/).includes("node_modules"))).toBe(false);
+    const bare = /(?:^|[\s;])(?:import|export)\b[^;'"]*?\bfrom\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)|^\s*import\s*["']([^"']+)["']|\brequire\s*\(\s*["']([^"']+)["']\s*\)/gm;
+    const builtins = new Set(["process", "buffer"]);
+    const offenders: string[] = [];
+    for (const path of shipped) {
+      const code = text(path).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+      for (const match of code.matchAll(bare)) {
+        const spec = match[1] ?? match[2] ?? match[3] ?? match[4];
+        if (spec.startsWith(".") || spec.startsWith("node:") || builtins.has(spec)) continue;
+        offenders.push(`${relative(serverDir, path)}: ${spec}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("keeps each vendored package.json to the fields the directory accepts", () => {
+    const allowed = new Set(["name", "version", "license", "type"]);
+    for (const path of files.filter((p) => p.startsWith(join(serverDir, "vendor")) && p.endsWith("package.json"))) {
+      expect(Object.keys(JSON.parse(text(path))).every((key) => allowed.has(key))).toBe(true);
+    }
   });
 
   it("has no skill step that puts an untrusted target on a shell command line", () => {

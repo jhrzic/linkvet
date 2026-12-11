@@ -1,6 +1,6 @@
 import { CheckError } from "../errors.js";
 import { fetchLimited, parseJson } from "../http.js";
-import { TOKEN_SETTING_HINT, githubToken } from "../runtime-config.js";
+import { GITHUB_SETTING_HINT, githubToken } from "../runtime-config.js";
 import { ageDays, asArray, asBool, asNumber, asRecord, asString, looksBinary, networkScriptReason, redact } from "../text.js";
 const INSTALL_KEYS = ["install", "preinstall", "postinstall"];
 const MAX_FILES = 12;
@@ -64,7 +64,7 @@ export async function inspectGithub(target, deps) {
     if (truncated)
         notes.push("The file tree was truncated. The scan covers the root and a sample, not every file.");
     if (starResponse && (starResponse.status === 401 || starResponse.status === 403)) {
-        notes.push(`Stargazer sample was skipped. GitHub requires ${TOKEN_SETTING_HINT} before it will list who starred a repository.`);
+        notes.push(`Stargazer sample was skipped. GitHub requires ${GITHUB_SETTING_HINT} before it will list who starred a repository.`);
     }
     else if (starResponse && starResponse.status !== 200) {
         notes.push("Stargazer sample could not be loaded.");
@@ -497,13 +497,13 @@ async function githubFetch(url, deps, extra = {}) {
         headers.authorization = `Bearer ${token}`;
     const response = await fetchLimited(url, deps, { headers, maxBytes: extra.maxBytes });
     if ((response.status === 403 || response.status === 429) && response.headers.get("x-ratelimit-remaining") === "0") {
-        throw new CheckError(`GitHub API rate limit exceeded. Set ${TOKEN_SETTING_HINT} and try again.`, 4, "rate-limit");
+        throw new CheckError(`GitHub API rate limit exceeded. Set ${GITHUB_SETTING_HINT} and try again.`, 4, "rate-limit");
     }
     return response;
 }
 function assertOk(response, label) {
     if (response.status === 403 || response.status === 429) {
-        throw new CheckError(`${label} was refused by GitHub (HTTP ${response.status}). Set ${TOKEN_SETTING_HINT} if you are rate limited.`, 4, "upstream");
+        throw new CheckError(`${label} was refused by GitHub (HTTP ${response.status}). Set ${GITHUB_SETTING_HINT} if you are rate limited.`, 4, "upstream");
     }
     if (response.status >= 500 || response.status === 0) {
         throw new CheckError(`${label} could not be loaded (HTTP ${response.status}).`, 4, "upstream");

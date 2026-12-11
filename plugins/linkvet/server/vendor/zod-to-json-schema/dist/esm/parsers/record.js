@@ -1,4 +1,4 @@
-import { ZodFirstPartyTypeKind, } from "zod/v3";
+import { ZodFirstPartyTypeKind, } from "../../../../zod/v3/index.js";
 import { parseDef } from "../parseDef.js";
 import { parseStringDef } from "./string.js";
 import { parseBrandedDef } from "./branded.js";

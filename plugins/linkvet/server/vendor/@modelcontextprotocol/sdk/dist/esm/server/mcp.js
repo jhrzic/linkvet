@@ -6,7 +6,7 @@ import { isCompletable, getCompleter } from './completable.js';
 import { UriTemplate } from '../shared/uriTemplate.js';
 import { validateAndWarnToolName } from '../shared/toolNameValidation.js';
 import { ExperimentalMcpServerTasks } from '../experimental/tasks/mcp-server.js';
-import { ZodOptional } from 'zod';
+import { ZodOptional } from '../../../../../zod/index.js';
 // Counts array elements and object members in `value`, stopping once the running total passes `max`.
 function toolInputElementCount(value, max) {
     let count = 0;

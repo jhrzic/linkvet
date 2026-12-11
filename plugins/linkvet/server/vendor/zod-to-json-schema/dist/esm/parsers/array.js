@@ -1,4 +1,4 @@
-import { ZodFirstPartyTypeKind } from "zod/v3";
+import { ZodFirstPartyTypeKind } from "../../../../zod/v3/index.js";
 import { setResponseValueAndErrors } from "../errorMessages.js";
 import { parseDef } from "../parseDef.js";
 export function parseArrayDef(def, refs) {

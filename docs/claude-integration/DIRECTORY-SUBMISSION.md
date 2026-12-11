@@ -10,10 +10,10 @@ Sources read on 8 December 2026: code.claude.com/docs/en/plugins/publish ("Submi
 | --- | --- |
 | Repository | `https://github.com/jhrzic/linkvet` |
 | Branch to follow | `main` (after the plugin PR merges) |
-| Plugin folder | `plugins/linkvet` |
+| Plugin folder | `plugins/linkvet`. Set it under **Plugin in a subfolder or on another branch?** before **Validate**: validating the repository root reports `LOCAL_CODE_NOT_READ` because the root also holds `examples/` hook and settings files that no marketplace entry lists. |
 | Name | `linkvet` |
 | Display name | LinkVet |
-| Short description | Checks git clone, npm/pnpm/yarn, pip and curl \| bash targets before Claude Code runs them, and blocks high-risk ones. Adds a check_link MCP tool and a security inspection skill. |
+| Short description | Checks git clone, npm/pnpm/yarn and pip targets, and installers piped from a download into a shell, before Claude Code runs them, and blocks high-risk ones. Adds a check_link MCP tool and a security inspection skill. |
 | Category | Security |
 | Icon | `plugins/linkvet/.claude-plugin/icon.png` (1024×1024 PNG). The directory keeps the first icon it sees, so John should confirm this icon before the first save. |
 | Homepage | https://linkvet.xyz (before submitting, confirm it loads over HTTPS with a valid certificate; on 9 December 2026 it showed a certificate error) |
@@ -36,12 +36,12 @@ Sources read on 8 December 2026: code.claude.com/docs/en/plugins/publish ("Submi
 | License | Pass |
 | No launcher (`npx`, `uvx`) and no lockfile install | Pass. The runtime and the dependency files it loads are committed under `server/`. |
 | No real credentials in files | Pass |
-| Does not read credentials from the user's environment | Pass. The plugin runtime is built without the threat-intel and LLM code and reads only `LINKVET_PLUGIN_GITHUB_TOKEN`, set from the sensitive `github_token` setting; `scripts/plugin-env.mjs` also removes ambient tokens and keys. `test/plugin-package.test.ts` fails if a credential name or those services' hosts appear in `server/`. |
+| Does not read credentials from the user's environment | Pass. The plugin runtime is built without the threat-intel and LLM code and reads only `LINKVET_PLUGIN_GITHUB_TOKEN`, which `scripts/plugin-env.mjs` sets from the sensitive `github_token` setting (passed to hooks and, through `.mcp.json`, to the MCP server as `CLAUDE_PLUGIN_OPTION_GITHUB_TOKEN`); `scripts/plugin-env.mjs` also removes ambient tokens and keys. `test/plugin-package.test.ts` fails if a credential name or those services' hosts appear in `server/`. |
 | `.mcp.json` valid; local server runs a plugin file with plain args | Pass |
 | `hooks/hooks.json` valid, standard event and type | Pass |
 | Skill front matter valid with a text `description` | Pass |
 | `claude plugin validate --strict` | Pass (see VALIDATION.md) |
-| Every non-image file under 256 KiB | Pass. `server/lib/` has one TypeScript-compiled module for each `src/` file the CLI loads and `server/node_modules/` the npm files the runtime loads, unchanged except the MCP SDK's `validation/ajv-provider.js`, which is replaced by a stand-in that rejects every input; the largest file is well under the limit, and `test/plugin-package.test.ts` enforces the 256 KiB and 512-file limits. CI proves `server/` matches a fresh build. |
+| Every non-image file under 256 KiB | Pass. `server/lib/` has one TypeScript-compiled module for each `src/` file the CLI loads and `server/vendor/` the npm files the runtime loads (no `node_modules` folder), unchanged except for relative import paths and the MCP SDK's `validation/ajv-provider.js`, which is replaced by a stand-in that rejects every input; the largest file is well under the limit, and `test/plugin-package.test.ts` enforces the 256 KiB and 512-file limits. CI proves `server/` matches a fresh build. |
 | Hook runs a non-shell file in a plugin subfolder | **Held for a reviewer** ("Scripts the validator couldn't follow"). Expected for a Node-based hook. |
 
 One finding is expected to be **held for a reviewer**, which the checklist says is not a rejection. It is not **Blocking**. Command hooks, the local MCP server and executable scripts are allowed only from Anthropic Verified organisations; that approval is PENDING and has not been requested yet.
