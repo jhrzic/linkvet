@@ -7,7 +7,7 @@ The code in this repository is licensed under the MIT License (see [LICENSE](LIC
 You may:
 
 - Say that your project uses, works with, or is built on LinkVet.
-- Keep the name in an unmodified copy or a fork, as long as you make clear that your copy is not the official release.
+- Keep the name in an unmodified copy, as long as you make clear that your copy is not the official release. A modified fork needs its own name (see below).
 
 Please do not:
 
