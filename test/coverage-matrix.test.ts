@@ -127,6 +127,8 @@ const rows: Row[] = [
   { group: "container", command: "mvn dependency:3.6.0:get -Dartifact=junit:junit:4.13.2", expected: "not_covered" },
   { group: "container", command: "mvn dependency:3.6.0:copy@fetch -Dartifact=junit:junit:4.13.2", expected: "not_covered" },
   { group: "container", command: "mvn dependency:3.6.0:copy-dependencies", expected: "ignored" },
+  { group: "container", command: "mvn dependency:get@fetch+one -Dartifact=junit:junit:4.13.2", expected: "not_covered" },
+  { group: "container", command: "mvn package -Dartifact=org:dependency:get", expected: "ignored" },
   { group: "container", command: "podman --cdi-spec-dir /etc/cdi --cdi-spec-dir /etc/cdi --cdi-spec-dir /etc/cdi --cdi-spec-dir /etc/cdi --cdi-spec-dir /etc/cdi --cdi-spec-dir /etc/cdi --cdi-spec-dir /etc/cdi --cdi-spec-dir /etc/cdi -cdefault --log-level warn pull nginx", expected: "not_covered" },
   { group: "container", command: "mvnw.cmd dependency:get -Dartifact=junit:junit:4.13.2", expected: "not_covered" },
   { group: "container", command: "podman --runtime crun --root /tmp/r pull nginx", expected: "not_covered" },

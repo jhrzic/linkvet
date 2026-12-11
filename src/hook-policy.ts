@@ -1213,7 +1213,9 @@ function unsupportedManagerInstall(base: string, rest: string[]): boolean {
       // `unpack` do the same for the artifact named in -Dartifact. `resolve` and `copy-dependencies`
       // read the project's own pom, like a bare `npm install`, and are not matched. A goal may carry an
       // execution id: `dependency:get@fetch`, and the plugin prefix can carry a version: `dependency:3.6.0:get`.
-      return rest.some((word) => /(?:^|:)dependency(?::[\w.-]+)?:(?:get|copy|unpack)(?:@[\w.-]+)?$|maven-dependency-plugin(?::[\w.-]+)?:(?:get|copy|unpack)(?:@[\w.-]+)?$/.test(word));
+      // Options such as `-Dartifact=org:dependency:get` are values, not goals. An execution id may hold
+      // any character but white space (`@fetch+one`).
+      return rest.some((word) => !word.startsWith("-") && /(?:^|:)dependency(?::[\w.-]+)?:(?:get|copy|unpack)(?:@\S+)?$|maven-dependency-plugin(?::[\w.-]+)?:(?:get|copy|unpack)(?:@\S+)?$/.test(word));
     case "dotnet":
       return (verb === "add" && rest.includes("package") && args(rest.indexOf("package") + 1)) || (verb === "tool" && rest[1] === "install" && args(2));
     default:
