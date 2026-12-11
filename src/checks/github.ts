@@ -604,24 +604,40 @@ async function auditLockfiles(
     url: blobUrl(owner, repo, branch, files[0]!),
     source: "builtin",
   }];
-  if (hits.length > 0) {
-    const ranked = [...hits].sort((a, b) => a.hit.distance - b.hit.distance || a.hit.name.localeCompare(b.hit.name));
-    const weight = Math.max(...ranked.map((row) => row.hit.weight));
-    const shown = ranked.slice(0, 3).map((row) => `“${row.hit.name}” is edit distance ${row.hit.distance} from “${row.hit.popular}”`);
-    const more = ranked.length > 3 ? `, and ${ranked.length - 3} more` : "";
-    const where = fileList([...new Set(ranked.flatMap((row) => row.paths))]);
-    const noun = ranked.length === 1 ? "a name close to a popular package" : `${ranked.length} names close to popular packages`;
+  const scored = hits.filter((row) => row.hit.scored);
+  const weak = hits.filter((row) => !row.hit.scored);
+  if (scored.length > 0) {
+    const weight = Math.max(...scored.map((row) => row.hit.weight));
+    const shown = scored.slice(0, 3).map((row) => `“${row.hit.name}” is edit distance ${row.hit.distance} from “${row.hit.popular}”`);
+    const more = scored.length > 3 ? `, and ${scored.length - 3} more` : "";
+    const where = fileList([...new Set(scored.flatMap((row) => row.paths))]);
+    const noun = scored.length === 1 ? "a name close to a popular package" : `${scored.length} names close to popular packages`;
     evidence.push({
       id: "lockfile.typosquat",
       level: "risk",
       title: "Lockfile names a package close to a popular package",
-      detail: `${where} includes ${noun}: ${shown.join("; ")}${more}. Confirm the ${ranked.length === 1 ? "name" : "names"} before installing. Package tarballs were not downloaded.`,
-      url: blobUrl(owner, repo, branch, ranked[0]!.paths[0]!),
+      detail: `${where} includes ${noun}: ${shown.join("; ")}${more}. Confirm the ${scored.length === 1 ? "name" : "names"} before installing. Package tarballs were not downloaded.`,
+      url: blobUrl(owner, repo, branch, scored[0]!.paths[0]!),
       weight,
       source: "builtin",
     });
   }
-  return { evidence, notes, namesChecked: uniqueNames.size, typosquats: hits.length };
+  if (weak.length > 0) {
+    const shown = weak.slice(0, 3).map((row) => `“${row.hit.name}” is edit distance ${row.hit.distance} from “${row.hit.popular}”`);
+    const more = weak.length > 3 ? `, and ${weak.length - 3} more` : "";
+    const where = fileList([...new Set(weak.flatMap((row) => row.paths))]);
+    const noun = weak.length === 1 ? "a weak match" : `${weak.length} weak matches`;
+    evidence.push({
+      id: "lockfile.typosquat",
+      level: "info",
+      title: "Lockfile name is a weak match",
+      detail: `${where} includes ${noun}: ${shown.join("; ")}${more}. A name under 6 characters, or a two-edit match, does not change the score. Package tarballs were not downloaded.`,
+      url: blobUrl(owner, repo, branch, weak[0]!.paths[0]!),
+      weight: weak[0]!.hit.weight,
+      source: "builtin",
+    });
+  }
+  return { evidence, notes, namesChecked: uniqueNames.size, typosquats: scored.length };
 }
 
 async function readLockfile(owner: string, repo: string, branch: string, file: TreeEntry, deps: Deps): Promise<ParsedLockfile> {

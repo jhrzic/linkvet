@@ -325,7 +325,13 @@ export interface LockfileTyposquat {
   popular: string;
   distance: number;
   weight: number;
+  /** False when the name is too short, or the match is two edits. Shown, and not added to the score. */
+  scored: boolean;
 }
+
+/** A lockfile name shorter than this is a weak match. One edit on a 4-letter name is common (`yazl` / `yaml`). */
+const LOCKFILE_SCORED_NAME_LENGTH = 6;
+const LOCKFILE_WEAK_WEIGHT = 10;
 
 /**
  * Dependency names npm would install from a package-lock.json or npm-shrinkwrap.json.
@@ -370,8 +376,12 @@ export function extractNpmLockfileNames(text: string, maxNames = LOCKFILE_NAME_C
 
 /**
  * Typosquat hits for lockfile names. Age and version count stay unknown: the
- * registry is not queried and tarballs are not downloaded, so the weight is
- * not reduced the way an old published package is.
+ * registry is not queried and tarballs are not downloaded, so a scored hit
+ * keeps the full one-edit weight.
+ *
+ * A name under 6 characters, or any two-edit match, is a weak match (weight 10,
+ * not scored). One substitution on a short name is a common false positive:
+ * `yazl` is one edit from `yaml` and ships in the TypeScript lockfile.
  */
 export function findLockfileTyposquats(names: readonly string[]): LockfileTyposquat[] {
   const seen = new Set<string>();
@@ -382,14 +392,16 @@ export function findLockfileTyposquats(names: readonly string[]): LockfileTyposq
     seen.add(name);
     const hit = findTyposquat(name, POPULAR_NPM);
     if (!hit) continue;
+    const scored = name.length >= LOCKFILE_SCORED_NAME_LENGTH && hit.distance === 1;
     hits.push({
       name,
       popular: hit.popular,
       distance: hit.distance,
-      weight: typosquatWeight(hit.distance, undefined, 0),
+      weight: scored ? typosquatWeight(hit.distance, undefined, 0) : LOCKFILE_WEAK_WEIGHT,
+      scored,
     });
   }
-  hits.sort((a, b) => a.distance - b.distance || a.name.localeCompare(b.name));
+  hits.sort((a, b) => Number(b.scored) - Number(a.scored) || a.distance - b.distance || a.name.localeCompare(b.name));
   return hits;
 }
 

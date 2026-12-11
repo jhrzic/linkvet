@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import { selectFiles, selectLockfiles } from "../src/checks/github.js";
@@ -134,11 +136,33 @@ describe("lockfile typosquat check", () => {
   it("flags distance 1 and not the real package", () => {
     expect(findLockfileTyposquats(["lodash", "express", "@types/lodash"])).toEqual([]);
     expect(findLockfileTyposquats(["lodahs", "lodahs"])).toEqual([
-      { name: "lodahs", popular: "lodash", distance: 1, weight: 50 },
+      { name: "lodahs", popular: "lodash", distance: 1, weight: 50, scored: true },
+    ]);
+    expect(findLockfileTyposquats(["expresss"])).toEqual([
+      { name: "expresss", popular: "express", distance: 1, weight: 50, scored: true },
+    ]);
+    expect(findLockfileTyposquats(["yazl"])).toEqual([
+      { name: "yazl", popular: "yaml", distance: 1, weight: 10, scored: false },
     ]);
     expect(findLockfileTyposquats(["react-domxx"])).toEqual([
-      { name: "react-domxx", popular: "react-dom", distance: 2, weight: 30 },
+      { name: "react-domxx", popular: "react-dom", distance: 2, weight: 10, scored: false },
     ]);
+  });
+
+  it("does not score the TypeScript lockfile, and still scores a planted typosquat", () => {
+    const names = JSON.parse(readFileSync(new URL("./fixtures/typescript-lock-names.json", import.meta.url), "utf8")) as string[];
+    expect(names).toContain("yazl");
+    expect(names).toContain("yauzl");
+    expect(names.length).toBeGreaterThan(300);
+
+    const real = findLockfileTyposquats(names);
+    expect(real.filter((hit) => hit.scored || hit.weight >= 50)).toEqual([]);
+    expect(real).toContainEqual({ name: "yazl", popular: "yaml", distance: 1, weight: 10, scored: false });
+
+    const planted = findLockfileTyposquats([...names, "lodahs", "expresss"]);
+    const scored = planted.filter((hit) => hit.scored);
+    expect(scored.map((hit) => hit.name).sort()).toEqual(["expresss", "lodahs"]);
+    expect(scored.every((hit) => hit.weight === 50)).toBe(true);
   });
 });
 
@@ -244,6 +268,41 @@ describe("GitHub lockfile audit", () => {
     expect(report.signals.map((item) => item.id)).not.toContain("discord-webhook");
     expect(report.facts.lockfileTyposquats).toBe(2);
     expectNoTarballs(urls);
+  });
+
+  it("does not score yazl in the TypeScript lockfile, and still scores a planted typosquat", async () => {
+    const names = JSON.parse(readFileSync(new URL("./fixtures/typescript-lock-names.json", import.meta.url), "utf8")) as string[];
+    const packages: Record<string, { version: string }> = { "": { version: "1.0.0" } };
+    for (const name of names) packages[`node_modules/${name}`] = { version: "1.0.0" };
+    const body = JSON.stringify({ lockfileVersion: 3, packages });
+    const clean = await check(lockRepo({
+      "package.json": JSON.stringify({ name: "typescript", version: "1.0.0" }),
+      "package-lock.json": body,
+    }));
+    expect(clean.report.verdict).toBe("legit");
+    expect(clean.report.risk).toBe(0);
+    expect(clean.report.signals.filter((signal) => signal.id === "lockfile.typosquat")).toEqual([]);
+    const weak = clean.report.evidence.find((item) => item.id === "lockfile.typosquat");
+    expect(weak).toMatchObject({ level: "info", weight: 10 });
+    expect(weak?.detail).toContain("yazl");
+    expect(weak?.detail).toContain("yaml");
+    expect(clean.report.facts.lockfileTyposquats).toBe(0);
+    expectNoTarballs(clean.urls);
+
+    packages["node_modules/lodahs"] = { version: "1.0.0" };
+    packages["node_modules/expresss"] = { version: "1.0.0" };
+    const planted = await check(lockRepo({
+      "package.json": JSON.stringify({ name: "typescript", version: "1.0.0" }),
+      "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages }),
+    }));
+    const signal = planted.report.signals.find((item) => item.id === "lockfile.typosquat");
+    expect(signal).toMatchObject({ level: "risk", weight: 50 });
+    expect(signal?.detail).toContain("lodahs");
+    expect(signal?.detail).toContain("expresss");
+    expect(signal?.detail).not.toContain("yazl");
+    expect(planted.report.verdict).toBe("suspicious");
+    expect(planted.report.risk).toBe(50);
+    expectNoTarballs(planted.urls);
   });
 
   it("uses npm-shrinkwrap.json when both lockfiles are present", async () => {
