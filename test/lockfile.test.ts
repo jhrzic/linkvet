@@ -37,8 +37,8 @@ describe("npm lockfile names", () => {
     const text = JSON.stringify({
       lockfileVersion: 3,
       packages: {
-        "": { name: "lodahs" },
-        "packages/app": { name: "lodahs" },
+        "": { name: "app-root" },
+        "packages/app": { name: "workspace-app" },
         "node_modules/lodash": {
           version: "1.0.0",
           name: "lodahs",
@@ -68,6 +68,50 @@ describe("npm lockfile names", () => {
       dependencies: { lodahs: { version: "1.0.0" } },
     });
     expect(extractNpmLockfileNames(fallback).names).toEqual(["lodahs"]);
+  });
+
+  it("skips linked local packages and still reads registry names", () => {
+    const packages = JSON.stringify({
+      lockfileVersion: 3,
+      packages: {
+        "": { name: "app" },
+        "node_modules/lodahs": { link: true, resolved: "../lodahs" },
+        "node_modules/express": { version: "4.18.2" },
+      },
+    });
+    expect(extractNpmLockfileNames(packages).names).toEqual(["express"]);
+
+    const nested = JSON.stringify({
+      lockfileVersion: 1,
+      dependencies: {
+        lodahs: {
+          link: true,
+          version: "file:../lodahs",
+          dependencies: { react: { version: "18.0.0" } },
+        },
+        express: {
+          version: "4.18.2",
+          dependencies: {
+            "cross-env": { version: "7.0.3" },
+          },
+        },
+      },
+    });
+    expect(extractNpmLockfileNames(nested).names).toEqual(["express", "react", "cross-env"]);
+  });
+
+  it("reads a deeply nested v1 tree without skipping it", () => {
+    let inner = "{\"end\":{\"version\":\"1.0.0\"}}";
+    for (let index = 0; index < 5000; index += 1) {
+      inner = `{"n${index}":{"version":"1.0.0","dependencies":${inner}}}`;
+    }
+    const text = `{"lockfileVersion":1,"dependencies":{"lodahs":{"version":"1.0.0","dependencies":${inner}}}}`;
+    const parsed = extractNpmLockfileNames(text);
+    expect(parsed.error).toBeUndefined();
+    expect(parsed.names[0]).toBe("lodahs");
+    expect(parsed.names).toHaveLength(LOCKFILE_NAME_CAP);
+    expect(parsed.truncated).toBe(true);
+    expect(parsed.total).toBe(5002);
   });
 
   it("rejects text that is not a lockfile and caps the name list", () => {
@@ -267,7 +311,7 @@ describe("GitHub lockfile audit", () => {
   it("checks only the first 5000 names in a huge lockfile", async () => {
     const packages: Record<string, { version: string }> = { "": { version: "1.0.0" } };
     for (let index = 0; index < LOCKFILE_NAME_CAP + 1; index += 1) {
-      const name = `zznotapkg${String(index).padStart(4, "0")}`;
+      const name = index === LOCKFILE_NAME_CAP ? "lodahs" : `zznotapkg${String(index).padStart(4, "0")}`;
       packages[`node_modules/${name}`] = { version: "1.0.0" };
     }
     const { report } = await check(lockRepo({

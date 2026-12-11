@@ -339,6 +339,9 @@ export function extractNpmLockfileNames(text, maxNames = LOCKFILE_NAME_CAP) {
         for (const [key, value] of Object.entries(packages)) {
             if (!key.includes("node_modules/"))
                 continue;
+            // npm sets link:true for file: and workspace links. Those names are local paths, not registry packages.
+            if (asRecord(value)?.link === true)
+                continue;
             const fromPath = nameFromPackagesKey(key);
             if (fromPath)
                 addPackageName(names, fromPath);
@@ -410,15 +413,38 @@ function nameFromPackagesKey(key) {
         return null;
     return parts[0];
 }
+/**
+ * v1 lockfiles nest one dependency per object level. A heap stack keeps a deep
+ * tree (still under the 1.5 MB body cap) from throwing and skipping the audit.
+ * link:true entries are local paths; their own name is skipped, and nested
+ * dependencies are still walked.
+ */
 function walkDependencyTree(dependencies, names) {
-    for (const [key, value] of Object.entries(dependencies)) {
-        addPackageName(names, key);
-        const entry = asRecord(value);
-        const declared = asString(entry?.name);
-        if (declared)
-            addPackageName(names, declared);
-        const nested = asRecord(entry?.dependencies);
-        if (nested)
-            walkDependencyTree(nested, names);
+    const stack = [dependencies];
+    while (stack.length > 0) {
+        const current = stack.pop();
+        if (!current)
+            continue;
+        const nested = [];
+        for (const [key, value] of Object.entries(current)) {
+            const entry = asRecord(value);
+            const child = asRecord(entry?.dependencies);
+            if (entry?.link === true) {
+                if (child)
+                    nested.push(child);
+                continue;
+            }
+            addPackageName(names, key);
+            const declared = asString(entry?.name);
+            if (declared)
+                addPackageName(names, declared);
+            if (child)
+                nested.push(child);
+        }
+        for (let index = nested.length - 1; index >= 0; index -= 1) {
+            const child = nested[index];
+            if (child)
+                stack.push(child);
+        }
     }
 }

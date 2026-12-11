@@ -18,7 +18,7 @@ Info rows are shown and do not add weight. The same id is counted once per check
 | `install-script.network` | `install`, `preinstall`, or `postinstall` downloads something or opens a shell |
 | `install.curl-pipe` | The command is `curl` or `wget` piped to a shell. The script text is fetched and not run |
 | `package.typosquat` | The package name is one or two edits from a popular package. An old package with many versions gets a smaller weight |
-| `lockfile.typosquat` | A dependency name in a GitHub repo's `package-lock.json` or `npm-shrinkwrap.json` is one or two edits from a popular npm package. The tarball is not downloaded, and the registry is not queried, so the weight is not reduced for an old package. One edit is 50. Two edits on a name of 8 or more characters is 30. Several names produce one signal, at the highest weight |
+| `lockfile.typosquat` | A dependency name in a GitHub repo's `package-lock.json` or `npm-shrinkwrap.json` is one or two edits from a popular npm package. The tarball is not downloaded, and the registry is not queried, so the weight is not reduced for an old package. One edit is 50. Two edits on a popular package name of 8 or more characters is 30. Several names produce one signal, at the highest weight |
 | `package.impersonation` | The last name segment, or a glued suffix, is a popular package |
 | `package.vowel-free-name` | A token of 8+ letters has no vowels |
 | `package.fresh-install-script` | A package with a handful of versions was modified in the last 21 days and runs install code |
