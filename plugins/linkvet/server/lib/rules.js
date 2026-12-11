@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { parse as parseYaml } from "yaml";
-import { z } from "zod";
+import { parse as parseYaml } from "../vendor/yaml/dist/index.js";
+import { z } from "../vendor/zod/index.js";
 import { CheckError, errorMessage } from "./errors.js";
 import { buildCorpus, redact, snippetAround } from "./text.js";
 const KINDS = ["github", "url", "npm", "pypi", "social", "install"];

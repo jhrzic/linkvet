@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
   "name": "linkvet",
-  "description": "LinkVet for Claude Code: screen git clone, package installs and curl | bash before they run.",
+  "description": "LinkVet for Claude Code: screen git clone, package installs and download-to-shell installers before they run.",
   "owner": {
     "name": "LinkVet contributors",
     "url": "https://github.com/jhrzic/linkvet"
@@ -10,8 +10,8 @@
     {
       "name": "linkvet",
       "source": "./plugins/linkvet",
-      "description": "Checks git clone, npm/pnpm/yarn, pip and curl | bash targets before Claude Code runs them, and blocks high-risk ones. Adds a check_link MCP tool and a security inspection skill.",
-      "version": "0.2.0-beta.1",
+      "description": "Checks git clone, npm/pnpm/yarn and pip targets, and installers piped from a download into a shell, before Claude Code runs them, and blocks high-risk ones. Adds a check_link MCP tool and a security inspection skill.",
+      "version": "0.2.0-beta.2",
       "category": "security",
       "homepage": "https://linkvet.xyz",
       "license": "MIT"

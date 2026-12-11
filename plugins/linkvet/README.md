@@ -1,6 +1,6 @@
 # LinkVet plugin for Claude Code
 
-LinkVet screens a `git clone`, `npm` / `pnpm` / `yarn` install, `npx` / `pnpx` run, `pip install`, or `curl … | bash` target before Claude Code runs it, and blocks the high-risk ones. In the default advisory mode, a command it cannot screen or check is allowed with a warning; strict mode blocks it. Strict mode also treats `bunx`, `uvx`, `pipx` and `uv` installs as installs it must screen. It also gives Claude a `check_link` tool and a `/linkvet:inspect` skill for vetting a link on request.
+LinkVet screens a `git clone`, `npm` / `pnpm` / `yarn` install, `npx` / `pnpx` run, `pip install`, or download-to-shell installer (a download piped into `sh`, `bash` or `zsh`) target before Claude Code runs it, and blocks the high-risk ones. In the default advisory mode, a command it cannot screen or check is allowed with a warning; strict mode blocks it. Strict mode also treats `bunx`, `uvx`, `pipx` and `uv` installs as installs it must screen. It also gives Claude a `check_link` tool and a `/linkvet:inspect` skill for vetting a link on request.
 
 The target is never cloned, installed, or executed. LinkVet reads public metadata only. A low score is a heuristic, not a guarantee.
 
@@ -61,7 +61,7 @@ Only when a command or a `check_link` call names a target, the plugin reads publ
 
 What is sent is the target itself (a package name, a repository path, or a URL), plus the `github_token` to `api.github.com` if you set one. Commands that are not a clone or install are not sent anywhere. Successful registry and RDAP responses are cached on disk for four hours in the plugin's data folder (`~/.claude/plugins/data/<plugin id>/cache`), which Claude Code removes when you uninstall the plugin. If Claude Code does not provide that folder, or you run the plugin's runtime outside Claude Code, the cache falls back to `$XDG_CACHE_HOME/linkvet` (when `XDG_CACHE_HOME` is an absolute path) or `~/.cache/linkvet`, which uninstalling does not remove. `LINKVET_CACHE_DIR` overrides the location, and an empty value turns the cache off.
 
-`plugin.json` lists the fixed hosts above under `network.hosts`, which Claude Code reads from 2.1.328. Older versions ignore the field and still load the plugin, but `claude plugin validate --strict` on them fails on it as an unknown field. That list cannot name the host of a URL you ask LinkVet to check, or the registry `rdap.org` refers to, so those are not in it. LinkVet itself sends the report nowhere, but the `check_link` tool and the skill return it into your Claude conversation, so it goes wherever that conversation goes.
+This section is the plugin's list of hosts. `plugin.json` does not repeat it under `network.hosts`: that field only lists hosts and allows or blocks nothing, and the Claude plugin directory does not yet accept it from every publisher. LinkVet itself sends the report nowhere, but the `check_link` tool and the skill return it into your Claude conversation, so it goes wherever that conversation goes.
 
 ## Limits
 
@@ -75,7 +75,7 @@ What is sent is the target itself (a package name, a repository path, or a URL),
 `server/` is generated from this repository's `src/` by `npm run build:plugin`, and CI fails if the committed copy differs.
 
 - `server/lib/` has one readable ES module for each `src/` file the CLI loads, compiled by TypeScript with comments kept. Three modules are replaced by their `src/plugin-build/` versions: `intel.js` and `llm.js` (no threat-intel or LLM code) and `runtime-config.js` (reads only the plugin's GitHub token, and never a rules folder from the environment).
-- `server/node_modules/` has the files of the npm packages the runtime loads (`@modelcontextprotocol/sdk`, `zod`, `zod-to-json-schema`, `yaml`), copied unchanged with their `package.json` and license. Versions are listed in `server/package.json`. The one exception is the SDK's `validation/ajv-provider.js`, replaced by `scripts/plugin-vendor/ajv-provider.js`: the upstream file compiles JSON Schemas into code with ajv, and the SDK uses it only for elicitation, which LinkVet never sends. The stand-in rejects every input, and ajv is not shipped.
+- `server/vendor/` has the files of the npm packages the runtime loads (`@modelcontextprotocol/sdk`, `zod`, `zod-to-json-schema`, `yaml`), copied unchanged except that an import of another package names the vendored file by its relative path. Each package keeps its license and a `package.json` cut down to its name, version, license and module type. The folder is not called `node_modules`, and no import relies on Node searching one. Each package's version is in its `server/vendor/<package>/package.json`. The one exception is the SDK's `validation/ajv-provider.js`, replaced by `scripts/plugin-vendor/ajv-provider.js`: the upstream file compiles JSON Schemas into code with ajv, and the SDK uses it only for elicitation, which LinkVet never sends. The stand-in rejects every input, and ajv is not shipped.
 - The CLI sets zod to `jitless` before any schema is built, so the hook and the MCP server do not generate code at run time. Zod's code generator is still present in its files, unused.
 
 ## License

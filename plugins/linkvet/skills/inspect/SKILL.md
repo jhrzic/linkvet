@@ -1,7 +1,7 @@
 ---
 name: inspect
-description: Security-inspect a link, GitHub repo, npm or PyPI package, or install command with LinkVet before cloning, installing, or trusting it. Use when the user shares an unfamiliar repo or package, asks "is this legit / safe / a scam", or before you run git clone, npm/pnpm/yarn install, pip install, or curl | bash on something you have not vetted.
-argument-hint: "<url | owner/repo | npm install pkg | pip install pkg | curl … | bash>"
+description: Security-inspect a link, GitHub repo, npm or PyPI package, or install command with LinkVet before cloning, installing, or trusting it. Use when the user shares an unfamiliar repo or package, asks "is this legit / safe / a scam", or before you run git clone, npm/pnpm/yarn install, pip install, or an installer piped from a download into a shell, on something you have not vetted.
+argument-hint: "<url | owner/repo | npm install pkg | pip install pkg | download-to-shell command>"
 ---
 
 # LinkVet security inspection

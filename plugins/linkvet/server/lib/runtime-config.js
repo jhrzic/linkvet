@@ -4,7 +4,7 @@
 // The plugin reads no ambient credential: its only token is the plugin's own
 // github_token setting, which scripts/plugin-env.mjs hands over as
 // LINKVET_PLUGIN_GITHUB_TOKEN. The rules are always the ones shipped in server/rules.
-export const TOKEN_SETTING_HINT = "the plugin's github_token setting";
+export const GITHUB_SETTING_HINT = "the plugin's github_token setting";
 export function githubToken(env) {
     return env.LINKVET_PLUGIN_GITHUB_TOKEN || undefined;
 }

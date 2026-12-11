@@ -2,8 +2,8 @@
 // ----------------------------------------------------
 // Unified types + helpers to accept Zod v3 and v4 (Mini)
 // ----------------------------------------------------
-import * as z3rt from 'zod/v3';
-import * as z4mini from 'zod/v4-mini';
+import * as z3rt from '../../../../../zod/v3/index.js';
+import * as z4mini from '../../../../../zod/v4-mini/index.js';
 // --- Runtime detection ---
 export function isZ4Schema(s) {
     // Present on Zod 4 (Classic & Mini) schemas; absent on Zod 3

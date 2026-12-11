@@ -3,9 +3,9 @@
 // JSON Schema conversion for both Zod v3 and Zod v4 (Mini)
 // v3 uses your vendored converter; v4 uses Mini's toJSONSchema
 // ----------------------------------------------------
-import * as z4mini from 'zod/v4-mini';
+import * as z4mini from '../../../../../zod/v4-mini/index.js';
 import { getObjectShape, safeParse, isZ4Schema, getLiteralValue } from './zod-compat.js';
-import { zodToJsonSchema } from 'zod-to-json-schema';
+import { zodToJsonSchema } from '../../../../../zod-to-json-schema/dist/esm/index.js';
 function mapMiniTarget(t) {
     if (!t)
         return 'draft-7';

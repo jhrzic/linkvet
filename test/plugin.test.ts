@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,6 +43,9 @@ describe("plugin manifests", () => {
     expect(bundled.version).toBe(pkg.version);
     const entry = market.plugins.find((p: { name: string }) => p.name === plugin.name);
     expect(entry.version).toBe(pkg.version);
+    const lock = readJson("package-lock.json");
+    expect(lock.version).toBe(pkg.version);
+    expect(lock.packages[""].version).toBe(pkg.version);
     expect(entry.description).toBe(plugin.description);
     expect(entry.source).toBe("./plugins/linkvet");
     // The release notes and the README sample name the same version.
@@ -113,17 +116,27 @@ describe("plugin credentials", () => {
     expect(env.LINKVET_PLUGIN_GITHUB_TOKEN).toBeUndefined();
   });
 
-  it("reads the .mcp.json token handoff only for the MCP server, never for the hook or check", () => {
-    for (const command of ["hook", "check"]) {
+  it("never reads an inherited LINKVET_PLUGIN_GITHUB_TOKEN, for any command", () => {
+    for (const command of ["hook", "check", "mcp"]) {
       const env: Record<string, string> = { LINKVET_PLUGIN_GITHUB_TOKEN: "inherited" };
       pluginEnv(env, command);
       expect(env.GITHUB_TOKEN).toBeUndefined();
       expect(env.LINKVET_PLUGIN_GITHUB_TOKEN).toBeUndefined();
     }
-    const env: Record<string, string> = { LINKVET_PLUGIN_GITHUB_TOKEN: "from-setting" };
+  });
+
+  it("hands the MCP server the github_token setting under the one name the directory accepts", () => {
+    const mcp = readJson("plugins/linkvet/.mcp.json").mcpServers.linkvet;
+    expect(mcp.env).toEqual({ CLAUDE_PLUGIN_OPTION_GITHUB_TOKEN: "${user_config.github_token}" });
+    const env: Record<string, string> = { CLAUDE_PLUGIN_OPTION_GITHUB_TOKEN: "from-setting", LINKVET_PLUGIN_GITHUB_TOKEN: "inherited" };
     pluginEnv(env, "mcp");
     expect(env.LINKVET_PLUGIN_GITHUB_TOKEN).toBe("from-setting");
-    expect(env.GITHUB_TOKEN).toBeUndefined();
+    // The runtime reads only LINKVET_PLUGIN_GITHUB_TOKEN; the option name is removed after the handoff.
+    expect(env.CLAUDE_PLUGIN_OPTION_GITHUB_TOKEN).toBeUndefined();
+    // An unset sensitive option can arrive as the literal placeholder: no token then.
+    const unset: Record<string, string> = { CLAUDE_PLUGIN_OPTION_GITHUB_TOKEN: "${user_config.github_token}" };
+    pluginEnv(unset, "mcp");
+    expect(unset.LINKVET_PLUGIN_GITHUB_TOKEN).toBeUndefined();
   });
 
   it("keeps the lookup cache in the plugin's data folder unless LINKVET_CACHE_DIR is set", () => {
@@ -348,6 +361,58 @@ describe("plugin hook timeouts and runtime guard", () => {
     const start = runGuard("session-start", {}, true);
     expect(start.status).toBe(0);
     expect(start.stdout).toBe("");
+  });
+
+  it("uses CLAUDE_PLUGIN_ROOT when Claude Code sets it, and counts a wrong root as a missing runtime", () => {
+    const pluginRoot = join(root, "plugins", "linkvet");
+    expect(runGuard("pretooluse", { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true", CLAUDE_PLUGIN_ROOT: pluginRoot }, true).status).toBe(0);
+    const wrong = runGuard("pretooluse", { CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true", CLAUDE_PLUGIN_ROOT: tmpdir() }, true);
+    expect(wrong.status).toBe(2);
+    expect(wrong.stderr).toContain("bundled runtime is missing");
+  });
+
+  it("finds the runtime when run by hand without CLAUDE_PLUGIN_ROOT, from any of the usual folders", () => {
+    const pluginRoot = join(root, "plugins", "linkvet");
+    const clean: Record<string, string | undefined> = { ...process.env, CLAUDE_PLUGIN_OPTION_STRICT_MODE: "true" };
+    delete clean.CLAUDE_PLUGIN_ROOT;
+    delete clean.LINKVET_HOOK_MODE;
+    delete clean.CLAUDE_PLUGIN_OPTION_AUDIT_ONLY;
+    for (const [cwd, path] of [
+      [pluginRoot, "scripts/node-guard.sh"],
+      [pluginRoot, "./scripts/node-guard.sh"],
+      [join(pluginRoot, "scripts"), "node-guard.sh"],
+      [tmpdir(), guard],
+    ] as const) {
+      const result = spawnSync("/bin/sh", [path, "pretooluse"], { cwd, env: clean, encoding: "utf8" });
+      expect(result.status, `${cwd} ${path}: ${result.stderr}`).toBe(0);
+    }
+    // A copy outside the plugin has no runtime beside it, so strict mode blocks.
+    const dir = mkdtempSync(join(tmpdir(), "linkvet-guard-copy-"));
+    try {
+      const copy = join(dir, "guard.sh");
+      writeFileSync(copy, readFileSync(guard));
+      const result = spawnSync("/bin/sh", [copy, "pretooluse"], { cwd: dir, env: clean, encoding: "utf8" });
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain("bundled runtime is missing");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("prints only fixed text with echo, so its output can be read without running it", () => {
+    const script = readFileSync(guard, "utf8");
+    const code = script.split("\n").filter((line) => !line.trimStart().startsWith("#")).join("\n");
+    // No printf conversions or escapes, and no allow/approve decision.
+    expect(code).not.toMatch(/\bprintf\b/);
+    expect(code).not.toMatch(/\\[nxt]/);
+    expect(code).not.toMatch(/"(allow|approve)"/i);
+    // $0 is read only by the fixed-name case and the one fixed suffix strip; nothing is run from it.
+    const uses = code.match(/\$\{?0[^0-9]/g) ?? [];
+    expect(uses.length).toBe(2);
+    expect(code).toContain('case "$0" in');
+    expect(code).toContain('root="${0%/scripts/node-guard.sh}"');
+    expect(code).not.toContain('here=');
+    expect(code).not.toMatch(/(^|\s)\[\s/m);
   });
 
   it("blocks in strict mode when node is older than 20", () => {

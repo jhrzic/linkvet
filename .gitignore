@@ -14,6 +14,6 @@ bench/results/
 *.tgz
 plugins/linkvet/.server-staging/
 # The plugin runtime ships the dependency files it loads (scripts/build-plugin.mjs).
-!plugins/linkvet/server/node_modules/
-!plugins/linkvet/server/node_modules/**/dist/
+!plugins/linkvet/server/vendor/
+!plugins/linkvet/server/vendor/**/dist/
 .tmp/
