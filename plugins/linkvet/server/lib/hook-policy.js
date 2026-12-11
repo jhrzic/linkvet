@@ -891,7 +891,7 @@ function shellEvalBody(words) {
     return body || null;
 }
 /** Commands an install could hide behind once it is renamed by an alias. */
-const INSTALLER_BINS = new Set(["npm", "pnpm", "yarn", "bun", "npx", "pnpx", "bunx", "uvx", "pip", "pip3", "pipx", "uv", "poetry", "gem", "cargo", "go", "brew", "git", "gh", "curl", "wget", "apt", "apt-get", "yum", "dnf", "apk", "pacman", "conda", "composer", "dotnet", "deno"]);
+const INSTALLER_BINS = new Set(["npm", "pnpm", "yarn", "bun", "npx", "pnpx", "bunx", "uvx", "pip", "pip3", "pipx", "uv", "poetry", "gem", "cargo", "go", "brew", "git", "gh", "curl", "wget", "apt", "apt-get", "yum", "dnf", "apk", "pacman", "conda", "composer", "dotnet", "deno", "docker", "podman", "mvn", "mvnw"]);
 /** `alias ni='npm install'`: a later `ni lodash` would install something the hook never sees by name. */
 function aliasHidesInstall(words, depth) {
     if (binBase(words[0] ?? "") !== "alias")
@@ -1050,6 +1050,8 @@ const PM_VALUE_OPTIONS = new Set([
     "--loglevel",
     "--workspace",
 ]);
+/** `docker` and `podman` global options that take the next word as their value. */
+const CONTAINER_VALUE_OPTIONS = new Set(["--context", "-c", "--host", "-H", "--config", "--log-level", "-l", "--tlscacert", "--tlscert", "--tlskey", "--connection", "--url", "--identity", "--root", "--runroot", "--storage-driver"]);
 /** Git subcommand after global options. `git log --grep clone` is `log`, not `clone`. */
 function gitInvocation(rest) {
     return invocationAfterOptions(rest, GIT_VALUE_OPTIONS);
@@ -1184,6 +1186,23 @@ function unsupportedManagerInstall(base, rest) {
             if (hasVerb(["require"]))
                 return true;
             return verb === "global" && rest[1] === "require" && args(2);
+        case "docker":
+        case "podman": {
+            // `docker --context x pull nginx`, `docker image pull nginx`, `docker container run nginx`.
+            const first = invocationAfterOptions(rest, CONTAINER_VALUE_OPTIONS);
+            let sub = first.sub;
+            let after = first.after;
+            if (sub === "image" || sub === "container") {
+                const inner = invocationAfterOptions(rest.slice(after), CONTAINER_VALUE_OPTIONS);
+                sub = `${sub} ${inner.sub}`;
+                after += inner.after;
+            }
+            return ["pull", "run", "create", "image pull", "container run", "container create"].includes(sub ?? "") && args(after);
+        }
+        case "mvn":
+        case "mvnw":
+            // `mvn dependency:get -Dartifact=...` resolves an artifact from a remote repository.
+            return rest.some((word) => /(?:^|:)dependency:get$|maven-dependency-plugin(?::[\w.-]+)?:get$/.test(word));
         case "dotnet":
             return (verb === "add" && rest.includes("package") && args(rest.indexOf("package") + 1)) || (verb === "tool" && rest[1] === "install" && args(2));
         default:

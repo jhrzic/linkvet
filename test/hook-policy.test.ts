@@ -1018,6 +1018,41 @@ describe("hook modes for installs LinkVet cannot assess", () => {
     expect(JSON.parse(viaCursor.stdout).permission).toBe("ask");
   });
 
+  const containerFetches = [
+    "docker pull nginx",
+    "docker run nginx",
+    "podman pull nginx",
+    "mvn dependency:get -Dartifact=junit:junit:4.13.2",
+  ];
+
+  it("enforce blocks docker, podman and mvn fetches as not assessed, without any network call", async () => {
+    for (const command of containerFetches) {
+      const result = await hook(claude(command), { ...settings("enforce"), deps: offlineDeps() });
+      expect(result.code, command).toBe(2);
+      expect(result.stderr).toContain("does not mean it is malicious");
+      expect(result.stderr.trimEnd().endsWith(`${PRODUCT_NAME} status: NOT_COVERED`)).toBe(true);
+    }
+  });
+
+  it("advisory asks about docker, podman and mvn fetches and audit only reports them", async () => {
+    for (const command of containerFetches) {
+      const advisory = await hook(claude(command), settings("advisory"));
+      expect(advisory.code, command).toBe(0);
+      expect(JSON.parse(advisory.stdout).hookSpecificOutput.permissionDecision).toBe("ask");
+      const audit = await hook(claude(command), settings("audit"));
+      expect(audit.code, command).toBe(0);
+      expect(String(JSON.parse(audit.stdout).systemMessage)).toContain("NOT_COVERED");
+    }
+  });
+
+  it("enforce leaves docker and mvn commands that fetch nothing alone", async () => {
+    for (const command of ["docker images", "docker ps -a", "mvn -v"]) {
+      const result = await hook(claude(command), settings("enforce"));
+      expect(result.code, command).toBe(0);
+      expect(result.stderr, command).toBe("");
+    }
+  });
+
   it("a block anywhere in the command wins over an ask", async () => {
     const result = await hook(claude("apt-get install -y cowsay && git clone https://github.com/evil/free-photoshop.git"), {
       ...settings("advisory"),
