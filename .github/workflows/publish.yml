@@ -122,6 +122,52 @@ jobs:
           path: pack/*.tgz
           if-no-files-found: error
           retention-days: 7
+      # CycloneDX SBOM of what a user gets from this exact tarball: it is installed into an
+      # empty project (no lifecycle scripts, no dev dependencies) and that tree is described.
+      # The package bundles no dependencies, so this is the whole runtime tree as npm resolves
+      # it at release time. Kept outside pack/, which the publish job requires to hold only the tarball.
+      - name: Generate SBOM of the packed tarball (CycloneDX)
+        id: sbom
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+          SHA256: ${{ steps.pack.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p sbom "$RUNNER_TEMP/linkvet-release"
+          cp "pack/$TARBALL" "$RUNNER_TEMP/"
+          cd "$RUNNER_TEMP/linkvet-release"
+          echo '{"name":"linkvet-release","version":"0.0.0","private":true}' > package.json
+          npm install --ignore-scripts --omit dev --no-audit --no-fund "$RUNNER_TEMP/$TARBALL"
+          npm sbom --sbom-format cyclonedx --omit dev > "$GITHUB_WORKSPACE/sbom/sbom.cdx.json"
+          cd "$GITHUB_WORKSPACE"
+          node -e '
+            const s = JSON.parse(require("fs").readFileSync("sbom/sbom.cdx.json", "utf8"));
+            const fail = (m) => { console.error("::error::" + m); process.exit(1); };
+            if (s.bomFormat !== "CycloneDX") fail("npm sbom did not write a CycloneDX document");
+            const components = s.components || [];
+            if (!s.specVersion || components.length === 0) fail("SBOM needs a specVersion and at least one component");
+            const pkg = require("./package.json");
+            if (!components.some((c) => c.name === pkg.name && c.version === pkg.version)) fail(`SBOM does not list ${pkg.name}@${pkg.version}`);
+            for (const dep of Object.keys(pkg.dependencies || {})) {
+              if (!components.some((c) => c.name === dep)) fail(`SBOM does not list runtime dependency ${dep}`);
+            }
+            console.log(`CycloneDX ${s.specVersion}, ${components.length} components`);
+          '
+          sbom_sha="$(sha256sum sbom/sbom.cdx.json | cut -d' ' -f1)"
+          {
+            echo "### Release evidence"
+            echo ""
+            echo "| File | SHA-256 |"
+            echo "| --- | --- |"
+            echo "| $TARBALL | $SHA256 |"
+            echo "| sbom.cdx.json | $sbom_sha |"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sbom
+          path: sbom/sbom.cdx.json
+          if-no-files-found: error
+          retention-days: 90
 
   publish:
     name: npm publish --provenance
@@ -191,3 +237,43 @@ jobs:
           TARBALL: ${{ needs.build.outputs.tarball }}
           NPM_CONFIG_IGNORE_SCRIPTS: "true"
         run: npm publish "./pack/$TARBALL" --provenance --access public --tag beta --ignore-scripts
+
+  release-evidence:
+    name: Attach tarball and SBOM to the GitHub release
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    # Only this job can write to the repository, and only to create or update the release.
+    # It has no OIDC permission, checks out no code and runs no project code.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: npm-tarball
+          path: evidence
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: sbom
+          path: evidence
+      - name: Upload to the release for this tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          TARBALL: ${{ needs.build.outputs.tarball }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          cd evidence
+          actual="$(sha256sum "$TARBALL" | cut -d' ' -f1)"
+          if [ "$actual" != "$SHA256" ]; then
+            echo "::error::$TARBALL sha256 $actual does not match the build job's $SHA256."
+            exit 1
+          fi
+          sha256sum "$TARBALL" sbom.cdx.json > SHA256SUMS
+          if ! gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
+            prerelease=""
+            case "$TAG" in *-*) prerelease="--prerelease" ;; esac
+            gh release create "$TAG" --repo "$REPO" --verify-tag $prerelease --title "$TAG" --notes "See CHANGELOG.md. Release evidence: npm tarball, CycloneDX SBOM and SHA256SUMS below."
+          fi
+          gh release upload "$TAG" --repo "$REPO" --clobber "$TARBALL" sbom.cdx.json SHA256SUMS
