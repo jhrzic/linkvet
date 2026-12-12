@@ -61,7 +61,9 @@ function collectCommand(trimmed, targets) {
                 targets.push(`npx ${shellSpec(spec)}`);
             return;
         }
-        const specs = packageArgs(words.slice(1)).filter((spec) => spec !== PRODUCT_NAME);
+        // Start at the command name. packageArgs does not know every valued npm option, so scanning
+        // the whole line would screen the option value (`--loglevel silent`, `--workspace foo`).
+        const specs = packageArgs(words.slice(1).slice(options.commandAt)).filter((spec) => spec !== PRODUCT_NAME);
         if (specs[0])
             targets.push(`npx ${shellSpec(specs[0])}`);
         return;
