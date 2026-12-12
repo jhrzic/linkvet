@@ -881,7 +881,7 @@ function shellEvalBody(words: string[]): string | null {
 }
 
 /** Commands an install could hide behind once it is renamed by an alias. */
-const INSTALLER_BINS = new Set(["npm", "pnpm", "yarn", "bun", "npx", "pnpx", "bunx", "uvx", "pip", "pip3", "pipx", "uv", "poetry", "gem", "cargo", "go", "brew", "git", "gh", "curl", "wget", "apt", "apt-get", "yum", "dnf", "apk", "pacman", "conda", "composer", "dotnet", "deno"]);
+const INSTALLER_BINS = new Set(["npm", "pnpm", "yarn", "bun", "npx", "pnpx", "bunx", "uvx", "pip", "pip3", "pipx", "uv", "poetry", "gem", "cargo", "go", "brew", "git", "gh", "curl", "wget", "apt", "apt-get", "yum", "dnf", "apk", "pacman", "conda", "composer", "dotnet", "deno", "docker", "podman", "mvn", "mvnw", "mvnd"]);
 
 /** `alias ni='npm install'`: a later `ni lodash` would install something the hook never sees by name. */
 function aliasHidesInstall(words: string[], depth: number): boolean {
@@ -1029,6 +1029,69 @@ const PM_VALUE_OPTIONS = new Set([
   "--workspace",
 ]);
 
+/** `docker` and `podman` global options that take the next word as their value. */
+const CONTAINER_VALUE_OPTIONS = new Set(["--context", "-c", "--host", "-H", "--config", "--log-level", "-l", "--tlscacert", "--tlscert", "--tlskey", "--connection", "--url", "--identity", "--root", "--runroot", "--storage-driver", "--storage-opt", "--runtime", "--runtime-flag", "--cgroup-manager", "--conmon", "--events-backend", "--hooks-dir", "--imagestore", "--module", "--network-cmd-path", "--network-config-dir", "--network-backend", "--cni-config-dir", "--db-backend", "--volumepath", "--registries-conf", "--signature-policy", "--out", "--ssh", "--tmpdir"]);
+
+/** `docker` and `podman` global options known to take no value. Any other option without `=` is ambiguous. */
+const CONTAINER_FLAG_OPTIONS = new Set(["-D", "--debug", "--tls", "--tlsverify", "-v", "--version", "-h", "--help", "--remote", "-r", "--syslog", "--transient-store", "--noout", "--log-driver-debug"]);
+
+/** Container subcommands that fetch an image or plugin from a registry. */
+const CONTAINER_FETCH_SUBS = new Set(["pull", "run", "create", "image pull", "container run", "container create", "plugin install", "service create"]);
+
+/**
+ * Every subcommand a `docker`/`podman` argument list could mean. A global option this file does not know
+ * may or may not take a value, so both readings are tried: `podman --new-opt /tmp pull nginx` must not
+ * read `/tmp` as the subcommand and let the pull through.
+ */
+function containerInvocations(rest: string[], start = 0): { sub?: string; after: number }[] {
+  // Every position a subcommand could start at, explored once each, so the work is linear in the
+  // number of words and no reading is dropped however many unknown options come first.
+  const results: { sub?: string; after: number }[] = [];
+  const seen = new Set<number>();
+  const pending = [start];
+  while (pending.length > 0) {
+    const index = pending.pop()!;
+    if (seen.has(index)) continue;
+    seen.add(index);
+    if (index >= rest.length) {
+      results.push({ after: index });
+      continue;
+    }
+    const word = rest[index]!;
+    if (word === "--") {
+      results.push({ sub: rest[index + 1], after: index + 2 });
+      continue;
+    }
+    if (!word.startsWith("-")) {
+      results.push({ sub: word, after: index + 1 });
+      continue;
+    }
+    const name = word.split("=")[0] ?? word;
+    if (word.includes("=") || CONTAINER_FLAG_OPTIONS.has(name)) pending.push(index + 1);
+    else if (CONTAINER_VALUE_OPTIONS.has(name)) pending.push(index + 2);
+    // Unknown option: it may or may not take the next word as its value. Try both readings.
+    else pending.push(index + 1, index + 2);
+  }
+  return results;
+}
+
+/** Maven options that take the next word as their value. */
+const MAVEN_VALUE_OPTIONS = new Set(["-f", "--file", "-s", "--settings", "-gs", "--global-settings", "-t", "--toolchains", "-gt", "--global-toolchains", "-l", "--log-file", "-pl", "--projects", "-rf", "--resume-from", "-P", "--activate-profiles", "-T", "--threads", "-b", "--builder", "-D", "--define"]);
+
+/** The words of a Maven command line that are goals or phases, not options or option values. */
+function mavenGoals(rest: string[]): string[] {
+  const goals: string[] = [];
+  for (let i = 0; i < rest.length; i += 1) {
+    const word = rest[i]!;
+    if (word.startsWith("-")) {
+      if (MAVEN_VALUE_OPTIONS.has(word)) i += 1;
+      continue;
+    }
+    goals.push(word);
+  }
+  return goals;
+}
+
 /** Git subcommand after global options. `git log --grep clone` is `log`, not `clone`. */
 function gitInvocation(rest: string[]): { sub?: string; after: number } {
   return invocationAfterOptions(rest, GIT_VALUE_OPTIONS);
@@ -1149,6 +1212,27 @@ function unsupportedManagerInstall(base: string, rest: string[]): boolean {
     case "composer":
       if (hasVerb(["require"])) return true;
       return verb === "global" && rest[1] === "require" && args(2);
+    case "docker":
+    case "podman": {
+      // `docker --context x pull nginx`, `docker image pull nginx`, `docker container run nginx`,
+      // `docker plugin install vendor/plugin`, `docker service create nginx`.
+      return containerInvocations(rest).some((first) => {
+        if (first.sub === "image" || first.sub === "container" || first.sub === "plugin" || first.sub === "service") {
+          return containerInvocations(rest, first.after).some((inner) => CONTAINER_FETCH_SUBS.has(`${first.sub} ${inner.sub}`) && args(inner.after));
+        }
+        return CONTAINER_FETCH_SUBS.has(first.sub ?? "") && args(first.after);
+      });
+    }
+    case "mvn":
+    case "mvnw":
+    case "mvnd":
+      // `mvn dependency:get -Dartifact=...` resolves an artifact from a remote repository. `copy` and
+      // `unpack` do the same for the artifact named in -Dartifact. `resolve` and `copy-dependencies`
+      // read the project's own pom, like a bare `npm install`, and are not matched. A goal may carry an
+      // execution id: `dependency:get@fetch`, and the plugin prefix can carry a version: `dependency:3.6.0:get`.
+      // Options and their values (`-Dartifact=org:dependency:get`, `-f dependency:get`) are not goals.
+      // An execution id may hold any character, even a quoted space: `'dependency:get@fetch one'`.
+      return mavenGoals(rest).some((word) => /(?:^|:)dependency(?::[\w.-]+)?:(?:get|copy|unpack)(?:@.+)?$|maven-dependency-plugin(?::[\w.-]+)?:(?:get|copy|unpack)(?:@.+)?$/s.test(word));
     case "dotnet":
       return (verb === "add" && rest.includes("package") && args(rest.indexOf("package") + 1)) || (verb === "tool" && rest[1] === "install" && args(2));
     default:
@@ -1270,5 +1354,5 @@ function stripWrappers(words: string[]): string[] {
 
 function binBase(word: string): string {
   const file = word.split(/[/\\]/).pop() ?? word;
-  return file.replace(/\.cmd$/i, "").toLowerCase();
+  return file.replace(/\.(?:cmd|exe|bat)$/i, "").toLowerCase();
 }
