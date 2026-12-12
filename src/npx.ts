@@ -8,6 +8,7 @@ const NPX_VALUE_OPTIONS = new Set([
   "--userconfig",
   "--globalconfig",
   "--prefix",
+  "--cwd",
   "-C",
   "--workspace",
   "-w",
@@ -64,9 +65,12 @@ interface NpxOptions {
   packages: string[];
   /**
    * Index of the command name in `words`, or `words.length` when every word was an option.
-   * Valued options have already been skipped, so this is not the option's value.
+   * Known valued options have already been skipped. After an unknown option this is that
+   * option's value, which may be the package name.
    */
   commandAt: number;
+  /** An option before the command was not in the known flag or value lists. */
+  unknown: boolean;
 }
 
 function isCall(word: string): boolean {
@@ -104,10 +108,11 @@ function readOption(words: string[], i: number, out: NpxOptions): number {
  * end the scan: its value is skipped, so a later `-c`/`--call`/`--call=` is still seen.
  * When an option the hook does not know comes before the command name, it may have taken the next
  * word as its value, so the rest of the line is also searched (failing closed: a later `-c` is
- * still reported, rather than guessing that the unknown option took no value).
+ * still reported, rather than guessing that the unknown option took no value). `unknown` stays
+ * set so the caller screens every later package name, not only that value.
  */
 export function npxOptions(words: string[]): NpxOptions {
-  const out: NpxOptions = { calls: false, packages: [], commandAt: words.length };
+  const out: NpxOptions = { calls: false, packages: [], commandAt: words.length, unknown: false };
   let unknown = false;
   let i = 0;
   while (i < words.length) {
@@ -121,6 +126,7 @@ export function npxOptions(words: string[]): NpxOptions {
     i += 1 + consumed;
   }
   out.commandAt = i;
+  out.unknown = unknown;
   if (unknown) {
     while (i < words.length) {
       const word = words[i]!;

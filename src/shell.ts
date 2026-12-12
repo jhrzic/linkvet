@@ -58,8 +58,11 @@ function collectCommand(trimmed: string, targets: string[]): void {
     }
     // Start at the command name. packageArgs does not know every valued npm option, so scanning
     // the whole line would screen the option value (`--loglevel silent`, `--workspace foo`).
+    // An unknown option may have taken the next word as its value, so every later package name
+    // is screened (`npx --omit dev evilpkg` checks both).
     const specs = packageArgs(words.slice(1).slice(options.commandAt)).filter((spec) => spec !== PRODUCT_NAME);
-    if (specs[0]) targets.push(`npx ${shellSpec(specs[0])}`);
+    const chosen = options.unknown ? specs : specs.slice(0, 1);
+    for (const spec of chosen) targets.push(`npx ${shellSpec(spec)}`);
     return;
   }
   if ((bin === "python" || bin === "python3") && words[1] === "-m" && words[2] === "pip" && words[3] === "install") {

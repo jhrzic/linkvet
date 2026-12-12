@@ -174,8 +174,12 @@ describe("shell extraction", () => {
     expect(extractTargetsFromShell("npx --loglevel silent cowsay")).toEqual(["npx cowsay"]);
     expect(extractTargetsFromShell("npx --workspace foo cowsay")).toEqual(["npx cowsay"]);
     expect(extractTargetsFromShell("npx -w foo cowsay")).toEqual(["npx cowsay"]);
-    // #95 regressions: a plain package, and -p, stay the screened target.
+    expect(extractTargetsFromShell("npx --cwd proj cowsay")).toEqual(["npx cowsay"]);
+    // An unknown valued option may have consumed the next word, so every later name is screened.
+    expect(extractTargetsFromShell("npx --omit dev evilpkg")).toEqual(["npx dev", "npx evilpkg"]);
+    // #95 regressions: a plain package, and -p, stay the screened target. Arguments are not packages.
     expect(extractTargetsFromShell("npx cowsay")).toEqual(["npx cowsay"]);
+    expect(extractTargetsFromShell("npx cowsay hi")).toEqual(["npx cowsay"]);
   });
 
   it("checks python -m pip and ignores text after a pipe or redirect", () => {
