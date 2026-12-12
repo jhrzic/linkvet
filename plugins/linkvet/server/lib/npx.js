@@ -7,6 +7,7 @@ const NPX_VALUE_OPTIONS = new Set([
     "--userconfig",
     "--globalconfig",
     "--prefix",
+    "--cwd",
     "-C",
     "--workspace",
     "-w",
@@ -85,15 +86,19 @@ function readOption(words, i, out) {
 }
 /**
  * The `-c`/`--call` and `--package`/`-p` options of an npx command line (`words` excludes `npx`).
- * Options end at the command name or `--`; later words belong to the command. When an option the
- * hook does not know comes before the command name, it may have taken the next word as its value,
- * so the rest of the line is also searched (failing closed: a later `-c` is still reported).
+ * Options end at the command name or `--` (`commandAt`); later words belong to the command.
+ * A known valued option (`--registry https://r`, `--cache /tmp`, `--workspace`/`-w`, …) does not
+ * end the scan: its value is skipped, so a later `-c`/`--call`/`--call=` is still seen.
+ * When an option the hook does not know comes before the command name, it may have taken the next
+ * word as its value, so the rest of the line is also searched (failing closed: a later `-c` is
+ * still reported, rather than guessing that the unknown option took no value). `unknown` stays
+ * set so the caller screens every later package name, not only that value.
  */
 export function npxOptions(words) {
-    const out = { calls: false, packages: [] };
+    const out = { calls: false, packages: [], commandAt: words.length, unknown: false };
     let unknown = false;
     let i = 0;
-    for (; i < words.length; i += 1) {
+    while (i < words.length) {
         const word = words[i];
         if (word === "--" || !word.startsWith("-"))
             break;
@@ -101,15 +106,21 @@ export function npxOptions(words) {
         if (consumed === 0 && !word.includes("=") && !NPX_FLAG_OPTIONS.has(word) && !isCall(word) && !/^-p./.test(word)) {
             unknown = true;
         }
-        i += consumed;
+        // Step over the option and, for a valued option, the separate value that follows it.
+        i += 1 + consumed;
     }
+    out.commandAt = i;
+    out.unknown = unknown;
     if (unknown) {
-        for (; i < words.length; i += 1) {
+        while (i < words.length) {
             const word = words[i];
             if (word === "--")
                 break;
-            if (word.startsWith("-"))
-                i += readOption(words, i, out);
+            if (!word.startsWith("-")) {
+                i += 1;
+                continue;
+            }
+            i += 1 + readOption(words, i, out);
         }
     }
     return out;

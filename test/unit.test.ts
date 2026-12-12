@@ -8,6 +8,7 @@ import { notFound } from "../src/checks/npm.js";
 import { detectLookalike } from "../src/brands.js";
 import { damerauLevenshtein } from "../src/levenshtein.js";
 import { findImpersonation, findTyposquat, findVowelFreeToken, POPULAR_NPM, POPULAR_PYPI, typosquatWeight } from "../src/popular.js";
+import { classifyCommand } from "../src/hook-policy.js";
 import { extractTargetsFromShell } from "../src/shell.js";
 import { parseTarget } from "../src/parse.js";
 import { loadRules, runRuleTests } from "../src/rules.js";
@@ -147,6 +148,38 @@ describe("shell extraction", () => {
     expect(extractTargetsFromShell("npx --registry https://r.example -y evilpkg")).toEqual(["npx evilpkg"]);
     // A given -p never falls back to screening the bin name.
     expect(extractTargetsFromShell("npx -p linkvet cowsay")).toEqual([]);
+    // A valued option does not hide a later -c/--call, and its value is not the package.
+    expect(extractTargetsFromShell("npx --registry https://r -c 'npm i evil'")).toEqual([]);
+    expect(extractTargetsFromShell("npx --cache /tmp -c 'npm i evil'")).toEqual([]);
+    expect(extractTargetsFromShell("npx --registry=https://r -c 'npm i evil'")).toEqual([]);
+    expect(extractTargetsFromShell("npx --some-new-option value -c 'npm i evil'")).toEqual([]);
+    expect(extractTargetsFromShell("npx --registry https://r --call 'npm i evil'")).toEqual([]);
+    expect(extractTargetsFromShell("npx --cache /tmp --call='npm i evil'")).toEqual([]);
+    expect(classifyCommand("npx --registry https://r -c 'npm i evil'")).toEqual({
+      targets: [],
+      uncovered: ["npx --registry https://r -c 'npm i evil'"],
+    });
+    expect(classifyCommand("npx --cache /tmp -c 'npm i evil'")).toEqual({
+      targets: [],
+      uncovered: ["npx --cache /tmp -c 'npm i evil'"],
+    });
+    expect(classifyCommand("npx --registry=https://r -c 'npm i evil'")).toEqual({
+      targets: [],
+      uncovered: ["npx --registry=https://r -c 'npm i evil'"],
+    });
+    expect(classifyCommand("npx --some-new-option value -c 'npm i evil'")).toEqual({
+      targets: [],
+      uncovered: ["npx --some-new-option value -c 'npm i evil'"],
+    });
+    expect(extractTargetsFromShell("npx --loglevel silent cowsay")).toEqual(["npx cowsay"]);
+    expect(extractTargetsFromShell("npx --workspace foo cowsay")).toEqual(["npx cowsay"]);
+    expect(extractTargetsFromShell("npx -w foo cowsay")).toEqual(["npx cowsay"]);
+    expect(extractTargetsFromShell("npx --cwd proj cowsay")).toEqual(["npx cowsay"]);
+    // An unknown valued option may have consumed the next word, so every later name is screened.
+    expect(extractTargetsFromShell("npx --omit dev evilpkg")).toEqual(["npx dev", "npx evilpkg"]);
+    // #95 regressions: a plain package, and -p, stay the screened target. Arguments are not packages.
+    expect(extractTargetsFromShell("npx cowsay")).toEqual(["npx cowsay"]);
+    expect(extractTargetsFromShell("npx cowsay hi")).toEqual(["npx cowsay"]);
   });
 
   it("checks python -m pip and ignores text after a pipe or redirect", () => {
