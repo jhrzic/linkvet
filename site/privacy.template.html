@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <title>Privacy — __DISPLAY__</title>
+    <meta name="description" content="What __DISPLAY__ sends, stores and collects. The tool runs on your machine. Synthos, Inc. receives no data from it." />
+    <link rel="canonical" href="__SITE__/privacy/" />
+    <link rel="icon" href="__BASE__favicon.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#12140f" />
+__STYLE__
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header>
+      <a class="mark" href="__BASE__">__DISPLAY__<span>.</span></a>
+      <nav aria-label="Main">
+        <a href="__BASE__">Home</a>
+        <a href="__REPO__">GitHub</a>
+      </nav>
+    </header>
+    <main id="main">
+      <section>
+        <h1>Privacy</h1>
+        <p class="muted">Last updated 11 December 2026.</p>
+        <p><strong>Short version:</strong> __DISPLAY__ runs on your machine. It has no telemetry, no account and no analytics. Synthos, Inc. does not receive the links you check, your commands or your reports.</p>
+      </section>
+
+      <section>
+        <h2>What a check sends, and to whom</h2>
+        <p>To check a target, __DISPLAY__ makes read-only requests from your machine to public services. Which ones depend on the target:</p>
+        <ul>
+          <li><strong>GitHub repo:</strong> api.github.com and raw.githubusercontent.com.</li>
+          <li><strong>npm or PyPI package:</strong> registry.npmjs.org or pypi.org.</li>
+          <li><strong>URL:</strong> the full URL you gave, including its path and query string, is requested from its host. If that host redirects to another public address, the URL in the redirect is requested too; a redirect to a private or local address is refused and not fetched. The registered domain is sent to rdap.org for registration data.</li>
+          <li><strong>YouTube or TikTok link:</strong> that site's public oEmbed endpoint.</li>
+        </ul>
+        <p>Those services see your IP address and what you looked up (a repository or package name, or for a URL check the full URL), as they would for any request. If a URL carries a token or other secret in its path or query, its host receives it, and so does a redirect target whose redirect URL includes it. The requests carry a <code>User-Agent</code> that names __DISPLAY__, its version and its repository. __DISPLAY__ never clones, installs or runs the target.</p>
+      </section>
+
+      <section>
+        <h2>Optional services you turn on with a key</h2>
+        <p>Each of these runs only if you set its key. With no key, nothing is sent.</p>
+        <ul>
+          <li><strong>VirusTotal, Google Web Risk, URLScan:</strong> the URL you checked is sent to that vendor, with your key. __DISPLAY__ only searches existing URLScan results. It does not submit scans. <code>__ENV__DISABLE_INTEL=1</code> turns all three off.</li>
+          <li><strong>Anthropic or OpenAI summary:</strong> the checked target, the score, the verdict, the signal text and the report notes are sent to the vendor you configured. Whole files are not sent, but signal text can quote short excerpts of sampled files: for a GitHub repo, up to 160 characters of each flagged install script.</li>
+          <li><strong>GitHub token:</strong> in the npm package, a <code>GITHUB_TOKEN</code> or <code>GH_TOKEN</code> in your environment is sent to api.github.com only. The Claude Code plugin does not read tokens from the environment.</li>
+        </ul>
+        <p>The Claude Code plugin is built without the threat-intel and summary code, so it never calls these vendors. Each vendor handles that data under its own privacy policy.</p>
+      </section>
+
+      <section>
+        <h2>What is stored on your machine</h2>
+        <ul>
+          <li><strong>Lookup cache:</strong> public registry and domain-registration responses are kept for four hours, readable only by you. The npm package uses <code>$XDG_CACHE_HOME/__NAME__</code> when <code>XDG_CACHE_HOME</code> is an absolute path, and <code>~/.cache/__NAME__</code> otherwise. The Claude Code plugin uses <code>cache</code> inside its plugin data folder (<code>CLAUDE_PLUGIN_DATA</code>). In both, <code>__ENV__CACHE_DIR</code> wins: set it to a different folder, or to an empty value to turn the cache off.</li>
+          <li><strong>Reports:</strong> written to disk only when you pass <code>--report</code> or <code>--report-dir</code>.</li>
+        </ul>
+        <p>The Claude Code hook and the MCP server read the command or link they are given, check it locally and answer your agent. They do not send it to Synthos, Inc.</p>
+      </section>
+
+      <section>
+        <h2>This website</h2>
+        <p>The site uses no cookies, scripts, analytics or forms. Its host may keep ordinary server logs, such as IP address and requested page, under the host's own policy. Links to GitHub and npm leave this site and follow those services' policies.</p>
+      </section>
+
+      <section>
+        <h2>Changes and contact</h2>
+        <p>Changes to this page are public in the <a href="__REPO__/commits/main/site/privacy.template.html">repository history</a>. Questions: <a href="__REPO__/issues">open an issue</a>. For a security problem, use the <a href="__REPO__/security/advisories/new">private advisory form</a>.</p>
+      </section>
+    </main>
+    <footer>
+      <p>© 2026 Synthos, Inc. All rights reserved. Linkvet™ is a product of Synthos, Inc.</p>
+      <p>The source code is available under the <a href="__REPO__/blob/main/LICENSE">MIT license</a>.</p>
+    </footer>
+  </body>
+</html>

@@ -15,28 +15,42 @@ const repoName = String(brand.repository).split("/")[1];
 const site = (process.env.SITE_URL || `https://${owner}.github.io/${repoName}`).replace(/\/+$/, "");
 if (!/^https:\/\/[a-z0-9.-]+(\/[A-Za-z0-9._~-]+)*$/i.test(site)) throw new Error(`SITE_URL is not a plain https URL: ${site}`);
 
-const html = readFileSync(path.join(here, "index.template.html"), "utf8")
-  .replaceAll("__DISPLAY__", brand.displayName)
-  .replaceAll("__NAME__", brand.name)
-  .replaceAll("__VERSION__", pkg.version)
-  .replaceAll("__REPO_SLUG__", brand.repository)
-  .replaceAll("__REPO__", `https://github.com/${brand.repository}`)
-  .replaceAll("__SITE__", site)
-  .replaceAll("__BASE__", base);
-const leftover = html.match(/__[A-Z_]+__/);
-if (leftover) throw new Error(`Unreplaced placeholder ${leftover[0]} in index.template.html`);
+const indexTemplate = readFileSync(path.join(here, "index.template.html"), "utf8");
+// The privacy page reuses the landing page's stylesheet.
+const style = indexTemplate.match(/ {4}<style>[\s\S]*?<\/style>/)?.[0];
+if (!style) throw new Error("No <style> block in index.template.html");
+
+function render(file, template) {
+  const html = template
+    .replaceAll("__STYLE__", style)
+    .replaceAll("__DISPLAY__", brand.displayName)
+    .replaceAll("__NAME__", brand.name)
+    .replaceAll("__ENV__", `${brand.name.replace(/[^A-Za-z0-9]/g, "").toUpperCase()}_`)
+    .replaceAll("__VERSION__", pkg.version)
+    .replaceAll("__REPO_SLUG__", brand.repository)
+    .replaceAll("__REPO__", `https://github.com/${brand.repository}`)
+    .replaceAll("__SITE__", site)
+    .replaceAll("__BASE__", base);
+  const leftover = html.match(/__[A-Z_]+__/);
+  if (leftover) throw new Error(`Unreplaced placeholder ${leftover[0]} in ${file}`);
+  return html;
+}
+const html = render("index.template.html", indexTemplate);
+const privacy = render("privacy.template.html", readFileSync(path.join(here, "privacy.template.html"), "utf8"));
 
 const dist = path.join(here, "dist");
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(path.join(dist, "screenshots"), { recursive: true });
 writeFileSync(path.join(dist, "index.html"), html);
+mkdirSync(path.join(dist, "privacy"), { recursive: true });
+writeFileSync(path.join(dist, "privacy", "index.html"), privacy);
 copyFileSync(path.join(here, "og.png"), path.join(dist, "og.png"));
 copyFileSync(path.join(here, "favicon.svg"), path.join(dist, "favicon.svg"));
 // robots.txt only counts at a host root, so skip it on a project path such as /linkvet/.
 if (base === "/") writeFileSync(path.join(dist, "robots.txt"), `User-agent: *\nAllow: /\nSitemap: ${site}/sitemap.xml\n`);
 writeFileSync(
   path.join(dist, "sitemap.xml"),
-  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${site}/</loc></url>\n</urlset>\n`,
+  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${site}/</loc></url>\n  <url><loc>${site}/privacy/</loc></url>\n</urlset>\n`,
 );
 cpSync(path.join(here, "..", "docs", "screenshots"), path.join(dist, "screenshots"), { recursive: true });
 console.log(`Built ${path.join(dist, "index.html")} with base ${base} and site ${site}`);
