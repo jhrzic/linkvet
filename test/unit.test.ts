@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { PRODUCT_NAME } from "../src/brand.js";
+import { PRODUCT_NAME, SITE_URL, productSite } from "../src/brand.js";
 import { notFound } from "../src/checks/npm.js";
 import { detectLookalike } from "../src/brands.js";
 import { damerauLevenshtein } from "../src/levenshtein.js";
@@ -21,7 +21,7 @@ import { defaultRulesDir } from "../src/deps.js";
 describe("product name", () => {
   it("keeps the name in brand.json and package.json name/bin", () => {
     const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-    const brand = JSON.parse(readFileSync(path.join(root, "brand.json"), "utf8")) as { name: string; displayName: string; repository: string };
+    const brand = JSON.parse(readFileSync(path.join(root, "brand.json"), "utf8")) as { name: string; displayName: string; repository: string; site: string };
     const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as { name: string; bin: Record<string, string>; repository: { url: string } };
     expect(PRODUCT_NAME).toBe(brand.name);
     expect(pkg.name).toBe(brand.name);
@@ -29,6 +29,16 @@ describe("product name", () => {
     expect(pkg.repository.url).toContain(brand.repository);
     expect(brand.displayName).toBe("LinkVet");
     expect(brand.name).toBe("linkvet");
+    expect(brand.site).toBe("https://linkvet.xyz");
+    expect(SITE_URL).toBe("https://linkvet.xyz");
+  });
+
+  it("accepts an https origin and rejects anything that is not one", () => {
+    expect(productSite("https://linkvet.xyz/", "jhrzic", "linkvet")).toBe("https://linkvet.xyz");
+    expect(productSite("https://linkvet.xyz:8443", "jhrzic", "linkvet")).toBe("https://linkvet.xyz:8443");
+    expect(productSite("https://linkvet.xyz/docs", "jhrzic", "linkvet")).toBe("https://jhrzic.github.io/linkvet");
+    expect(productSite("http://linkvet.xyz", "jhrzic", "linkvet")).toBe("https://jhrzic.github.io/linkvet");
+    expect(productSite(undefined, "jhrzic", "linkvet")).toBe("https://jhrzic.github.io/linkvet");
   });
 });
 

@@ -25,7 +25,7 @@ linkvet --json "pip install requests" | jq .verdict
 
 ![linkvet on vercel/next.js](docs/screenshots/nextjs.png)
 
-The product domain is [linkvet.xyz](https://linkvet.xyz). Its HTTPS setup is still in progress; until it serves, the site is at [jhrzic.github.io/linkvet](https://jhrzic.github.io/linkvet).
+The site is [linkvet.xyz](https://linkvet.xyz). GitHub Pages also serves these pages at [jhrzic.github.io/linkvet](https://jhrzic.github.io/linkvet).
 
 ## Install
 
@@ -33,7 +33,7 @@ Node.js 20 or newer.
 
 ### npm CLI
 
-`linkvet@0.2.0-beta.1` is published to npm under the `beta` dist-tag (also `latest` as the first version). Use it from the command line or as an MCP server.
+`linkvet@0.2.0-beta.1` is the version on npm. Both the `latest` and `beta` dist-tags point at it (`npm view linkvet dist-tags` on 11 December 2026), so `npx linkvet` and `npm install -g linkvet` install that beta. The copy on npm still lists its homepage as the GitHub Pages URL. This repository's `package.json` homepage is https://linkvet.xyz, which npm will show after the next publish.
 
 ```bash
 # Run without installing
@@ -52,6 +52,18 @@ npm ci
 npm run build
 npm link     # puts linkvet on your PATH from this checkout
 ```
+
+### Library
+
+The npm package exports `checkLink` and the report types.
+
+```ts
+import { checkLink } from "linkvet";
+
+const report = await checkLink("https://github.com/expressjs/express");
+```
+
+That is the same report as the CLI. The default `deps` contact the public registries. Tests pass their own `deps` and do not use the network.
 
 ### Claude Code plugin
 
@@ -92,9 +104,9 @@ linkvet --report https://example.com
 - **npm and PyPI.** Registry metadata: age, maintainers, install scripts, yanked releases, and typosquat distance from a list of popular names. Tarballs and wheels are not downloaded.
 - **Social.** YouTube and TikTok public oEmbed only. Instagram is not logged into. If the pasted link already contains another URL, that URL can be checked. No account is created, followed, or messaged.
 
-Optional, and skipped when the key is absent: VirusTotal (`VIRUSTOTAL_API_KEY` or `VT_API_KEY`), Google Web Risk (`GOOGLE_WEB_RISK_API_KEY` or `WEBRISK_API_KEY`), URLScan search (`URLSCAN_API_KEY`). URLScan is search only. LinkVet does not submit scans. `LINKVET_DISABLE_INTEL=1` skips all three.
+Optional, and skipped when the key is absent: VirusTotal (`VIRUSTOTAL_API_KEY` or `VT_API_KEY`), Google Web Risk (`GOOGLE_WEB_RISK_API_KEY` or `WEBRISK_API_KEY`), URLScan search (`URLSCAN_API_KEY`). A key sends the URL to that vendor. URLScan is a search of existing public results. LinkVet does not submit scans. `LINKVET_DISABLE_INTEL=1` skips all three.
 
-An optional summary can be phrased by Anthropic or OpenAI when `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set. The model sees the score and the signal text, not file bodies. `LINKVET_LLM_MODEL` overrides the model. With no key, the summary is deterministic.
+An optional summary can be phrased by Anthropic or OpenAI when `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set. That call sends the checked target, the score, the verdict, the signal text, and the report notes. It does not send sampled file bodies. When a model summary replaces the deterministic one, the report note names the vendor and `summarySource` is `llm`. If the call fails or returns nothing usable, the deterministic summary stays. `LINKVET_LLM_MODEL` overrides the model. With no key, nothing is sent to a model.
 
 ### Lookup cache
 
@@ -196,7 +208,7 @@ claude plugin install linkvet@linkvet
 
 ## MCP
 
-Cursor, after the package is published:
+Cursor, using the published package:
 
 ```json
 {
@@ -281,4 +293,4 @@ New here? See [CONTRIBUTING.md](CONTRIBUTING.md) and [good first issues](https:/
 
 ## License
 
-MIT. © 2026 Synthos Inc. All rights reserved. Linkvet™ is a product of Synthos Inc.
+MIT. © 2026 Synthos, Inc. All rights reserved. Linkvet™ is a product of Synthos, Inc.

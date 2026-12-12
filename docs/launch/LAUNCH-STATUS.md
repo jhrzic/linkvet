@@ -1,6 +1,6 @@
 # Launch status
 
-Last updated: 9 December 2026, about 08:30 UTC. Each line says how it was checked. Update this file whenever one of these facts changes.
+Last updated: 11 December 2026. Domain and website were rechecked then. The other rows are the 9 December 2026 snapshot unless a row says otherwise. Each line says how it was checked. Update this file whenever one of these facts changes.
 
 ## Where things stand
 
@@ -10,8 +10,8 @@ Last updated: 9 December 2026, about 08:30 UTC. Each line says how it was checke
 | GitHub release | `v0.2.0-beta.1` pre-release, published 2026-12-09T02:34:19Z. Earlier: `v0.1.0-beta.1`, 2026-12-03. | `gh api repos/jhrzic/linkvet/releases` |
 | Claude Code plugin | On `main` in `plugins/linkvet/`. Installable from the repository's own marketplace: `/plugin install linkvet --marketplace jhrzic/linkvet`. | Marketplace install, hook block of `npm install lodahs`, and MCP `tools/list` verified in a throwaway config at `69f392f` (see `/mnt/project-files/linkvet/directory-validation-audit.md`, section 5). |
 | Plugin directory listing | **Submission failed** on 9 December 2026. Command hooks, a local MCP server, and executable scripts are only accepted from a Verified organization. Verified requires proving a domain with a DNS TXT record. | Portal result reported by John; analysis in the directory validation audit. Fixable items: [DIRECTORY-REMEDIATION.md](DIRECTORY-REMEDIATION.md), addressed in open [PR #73](https://github.com/jhrzic/linkvet/pull/73) (not merged; portal Validate not re-run). |
-| Domain | `linkvet.xyz` is reported as registered. **Not independently verified here**: the build container's network policy blocks RDAP and the domain itself. It is not yet used anywhere in the repository; the README still names `jhrzic.github.io/linkvet` and mentions `linkvet.dev` as a possible future domain. Not yet proven to Anthropic. | Coordinator brief, 9 December 2026. Registrar, renewal date and cost not recorded yet; see [COST-LEDGER.md](COST-LEDGER.md). |
-| Website | `https://jhrzic.github.io/linkvet` (GitHub Pages, built from `site/`). | README. |
+| Domain | `https://linkvet.xyz` is the product site and answers over HTTPS. It is set in `package.json` homepage, `brand.json` `site`, the plugin manifest, the marketplace entry, and `netlify.toml`. Not yet proven to Anthropic. The published npm package still reports homepage `https://jhrzic.github.io/linkvet` until the next publish. The GitHub repository homepage field is empty; that field is a repository setting, not a file in this repo. | `curl -sI https://linkvet.xyz` on 11 December 2026: HTTP 200, `strict-transport-security` set, certificate verified. `npm view linkvet homepage` the same day. `gh api repos/jhrzic/linkvet --jq .homepage` returned null. Registrar, renewal date and cost are still not recorded; see [COST-LEDGER.md](COST-LEDGER.md). |
+| Website | `https://linkvet.xyz` (Netlify, built from `site/` with `SITE_URL`). GitHub Pages also serves `https://jhrzic.github.io/linkvet` from the same source. | `curl -sI` on 11 December 2026: both URLs returned HTTP 200. |
 | CI | Lint, tests, build, CLI smoke, and site build on Node 20 and 22; privileged SSRF tests as a separate step; CodeQL and OpenSSF Scorecard. | `.github/workflows/`, STATUS.md in `docs/claude-integration/`. |
 | npm Trusted Publishing (OIDC) | Workflow merged in PR #69. **Not yet verified** by a real publish. The npm trusted publisher must be added on npmjs.com by John. Keep `NPM_TOKEN` until an OIDC publish succeeds. | PR #69, project notes. |
 | Demo GIF | `docs/demo.gif` was recorded with 0.1.0-beta.1. Re-recording with 0.2.0-beta.1 is pending; instructions in [LAUNCH-ASSETS.md](LAUNCH-ASSETS.md) section 4. | README comment above the GIF. |
