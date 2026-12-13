@@ -98,11 +98,13 @@ function readOption(words, i, out) {
     if (word === "--package" || word === "-p") {
         const j = valueIndex(words, i);
         const value = words[j];
-        if (value !== undefined && !value.startsWith("-"))
+        if (value !== undefined && !value.startsWith("-")) {
             out.packages.push(value);
-        else
-            out.ambiguous = true;
-        return j - i;
+            return j - i;
+        }
+        // A missing value, or another option (`-p --package=evil cowsay`): read that word as an option.
+        out.ambiguous = true;
+        return j - 1 - i;
     }
     if (NPX_VALUE_OPTIONS.has(word))
         return valueIndex(words, i) - i;

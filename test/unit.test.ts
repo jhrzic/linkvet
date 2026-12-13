@@ -172,6 +172,7 @@ describe("shell extraction", () => {
     expect(extractTargetsFromShell("npx --foo value -p evil cowsay")).toEqual(["npx evil", "npx value", "npx cowsay"]);
     // An option right after -c is read as an option, so its package is screened.
     expect(extractTargetsFromShell("npx -c --package=evil cowsay")).toEqual(["npx evil"]);
+    expect(extractTargetsFromShell("npx -p --package=evil cowsay")).toEqual(["npx evil", "npx cowsay"]);
     // A short group with an unknown letter is ambiguous, not a call: the positional word is screened.
     expect(extractTargetsFromShell("npx -xc evilpkg")).toEqual(["npx evilpkg"]);
   });

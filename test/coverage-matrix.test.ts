@@ -52,6 +52,7 @@ const rows: Row[] = [
   { group: "bypass", command: "npx --package=cowsay > /tmp/log -c 'npm install lodash'", expected: "not_covered" },
   { group: "bypass", command: "npx --package=cowsay --cache > /tmp/log /tmp/cache -c 'npm install lodash'", expected: "not_covered" },
   { group: "bypass", command: "npx -c --package=evil cowsay", expected: "not_covered" },
+  { group: "bypass", command: "npx -p --package=evil cowsay", expected: "not_covered" },
   { group: "bypass", command: "npx --loglevel silent --foo value evilpkg", expected: "not_covered" },
   { group: "bypass", command: "npx --package=cowsay --cache 2>/tmp/log /tmp/cache --package=evilpkg evilpkg", expected: "screened" },
   { group: "direct", command: "npx -yq cowsay", expected: "screened" },
