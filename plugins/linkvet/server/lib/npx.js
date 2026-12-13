@@ -61,8 +61,8 @@ function isCall(word) {
     if (word === "--call" || word.startsWith("--call=") || word.startsWith("-c="))
         return true;
     // `-c`, or `c` inside a cluster of single-letter options (`-yc`, `-qyc`).
-    // An attached `-pX` is handled as ambiguous instead (npm does not read it as a package).
-    return /^-[A-Za-z]+$/.test(word) && !word.startsWith("-p") && word.includes("c");
+    // A cluster with any other letter (`-xc`) is ambiguous instead.
+    return /^-[A-Za-z]+$/.test(word) && word.includes("c") && [...word.slice(1)].every((letter) => letter === "c" || SHORT_FLAGS.has(letter));
 }
 /** Reads one npx option at `words[i]`; returns how many extra words it consumed. */
 function readOption(words, i, out) {

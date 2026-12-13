@@ -58,7 +58,9 @@ function collectCommand(trimmed, targets) {
         const options = npxOptions(words.slice(1));
         if (options.ambiguous) {
             // The policy reports this command as not screened; still screen everything that may be installed.
-            const specs = [...options.packages, ...packageArgs(words.slice(1)).slice(0, 1)];
+            // An unknown option may have taken the first positional word as its value, so the first two
+            // positional words are screened.
+            const specs = [...options.packages, ...packageArgs(words.slice(1)).slice(0, 2)];
             for (const spec of new Set(specs.filter((value) => value !== PRODUCT_NAME)))
                 targets.push(`npx ${shellSpec(spec)}`);
             return;

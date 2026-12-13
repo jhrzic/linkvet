@@ -163,6 +163,10 @@ describe("shell extraction", () => {
     expect(extractTargetsFromShell("npx --package=cowsay > /tmp/log --package=evilpkg evilpkg")).toEqual(["npx cowsay", "npx evilpkg"]);
     // After an unknown option, the positional word is screened and later options are not read as npx's.
     expect(extractTargetsFromShell("npx --fund evilpkg --package=lodash")).toEqual(["npx evilpkg"]);
+    // An unknown option may take a value: the first two positional words are screened.
+    expect(extractTargetsFromShell("npx --foo value evilpkg")).toEqual(["npx value", "npx evilpkg"]);
+    // A short group with an unknown letter is ambiguous, not a call: the positional word is screened.
+    expect(extractTargetsFromShell("npx -xc evilpkg")).toEqual(["npx evilpkg"]);
   });
 
   it("checks python -m pip and ignores text after a pipe or redirect", () => {
