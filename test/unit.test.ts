@@ -161,6 +161,8 @@ describe("shell extraction", () => {
     expect(extractTargetsFromShell("npx -p linkvet cowsay")).toEqual([]);
     // Redirects do not end option parsing.
     expect(extractTargetsFromShell("npx --package=cowsay > /tmp/log --package=evilpkg evilpkg")).toEqual(["npx cowsay", "npx evilpkg"]);
+    expect(extractTargetsFromShell("npx --package=cowsay --cache > /tmp/log /tmp/cache --package=evilpkg evilpkg")).toEqual(["npx cowsay", "npx evilpkg"]);
+    expect(extractTargetsFromShell("npx -p > /tmp/log evilpkg cowsay")).toEqual(["npx evilpkg"]);
     // After an unknown option, the positional word is screened and later options are not read as npx's.
     expect(extractTargetsFromShell("npx --fund evilpkg --package=lodash")).toEqual(["npx evilpkg"]);
     // An unknown option may take a value: the first two positional words are screened.

@@ -83,13 +83,23 @@ function isCall(word: string): boolean {
   return /^-[A-Za-z]+$/.test(word) && word.includes("c") && [...word.slice(1)].every((letter) => letter === "c" || SHORT_FLAGS.has(letter));
 }
 
+/**
+ * Index of the value word for the option at `words[i]`. Shell redirects and their targets are
+ * skipped (`--cache > /tmp/log /tmp/cache`), because the shell removes them before npx runs.
+ */
+function valueIndex(words: string[], i: number): number {
+  let j = i + 1;
+  while (j < words.length && isRedirect(words[j]!)) j += redirectIncludesTarget(words[j]!) ? 1 : 2;
+  return j;
+}
+
 /** Reads one npx option at `words[i]`; returns how many extra words it consumed. */
 function readOption(words: string[], i: number, out: NpxOptions): number {
   const word = words[i]!;
   if (isCall(word)) {
     out.calls = true;
     // `-c cmd` and `--call cmd` take the next word; a cluster ending in `c` does too.
-    return word.includes("=") ? 0 : word.endsWith("c") || word === "--call" ? 1 : 0;
+    return word.includes("=") ? 0 : word.endsWith("c") || word === "--call" ? valueIndex(words, i) - i : 0;
   }
   if (word.startsWith("--package=")) {
     const value = word.slice("--package=".length);
@@ -98,12 +108,13 @@ function readOption(words: string[], i: number, out: NpxOptions): number {
     return 0;
   }
   if (word === "--package" || word === "-p") {
-    const value = words[i + 1];
-    if (value !== undefined && !value.startsWith("-") && !isRedirect(value)) out.packages.push(value);
+    const j = valueIndex(words, i);
+    const value = words[j];
+    if (value !== undefined && !value.startsWith("-")) out.packages.push(value);
     else out.ambiguous = true;
-    return 1;
+    return j - i;
   }
-  if (NPX_VALUE_OPTIONS.has(word)) return 1;
+  if (NPX_VALUE_OPTIONS.has(word)) return valueIndex(words, i) - i;
   if (NPX_FLAG_OPTIONS.has(word)) return 0;
   if (/^-[A-Za-z]+$/.test(word) && [...word.slice(1)].every((letter) => SHORT_FLAGS.has(letter))) return 0;
   if (/^--[^=]+=/.test(word) && !word.startsWith("--package=")) {
