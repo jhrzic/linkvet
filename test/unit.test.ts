@@ -163,10 +163,15 @@ describe("shell extraction", () => {
     expect(extractTargetsFromShell("npx --package=cowsay > /tmp/log --package=evilpkg evilpkg")).toEqual(["npx cowsay", "npx evilpkg"]);
     expect(extractTargetsFromShell("npx --package=cowsay --cache > /tmp/log /tmp/cache --package=evilpkg evilpkg")).toEqual(["npx cowsay", "npx evilpkg"]);
     expect(extractTargetsFromShell("npx -p > /tmp/log evilpkg cowsay")).toEqual(["npx evilpkg"]);
-    // After an unknown option, the positional word is screened and later options are not read as npx's.
-    expect(extractTargetsFromShell("npx --fund evilpkg --package=lodash")).toEqual(["npx evilpkg"]);
+    // After an unknown option, npx may still read later options: their packages are screened too.
+    expect(extractTargetsFromShell("npx --fund evilpkg --package=lodash")).toEqual(["npx lodash", "npx evilpkg"]);
     // An unknown option may take a value: the first two positional words are screened.
     expect(extractTargetsFromShell("npx --foo value evilpkg")).toEqual(["npx value", "npx evilpkg"]);
+    // Values of known npx options are not counted as positional words.
+    expect(extractTargetsFromShell("npx --loglevel silent --foo value evilpkg")).toEqual(["npx value", "npx evilpkg"]);
+    expect(extractTargetsFromShell("npx --foo value -p evil cowsay")).toEqual(["npx evil", "npx value", "npx cowsay"]);
+    // An option right after -c is read as an option, so its package is screened.
+    expect(extractTargetsFromShell("npx -c --package=evil cowsay")).toEqual(["npx evil"]);
     // A short group with an unknown letter is ambiguous, not a call: the positional word is screened.
     expect(extractTargetsFromShell("npx -xc evilpkg")).toEqual(["npx evilpkg"]);
   });

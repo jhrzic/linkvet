@@ -71,6 +71,12 @@ interface NpxOptions {
    * still screened as a package.
    */
   ambiguous: boolean;
+  /**
+   * When `ambiguous`, the first two positional words, read with npx's own option rules (an unknown
+   * option may have taken the first as its value, so the second may be the command name).
+   * Values of `--package`/`-p` between them are added to `packages`. Empty otherwise.
+   */
+  positionals: string[];
 }
 
 /** Single-letter npm flags that take no value and may be grouped (`-yq`). */
@@ -99,7 +105,11 @@ function readOption(words: string[], i: number, out: NpxOptions): number {
   if (isCall(word)) {
     out.calls = true;
     // `-c cmd` and `--call cmd` take the next word; a cluster ending in `c` does too.
-    return word.includes("=") ? 0 : word.endsWith("c") || word === "--call" ? valueIndex(words, i) - i : 0;
+    if (word.includes("=") || !(word.endsWith("c") || word === "--call")) return 0;
+    const j = valueIndex(words, i);
+    // If the next word is itself an option (`-c --package=evil cowsay`), read it as one, so a
+    // package it names is still screened. The command stays NOT_COVERED either way.
+    return words[j]?.startsWith("-") ? j - 1 - i : j - i;
   }
   if (word.startsWith("--package=")) {
     const value = word.slice("--package=".length);
@@ -132,14 +142,20 @@ function readOption(words: string[], i: number, out: NpxOptions): number {
  * their targets are skipped, so options after them are still read.
  */
 export function npxOptions(words: string[]): NpxOptions {
-  const out: NpxOptions = { calls: false, packages: [], ambiguous: false };
+  const out: NpxOptions = { calls: false, packages: [], ambiguous: false, positionals: [] };
   for (let i = 0; i < words.length; i += 1) {
     const word = words[i]!;
     if (isRedirect(word)) {
       if (!redirectIncludesTarget(word)) i += 1;
       continue;
     }
-    if (word === "--" || !word.startsWith("-")) break;
+    if (word === "--") break;
+    if (!word.startsWith("-")) {
+      if (!out.ambiguous) break;
+      out.positionals.push(word);
+      if (out.positionals.length === 2) break;
+      continue;
+    }
     i += readOption(words, i, out);
   }
   return out;
