@@ -56,6 +56,13 @@ function collectCommand(trimmed, targets) {
         // `npx -c '<command>'` runs a shell command the hook cannot screen; the policy reports it as
         // NOT_COVERED, and any --package value is still screened.
         const options = npxOptions(words.slice(1));
+        if (options.ambiguous) {
+            // The policy reports this command as not screened; still screen everything that may be installed.
+            const specs = [...options.packages, ...packageArgs(words.slice(1)).slice(0, 1)];
+            for (const spec of new Set(specs.filter((value) => value !== PRODUCT_NAME)))
+                targets.push(`npx ${shellSpec(spec)}`);
+            return;
+        }
         if (options.packages.length > 0 || options.calls) {
             for (const spec of options.packages.filter((value) => value !== PRODUCT_NAME))
                 targets.push(`npx ${shellSpec(spec)}`);

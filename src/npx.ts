@@ -1,5 +1,7 @@
 /** Option parsing for `npx` and `pnpx` that both the target extractor and the hook policy need. */
 
+import { isRedirect, redirectIncludesTarget } from "./parse.js";
+
 /** npm options that take a separate value (`--cache /tmp/x`), so the value is not the command name. */
 const NPX_VALUE_OPTIONS = new Set([
   "--cache",
@@ -58,14 +60,27 @@ const NPX_FLAG_OPTIONS = new Set([
 ]);
 
 interface NpxOptions {
-  /** `-c`, `-c=…`, `--call` or `--call=…`: npx runs a shell command the hook does not screen. */
+  /** `-c`, `-c=…`, `--call`, `--call=…` or a short cluster with `c` (`-yc`): npx runs a shell command. */
   calls: boolean;
   /** Values of `--package`/`-p`. */
   packages: string[];
+  /**
+   * An option the hook cannot read safely came before the command name: an unknown option (it may
+   * take the next word as its value), an attached `-pX` (npm does not read it as a package), or an
+   * unknown short cluster. The command is reported as not screened, and the positional word is
+   * still screened as a package.
+   */
+  ambiguous: boolean;
 }
 
+/** Single-letter npm flags that take no value and may be grouped (`-yq`). */
+const SHORT_FLAGS = new Set(["y", "q", "s", "d", "g", "f"]);
+
 function isCall(word: string): boolean {
-  return word === "-c" || word.startsWith("-c=") || word === "--call" || word.startsWith("--call=");
+  if (word === "--call" || word.startsWith("--call=") || word.startsWith("-c=")) return true;
+  // `-c`, or `c` inside a cluster of single-letter options (`-yc`, `-qyc`).
+  // An attached `-pX` is handled as ambiguous instead (npm does not read it as a package).
+  return /^-[A-Za-z]+$/.test(word) && !word.startsWith("-p") && word.includes("c");
 }
 
 /** Reads one npx option at `words[i]`; returns how many extra words it consumed. */
@@ -73,50 +88,48 @@ function readOption(words: string[], i: number, out: NpxOptions): number {
   const word = words[i]!;
   if (isCall(word)) {
     out.calls = true;
-    return word.includes("=") ? 0 : 1;
+    // `-c cmd` and `--call cmd` take the next word; a cluster ending in `c` does too.
+    return word.includes("=") ? 0 : word.endsWith("c") || word === "--call" ? 1 : 0;
   }
   if (word.startsWith("--package=")) {
-    if (word.length > "--package=".length) out.packages.push(word.slice("--package=".length));
+    const value = word.slice("--package=".length);
+    if (value) out.packages.push(value);
+    else out.ambiguous = true;
     return 0;
   }
   if (word === "--package" || word === "-p") {
     const value = words[i + 1];
-    if (value !== undefined && !value.startsWith("-")) out.packages.push(value);
+    if (value !== undefined && !value.startsWith("-") && !isRedirect(value)) out.packages.push(value);
+    else out.ambiguous = true;
     return 1;
   }
-  if (word.startsWith("-p") && !word.startsWith("--") && word.length > 2) {
-    out.packages.push(word.slice(2).replace(/^=/, ""));
+  if (NPX_VALUE_OPTIONS.has(word)) return 1;
+  if (NPX_FLAG_OPTIONS.has(word)) return 0;
+  if (/^-[A-Za-z]+$/.test(word) && [...word.slice(1)].every((letter) => SHORT_FLAGS.has(letter))) return 0;
+  if (/^--[^=]+=/.test(word) && !word.startsWith("--package=")) {
+    // `--registry=url` and the like carry their own value.
     return 0;
   }
-  if (NPX_VALUE_OPTIONS.has(word)) return 1;
+  // An unknown option, `-pX`, or an unknown short cluster: npm may read it differently.
+  out.ambiguous = true;
   return 0;
 }
 
 /**
  * The `-c`/`--call` and `--package`/`-p` options of an npx command line (`words` excludes `npx`).
- * Options end at the command name or `--`; later words belong to the command. When an option the
- * hook does not know comes before the command name, it may have taken the next word as its value,
- * so the rest of the line is also searched (failing closed: a later `-c` is still reported).
+ * Options end at the command name or `--`; later words belong to the command. Shell redirects and
+ * their targets are skipped, so options after them are still read.
  */
 export function npxOptions(words: string[]): NpxOptions {
-  const out: NpxOptions = { calls: false, packages: [] };
-  let unknown = false;
-  let i = 0;
-  for (; i < words.length; i += 1) {
+  const out: NpxOptions = { calls: false, packages: [], ambiguous: false };
+  for (let i = 0; i < words.length; i += 1) {
     const word = words[i]!;
+    if (isRedirect(word)) {
+      if (!redirectIncludesTarget(word)) i += 1;
+      continue;
+    }
     if (word === "--" || !word.startsWith("-")) break;
-    const consumed = readOption(words, i, out);
-    if (consumed === 0 && !word.includes("=") && !NPX_FLAG_OPTIONS.has(word) && !isCall(word) && !/^-p./.test(word)) {
-      unknown = true;
-    }
-    i += consumed;
-  }
-  if (unknown) {
-    for (; i < words.length; i += 1) {
-      const word = words[i]!;
-      if (word === "--") break;
-      if (word.startsWith("-")) i += readOption(words, i, out);
-    }
+    i += readOption(words, i, out);
   }
   return out;
 }
@@ -124,6 +137,12 @@ export function npxOptions(words: string[]): NpxOptions {
 /** `npx -c cmd`, `--call cmd` or `--call=cmd` before the command name. */
 export function npxCallsCommand(words: string[]): boolean {
   return npxOptions(words).calls;
+}
+
+/** npx runs something the hook cannot screen: a shell command, or options it cannot read safely. */
+export function npxUnscreened(words: string[]): boolean {
+  const options = npxOptions(words);
+  return options.calls || options.ambiguous;
 }
 
 /** Values of npx's `--package`/`-p` options (`--package=x`, `--package x`, `-p x`, `-px`). */

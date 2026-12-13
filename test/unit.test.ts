@@ -143,7 +143,9 @@ describe("shell extraction", () => {
     expect(extractTargetsFromShell("npx --package=evilpkg cowsay")).toEqual(["npx evilpkg"]);
     expect(extractTargetsFromShell("npx --package evilpkg cowsay")).toEqual(["npx evilpkg"]);
     expect(extractTargetsFromShell("npx -p evilpkg cowsay")).toEqual(["npx evilpkg"]);
-    expect(extractTargetsFromShell("npx -pevilpkg cowsay")).toEqual(["npx evilpkg"]);
+    // npm does not read an attached `-pX` as a package: the positional word is screened (and the
+    // policy reports the command as not screened).
+    expect(extractTargetsFromShell("npx -pcowsay evilpkg")).toEqual(["npx evilpkg"]);
     expect(extractTargetsFromShell("npx -y -p a --package=b cmd")).toEqual(["npx a", "npx b"]);
     expect(extractTargetsFromShell("npx --package=@scope/evil@1.2.3 cmd --package=notthis")).toEqual(["npx @scope/evil@1.2.3"]);
     expect(extractTargetsFromShell("npx cowsay --package=notthis")).toEqual(["npx cowsay"]);
@@ -157,6 +159,10 @@ describe("shell extraction", () => {
     expect(extractTargetsFromShell("npx --registry https://r.example -y evilpkg")).toEqual(["npx evilpkg"]);
     // A given -p never falls back to screening the bin name.
     expect(extractTargetsFromShell("npx -p linkvet cowsay")).toEqual([]);
+    // Redirects do not end option parsing.
+    expect(extractTargetsFromShell("npx --package=cowsay > /tmp/log --package=evilpkg evilpkg")).toEqual(["npx cowsay", "npx evilpkg"]);
+    // After an unknown option, the positional word is screened and later options are not read as npx's.
+    expect(extractTargetsFromShell("npx --fund evilpkg --package=lodash")).toEqual(["npx evilpkg"]);
   });
 
   it("checks python -m pip and ignores text after a pipe or redirect", () => {

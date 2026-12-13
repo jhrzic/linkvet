@@ -46,6 +46,12 @@ const rows: Row[] = [
   { group: "bypass", command: "echo hi | npx -p lodash -c 'cat'", expected: "not_covered" },
   { group: "direct", command: "npx --loglevel silent -p cowsay cowsay hi", expected: "screened" },
   { group: "direct", command: "npx cowsay -c hi", expected: "screened" },
+  { group: "bypass", command: "npx --package=cowsay -yc 'npm install lodash'", expected: "not_covered" },
+  { group: "bypass", command: "npx -pcowsay lodash", expected: "not_covered" },
+  { group: "bypass", command: "npx --fund lodash --package=cowsay", expected: "not_covered" },
+  { group: "bypass", command: "npx --package=cowsay > /tmp/log -c 'npm install lodash'", expected: "not_covered" },
+  { group: "direct", command: "npx -yq cowsay", expected: "screened" },
+  { group: "direct", command: "npx --registry=https://registry.npmjs.org cowsay", expected: "screened" },
   { group: "direct", command: "\"npm\" install lodash", expected: "screened" },
   { group: "direct", command: "n\\pm install lodash", expected: "screened" },
 

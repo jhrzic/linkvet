@@ -1,6 +1,6 @@
 import { envVar, PRODUCT_NAME } from "./brand.js";
 import { packageArgs, shellWords, substitutionMatcher } from "./parse.js";
-import { npxCallsCommand } from "./npx.js";
+import { npxUnscreened } from "./npx.js";
 import { extractTargetsFromShell, shellSegments } from "./shell.js";
 import type { Verdict } from "./types.js";
 
@@ -348,11 +348,14 @@ function normalizePath(path: string): string {
   return (absolute ? "/" : "") + parts.join("/");
 }
 
-/** `npx -c '<command>'` runs a shell command the hook does not screen, even when `-p` packages are screened. */
+/**
+ * `npx -c '<command>'` runs a shell command the hook does not screen, even when `-p` packages are
+ * screened; npx options the hook cannot read safely are treated the same way.
+ */
 function runsNpxCall(segment: string): boolean {
   const words = stripWrappers(shellWords(segment));
   const base = binBase(words[0] ?? "");
-  return (base === "npx" || base === "pnpx") && npxCallsCommand(words.slice(1));
+  return (base === "npx" || base === "pnpx") && npxUnscreened(words.slice(1));
 }
 
 /**
@@ -1143,7 +1146,7 @@ function directRemoteInstall(words: string[]): boolean {
   }
   if (base === "npx" || base === "pnpx" || base === "bunx" || base === "uvx") {
     // `npx -c '<command>'` / `--call` runs a shell command the hook does not screen.
-    if ((base === "npx" || base === "pnpx") && npxCallsCommand(rest)) return true;
+    if ((base === "npx" || base === "pnpx") && npxUnscreened(rest)) return true;
     return remotePackages(rest).length > 0;
   }
   if (base === "pip" || base === "pip3") {
