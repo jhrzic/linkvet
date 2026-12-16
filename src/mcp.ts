@@ -31,8 +31,16 @@ export function createMcpServer(deps: Partial<Deps> = {}): McpServer {
   return server;
 }
 
+/**
+ * Serves MCP over stdio. Resolves when the transport closes, so the CLI does not call process.exit while serving.
+ * On stdin EOF the process ends when its event loop drains.
+ */
 export async function startMcp(deps: Partial<Deps> = {}): Promise<void> {
   const server = createMcpServer(deps);
   const transport = new StdioServerTransport();
+  const closed = new Promise<void>((resolve) => {
+    server.server.onclose = () => resolve();
+  });
   await server.connect(transport);
+  await closed;
 }

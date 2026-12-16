@@ -1,0 +1,30 @@
+id: young-repo-high-stars
+signal: young-repo-high-stars
+description: Repository is less than 21 days old but already has 500 or more stars
+applies_to: [github]
+weight: 30
+evidence: "Repository is {{facts.repoAgeDays}} days old with {{facts.stars}} stars."
+when:
+  all:
+    - fact: repoAgeDays
+      op: lt
+      value: 21
+    - fact: stars
+      op: gte
+      value: 500
+tests:
+  - name: burst
+    facts:
+      repoAgeDays: 4
+      stars: 4000
+    expect: match
+  - name: old and popular
+    facts:
+      repoAgeDays: 2000
+      stars: 4000
+    expect: no_match
+  - name: young and small
+    facts:
+      repoAgeDays: 4
+      stars: 12
+    expect: no_match

@@ -1,0 +1,19 @@
+id: insecure-final-url
+signal: insecure-final-url
+description: The final URL is not HTTPS
+applies_to: [url, install]
+weight: 20
+evidence: The final URL is plain HTTP, so the response can be modified in transit.
+when:
+  fact: https
+  op: eq
+  value: false
+tests:
+  - name: http
+    facts:
+      https: false
+    expect: match
+  - name: https
+    facts:
+      https: true
+    expect: no_match

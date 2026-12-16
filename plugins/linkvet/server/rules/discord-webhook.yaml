@@ -1,0 +1,21 @@
+id: discord-webhook
+signal: discord-webhook
+description: Code or text contains a Discord webhook URL
+applies_to: [github, url, npm, pypi, social, install]
+weight: 70
+evidence: A Discord webhook URL is a common way to exfiltrate data from install scripts.
+when:
+  regex:
+    field: corpus
+    pattern: 'https://discord\.com/api/webhooks/[0-9]+/[A-Za-z0-9_-]+'
+    flags: i
+tests:
+  - name: webhook in a script
+    texts:
+      files: |
+        fetch("https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnopqrstuvwxyz")
+    expect: match
+  - name: ordinary discord invite mention
+    texts:
+      readme: "Join the community at discord.gg/example"
+    expect: no_match

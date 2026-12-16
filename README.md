@@ -2,42 +2,78 @@
 
 **LinkVet checks any link (a GitHub repo, website, npm/PyPI package, install command or social video) and tells you in plain English whether it's legit, suspicious or BS, with the evidence.**
 
-It is for developers and AI coding agents before they clone or install, and for anyone checking a link promoted on TikTok, Instagram, or YouTube. The check is aimed at fake-star repositories, malware forks, typosquats, and scam sites. This is a v0.1 beta. A low score is a heuristic, not a guarantee.
+It is for developers and AI coding agents before they clone or install, and for anyone checking a link promoted on TikTok, Instagram, or YouTube. The check is aimed at fake-star repositories, malware forks, typosquats, and scam sites. This is a v0.2 public beta. A low score is a heuristic, not a guarantee.
 
+<!-- Demo GIF recorded with linkvet 0.1.0-beta.1; re-recording with 0.2.0-beta.1 is a pending follow-up -->
 ![LinkVet demo](docs/demo.gif)
 
 [![CI](https://github.com/jhrzic/linkvet/actions/workflows/ci.yml/badge.svg)](https://github.com/jhrzic/linkvet/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/jhrzic/linkvet/badge)](https://scorecard.dev/viewer/?uri=github.com/jhrzic/linkvet)
 
+## Quick Start
+
 ```bash
+# No install needed
 npx linkvet https://github.com/vercel/next.js
+
+# Or install globally
+npm install -g linkvet
+linkvet "npm install crossenv"
+linkvet --json "pip install requests" | jq .verdict
 ```
 
 ![linkvet on vercel/next.js](docs/screenshots/nextjs.png)
 
-The site is [jhrzic.github.io/linkvet](https://jhrzic.github.io/linkvet). A custom domain at `linkvet.dev` may come later. It is not in use.
+The site is [linkvet.xyz](https://linkvet.xyz). GitHub Pages also serves these pages at [jhrzic.github.io/linkvet](https://jhrzic.github.io/linkvet).
 
 ## Install
 
 Node.js 20 or newer.
 
+### npm CLI
+
+`linkvet@0.2.0-beta.1` is the version on npm. Both the `latest` and `beta` dist-tags point at it (`npm view linkvet dist-tags` on 11 December 2026), so `npx linkvet` and `npm install -g linkvet` install that beta. The copy on npm still lists its homepage as the GitHub Pages URL. This repository's `package.json` homepage is https://linkvet.xyz, which npm will show after the next publish.
+
 ```bash
+# Run without installing
 npx linkvet <link>
+
+# Install globally
 npm install -g linkvet
 ```
 
-From a checkout, before the package is what you want on npm:
+From a checkout:
 
 ```bash
 git clone https://github.com/jhrzic/linkvet.git
 cd linkvet
 npm ci
 npm run build
-npm link
+npm link     # puts linkvet on your PATH from this checkout
 ```
 
-`npm link` puts the `linkvet` command on your PATH from this checkout. `npx github:jhrzic/linkvet` also works once this repository is the GitHub repo of that name.
+### Library
+
+The npm package exports `checkLink` and the report types.
+
+```ts
+import { checkLink } from "linkvet";
+
+const report = await checkLink("https://github.com/expressjs/express");
+```
+
+That is the same report as the CLI. The default `deps` contact the public registries. Tests pass their own `deps` and do not use the network.
+
+### Claude Code plugin
+
+The plugin is separate from the npm package and ships its own bundled runtime. Install it inside Claude Code — it does **not** require the npm package.
+
+```text
+/plugin install linkvet --marketplace jhrzic/linkvet
+```
+
+See the [Claude Code plugin](#claude-code-plugin-1) section below for modes and configuration.
 
 ## Usage
 
@@ -68,17 +104,20 @@ linkvet --report https://example.com
 - **npm and PyPI.** Registry metadata: age, maintainers, install scripts, yanked releases, and typosquat distance from a list of popular names. Tarballs and wheels are not downloaded.
 - **Social.** YouTube and TikTok public oEmbed only. Instagram is not logged into. If the pasted link already contains another URL, that URL can be checked. No account is created, followed, or messaged.
 
-Optional, and skipped when the key is absent: VirusTotal (`VIRUSTOTAL_API_KEY` or `VT_API_KEY`), Google Web Risk (`GOOGLE_WEB_RISK_API_KEY` or `WEBRISK_API_KEY`), URLScan search (`URLSCAN_API_KEY`). URLScan is search only. LinkVet does not submit scans. `LINKVET_DISABLE_INTEL=1` skips all three.
+Optional, and skipped when the key is absent: VirusTotal (`VIRUSTOTAL_API_KEY` or `VT_API_KEY`), Google Web Risk (`GOOGLE_WEB_RISK_API_KEY` or `WEBRISK_API_KEY`), URLScan search (`URLSCAN_API_KEY`). A key sends the URL to that vendor. URLScan is a search of existing public results. LinkVet does not submit scans. `LINKVET_DISABLE_INTEL=1` skips all three.
 
-An optional summary can be phrased by Anthropic or OpenAI when `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set. The model sees the score and the signal text, not file bodies. `LINKVET_LLM_MODEL` overrides the model. With no key, the summary is deterministic.
+An optional summary can be phrased by Anthropic or OpenAI when `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` is set. That call sends the checked target, the score, the verdict, the signal text, and the report notes. It does not send sampled file bodies. When a model summary replaces the deterministic one, the report note names the vendor and `summarySource` is `llm`. If the call fails or returns nothing usable, the deterministic summary stays. `LINKVET_LLM_MODEL` overrides the model. With no key, nothing is sent to a model.
 
 ### Lookup cache
 
-LinkVet caches successful RDAP, npm, and PyPI JSON responses on disk for four hours.
-The cache lives in `$XDG_CACHE_HOME/linkvet` when `XDG_CACHE_HOME` is an absolute
-path, or `~/.cache/linkvet` by default. Set `LINKVET_CACHE_DIR` to choose another
-directory, or set it to an empty string to disable caching. Delete the cache
-directory to clear all entries.
+LinkVet caches successful RDAP, npm, and PyPI JSON responses on disk for four hours;
+repeated lookups can therefore be up to four hours stale until the entry expires or
+you clear the cache. A newly published package version or registry change may not
+show up until the cache entry ages out (at most four hours). The cache lives in
+`$XDG_CACHE_HOME/linkvet` when
+`XDG_CACHE_HOME` is an absolute path, or `~/.cache/linkvet` by default. Set
+`LINKVET_CACHE_DIR` to choose another directory, or set it to an empty string to
+disable caching. Delete the cache directory to clear all entries.
 
 ## Scoring
 
@@ -86,16 +125,17 @@ Weights are added and capped at 100.
 
 | Score | JSON `verdict` | On screen |
 | --- | --- | --- |
-| 0–24 | `legit` | Legit |
-| 25–59 | `suspicious` | Suspicious |
-| 60–100 | `high` | BS |
+| 0 | `legit` | No risk signals found (risk 0/100) |
+| 1–24 | `legit` | Legit (risk …/100) |
+| 25–59 | `suspicious` | Suspicious (risk …/100) |
+| 60–100 | `high` | BS (risk …/100) |
 
 Info rows are shown and do not add weight. The signal list is in [docs/signals.md](docs/signals.md). Pattern rules live in [`rules/`](rules/) and are the way to add a new phrase. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```json
 {
   "tool": "linkvet",
-  "version": "0.1.0-beta.1",
+  "version": "0.2.0-beta.2",
   "input": "https://github.com/sindresorhus/is",
   "verdict": "legit",
   "verdictLabel": "Legit",
@@ -106,7 +146,7 @@ Info rows are shown and do not add weight. The signal list is in [docs/signals.m
 
 ## Live results from 3 December 2026
 
-These are real `linkvet` runs, not the unit fixtures, except the last row.
+These are real `linkvet` runs from v0.1.0-beta.1, not the unit fixtures, except the last row. They have not been re-run on v0.2.0-beta.1.
 
 | Target | Verdict | Score |
 | --- | --- | --- |
@@ -139,9 +179,36 @@ That package recall counts “not in the registry” and npm’s security placeh
 
 The sets, the split, the train before/after table, and the misses are in [docs/ACCURACY.md](docs/ACCURACY.md).
 
+## Claude Code plugin
+
+The plugin screens `git clone`, `npm` / `pnpm` / `yarn` installs, `pip install`, and `curl … | bash` before Claude Code runs them, and blocks the high-risk ones. It also adds the `check_link` MCP tool and a `/linkvet:inspect` skill. It ships its own bundled copy of LinkVet — **the npm package is not required**. Node.js 20 or newer must be on your PATH.
+
+Install from inside Claude Code:
+
+```text
+/plugin install linkvet --marketplace jhrzic/linkvet
+```
+
+Or from a shell:
+
+```bash
+claude plugin marketplace add jhrzic/linkvet
+claude plugin install linkvet@linkvet
+```
+
+**Modes** (default is `advisory`):
+
+| Plugin setting | Equivalent hook mode | Behaviour |
+| --- | --- | --- |
+| *(default)* | `advisory` | Blocks high-risk screened targets. Prompts for approval on unscreened recognized installs and clones; allows check errors, timeouts, and other commands with a warning. |
+| `strict_mode: true` | `enforce` | Also blocks a screened install or clone that fails, times out, or cannot be screened, and blocks malformed hook payloads. `apt-get`, `brew`, and other unscreenable managers are blocked and flagged as not assessed. |
+| `audit_only: true` | `audit` | Never blocks valid commands. Reports risk findings in Claude Code's hook message and to stderr without blocking — useful for observing without enforcing. |
+
+`block_on` chooses `high` (default) or `suspicious`. If `LINKVET_HOOK_MODE` or `LINKVET_HOOK_BLOCK` is already set in your environment, the stricter value wins. If `node` is not on your PATH, the hook cannot start. `node-guard.sh` warns at session start and blocks every Bash command in strict mode when Node is absent or below 20, or when the bundled runtime is missing — but a main hook killed while Node and the runtime are present still lets the command run. This is a documented fail-open limitation; see [SECURITY-LIMITATIONS.md](docs/claude-integration/SECURITY-LIMITATIONS.md) for the full list. Details in [plugins/linkvet/README.md](plugins/linkvet/README.md). Validation record: [docs/claude-integration/](docs/claude-integration/).
+
 ## MCP
 
-Cursor, after the package is published:
+Cursor, using the published package:
 
 ```json
 {
@@ -156,7 +223,32 @@ Cursor, after the package is published:
 
 From a checkout, the same server is `node dist/cli.js mcp`. The tool is `check_link` and takes `{ "link": "..." }`. The same JSON report comes back. The server does not print a banner on stdout.
 
-Claude Code can block a high-risk `git clone` or `npm install` before the command runs. `examples/claude-code-settings.json` points the Bash PreToolUse hook at `linkvet hook`. Exit 2 blocks. A transport failure does not block, so a GitHub outage does not freeze every clone. `npm test` and `npm ci` are left alone.
+Claude Code and Cursor can run `linkvet hook` before a shell command. The hook screens `git clone`, `npm` / `pnpm` / `yarn` / `npx` installs, `pip install`, `python -m pip install`, and `curl` or `wget` piped to `sh`, `bash`, or `zsh`, including `|&` and a path such as `/bin/sh`. `npm test`, `npm ci`, and a bare `npm install` of the current project are left alone. Exit 0 allows. Exit 2 blocks.
+
+A redirect is not a package name, so `npm install some-pkg > log 2>&1` checks `some-pkg` only, and `tee` in `npm install some-pkg | tee log` is not a package. A package after the redirect is still checked, so `npm install lodash 2>/dev/null express` checks both. Another install after `|` or `&` is still checked, so `npm install lodash & npm install other` checks both. Quoted names such as `"left|right"` stay intact. `curl | bash` stays one install-script target.
+
+Three modes, set with `--mode` or `LINKVET_HOOK_MODE`:
+
+| Mode | When to use it | What it blocks |
+| --- | --- | --- |
+| `advisory` (default) | Interactive agents, where a GitHub or registry outage should not freeze the session | A screened target at the block threshold only. A parse error, a check error, a timeout, or a command the hook could not screen does not block. |
+| `enforce` | Agents that install untrusted packages, where a missed check is worse than a blocked install | The same threshold, plus a recognised install or clone whose check failed, timed out, or could not be screened, plus a malformed hook payload. Other commands are still allowed. |
+| `audit` | Observability and testing — log risk findings without ever blocking a command | Nothing for a valid policy. Reports risk findings to stderr and in Claude Code's hook message without blocking. An invalid mode or block value still exits 2. |
+
+`--block` or `LINKVET_HOOK_BLOCK` is `high` by default. `suspicious` also blocks the suspicious verdict. The threshold is independent of the mode: advisory plus `suspicious` still allows a command when the check does not finish. Flags win over the environment variables.
+
+```bash
+linkvet hook --mode enforce --block suspicious
+LINKVET_HOOK_MODE=enforce linkvet hook
+```
+
+An invalid mode or block value blocks the command, so a typo cannot silently fall back to advisory.
+
+`examples/claude-code-settings.json` points Claude Code's Bash PreToolUse hook at `linkvet hook`. Claude Code treats exit 2 as a block and reads the reason from stderr. The hook does not write a permission JSON object on stdout for Claude. [`examples/claude-code-settings.enforce.json`](examples/claude-code-settings.enforce.json) is the same hook in enforce mode.
+
+For Cursor, merge [`examples/cursor-hooks.json`](examples/cursor-hooks.json) into `.cursor/hooks.json`. `beforeShellExecution` reads the top-level `command` field. An allow is `{"permission":"allow"}`. A deny is `{"permission":"deny","user_message":"...","agent_message":"..."}` and exit 2. `user_message` and `agent_message` are the same reason, so the person and the agent both see why it was blocked. [`examples/cursor-hooks.enforce.json`](examples/cursor-hooks.enforce.json) turns enforce on. Install LinkVet on your PATH first. When `command` is present but not text, advisory mode still returns `{"permission":"allow"}` and leaves that command unscanned. A nested `"command"` key does not make the payload a Cursor hook.
+
+Enforce mode is not a full shell parser. It fail-closes install and clone shapes it recognises but cannot screen, including a subshell (`(npm i foo)` or `$(npm i foo)`), package-manager flags before the subcommand (`npm --prefix x install foo`, `npm --workspace ws install foo`), `bash -c`, a path-prefixed package manager, and package managers this version does not query (`brew`, `cargo`, `go install`), plus container and Maven fetches (`docker pull`/`run`/`create`, the same for `podman`, and `mvn dependency:get`/`copy`/`unpack`). `docker build`, `docker buildx`, `docker compose`, `mvn install` and `mvn dependency:resolve` are not recognised yet. An install after `|` or `&` is screened when the extractor can read it. `git clone` counts when `clone` is the subcommand, including global flags such as `git -C dir clone`. Another git command that only mentions the word, such as `git log --grep clone`, is left alone. A sentence that merely mentions `npm install`, including one with a quoted `;`, is left alone. Advisory still allows unscreened commands and prints a warning.
 
 ## What LinkVet does not do
 
@@ -189,4 +281,16 @@ The product name is [`brand.json`](brand.json) plus `package.json` `name` and `b
 - [Branch protection](docs/branch-protection.md)
 - [Releasing](docs/releasing.md)
 
-MIT, © LinkVet contributors.
+## Contributors
+
+Thanks to the people helping build LinkVet:
+
+- [Siddharth Srivastava](https://github.com/sidsri14) (@sidsri14) — install-script allowlist ([#6](https://github.com/jhrzic/linkvet/issues/6), PR [#19](https://github.com/jhrzic/linkvet/pull/19), merged with co-author credit in [#57](https://github.com/jhrzic/linkvet/pull/57))
+- [Zyad Haddad](https://github.com/Trighap52) (@Trighap52) — registry lookup cache ([#14](https://github.com/jhrzic/linkvet/issues/14), PR [#55](https://github.com/jhrzic/linkvet/pull/55), merged with co-author credit in [#58](https://github.com/jhrzic/linkvet/pull/58))
+- [Muneer Alam](https://github.com/Muneer320) (@Muneer320) — Cursor shell hooks ([#18](https://github.com/jhrzic/linkvet/issues/18), PR [#20](https://github.com/jhrzic/linkvet/pull/20), merged with co-author credit in [#59](https://github.com/jhrzic/linkvet/pull/59))
+
+New here? See [CONTRIBUTING.md](CONTRIBUTING.md) and [good first issues](https://github.com/jhrzic/linkvet/labels/good%20first%20issue). A first rule takes about 10 minutes — you add a YAML pattern to `rules/` with examples and the CI verifies it. No TypeScript required for that path.
+
+## License
+
+MIT. © 2026 Synthos, Inc. All rights reserved. Linkvet™ is a product of Synthos, Inc.

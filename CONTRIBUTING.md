@@ -50,17 +50,87 @@ Pattern detections live in YAML so a new phrase does not require a TypeScript ch
 
 Public metadata only. A provider implements `SocialProvider` and calls `registerSocialProvider`. It may fetch an oEmbed or other public document. It must not log in, create an account, follow, comment, or read private messages. Instagram has no public oEmbed that this project can use without a token, so the built-in provider only reads URLs that are already in the pasted link.
 
-## Local checks
+## Development setup
+
+You need Node.js 20 or newer and git. Nothing else is required for the tests.
 
 ```bash
+git clone https://github.com/jhrzic/linkvet.git
+cd linkvet
 npm ci
-npm test
 npm run lint
+npm run typecheck
+npm test
 npm run build
-node dist/cli.js https://github.com/sindresorhus/is
+node dist/cli.js --help
+node dist/cli.js "npm install lodash"
 ```
 
-Node.js 20 or newer.
+- `npm test` is offline. Tests inject network through `Deps` (`src/deps.ts`); do not add a test that fetches.
+- `npm run test:privileged` runs the SSRF tests that add addresses to the loopback interface. They need root network privileges, so they fail in most containers and sandboxes. GitHub CI runs them; you can skip them locally.
+- `npm link` puts your checkout's `linkvet` on your PATH, so the hook examples below use your build.
+- A `GITHUB_TOKEN` (any token with public read access) makes GitHub checks reliable. Without one, GitHub may refuse some requests and the check reports a failure rather than a verdict.
+- To see fresh registry data while you work, turn the lookup cache off for the shell: `export LINKVET_CACHE_DIR=`.
+- If you change anything under `src/`, run `npm run build:plugin` and commit the regenerated `plugins/linkvet/server/` files. CI fails if the plugin bundle does not match `src/`.
+
+## Run the shell hook locally
+
+The hook reads one JSON object on stdin, the same shape Claude Code sends to a `PreToolUse` hook. Exit 0 allows the command; exit 2 blocks it and the reason is on stderr. You can drive it by hand:
+
+```bash
+npm run build
+
+# A typosquat: blocked, exit 2
+echo '{"tool_name":"Bash","tool_input":{"command":"npm install lodahs"}}' | node dist/cli.js hook; echo "exit $?"
+
+# The real package: allowed, exit 0, no output
+echo '{"tool_name":"Bash","tool_input":{"command":"npm install lodash"}}' | node dist/cli.js hook; echo "exit $?"
+
+# The same check in enforce mode, blocking at "suspicious"
+echo '{"tool_name":"Bash","tool_input":{"command":"pip install reqeusts"}}' | node dist/cli.js hook --mode enforce --block suspicious; echo "exit $?"
+```
+
+The last line of stderr is `linkvet status: ...` (`HIGH_RISK`, `WARN`, `SCAN_FAILED`, `NOT_COVERED`, and so on). [docs/claude-integration/SECURITY-LIMITATIONS.md](docs/claude-integration/SECURITY-LIMITATIONS.md) explains each status and mode.
+
+To try it inside Claude Code with your build:
+
+- **As a settings hook.** Run `npm link`, then copy the `hooks` block from [`examples/claude-code-settings.json`](examples/claude-code-settings.json) into `.claude/settings.json` in a scratch project. Start `claude` there and ask it to install a package.
+- **As the plugin.** Run `npm run build:plugin`, then add your checkout as a marketplace and install from it, preferably with a throwaway config so your normal setup is untouched:
+
+  ```bash
+  export CLAUDE_CONFIG_DIR="$(mktemp -d)"
+  claude plugin marketplace add "$PWD"
+  claude plugin install linkvet@linkvet
+  ```
+
+  [`docs/claude-integration/validate-live.sh`](docs/claude-integration/validate-live.sh) is the full scripted version of this, used for release evidence.
+
+## Add a bypass test case
+
+If you find a command that runs or fetches code and the hook does not screen it, that is a bypass. Report anything that lets a malicious target through in enforce mode privately first, as [SECURITY.md](SECURITY.md) describes. Once it is safe to discuss, add it to the regression matrix:
+
+1. Open [`test/coverage-matrix.test.ts`](test/coverage-matrix.test.ts). Each row is `{ group, command, expected }`.
+2. Add a row in the group that fits (`direct`, `wrapper`, `pipe`, `substitution`, `encoded`, `indirect`, and so on). Use a harmless target such as `lodash`, `requests`, or `https://example.com/install.sh`. The test never fetches anything.
+3. Set `expected` to what the hook *should* do:
+   - `screened`: LinkVet extracts the target and checks it.
+   - `not_covered`: LinkVet recognises an install it cannot screen. Advisory mode warns; enforce mode blocks.
+   - `ignored`: not an install. If the command does run or fetch code and you are not fixing it in this PR, keep `ignored` and add `gap: "<one-line reason>"`, then add the same command to the "Known gaps" list in [SECURITY-LIMITATIONS.md](docs/claude-integration/SECURITY-LIMITATIONS.md).
+4. Run only the matrix while you work:
+
+   ```bash
+   npx vitest run test/coverage-matrix.test.ts
+   npx vitest run test/coverage-matrix.test.ts -t "base64"   # filter by name
+   ```
+
+5. If you also fix the classifier (`src/hook-policy.ts`, `src/shell.ts`), run the full `npm test`, then `npm run build:plugin`, and add a line under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md).
+
+Example row:
+
+```ts
+{ group: "wrapper", command: "doas npm install lodash", expected: "not_covered" },
+```
+
+On 9 December 2026 `classifyCommand` returned `not_covered` for this command, so the row passes. Always run the matrix to confirm your expected value before you commit it.
 
 ## Pull requests
 

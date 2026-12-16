@@ -1,0 +1,19 @@
+id: long-base64-blob
+signal: long-base64-blob
+description: A very long base64 blob is embedded in the project
+applies_to: [github, npm, pypi, install]
+weight: 25
+evidence: Long base64 blobs often hide a second-stage script. This match is only a hint.
+when:
+  regex:
+    field: corpus
+    pattern: '[A-Za-z0-9+/]{240,}={0,2}'
+tests:
+  - name: long blob
+    texts:
+      files: 'const payload = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";'
+    expect: match
+  - name: short token
+    texts:
+      files: 'const id = "abcdef123456"'
+    expect: no_match

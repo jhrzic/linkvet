@@ -2,7 +2,7 @@ linkvet 0.1.0-beta.1
 
 Target   https://www.npmjs.com/package/lodahs
 Kind     npm
-Verdict  BS (75/100)
+Verdict  BS (risk 75/100)
 
 Summary
   lodahs scored 75/100 (BS). 2 risk signal(s); strongest is package.typosquat (50): “lodahs” is edit distance 1 from “lodash”. Confirm the name before installing. Do not clone, install, or enter credentials until a person has reviewed it.

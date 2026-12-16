@@ -1,0 +1,20 @@
+id: readme-free-premium
+signal: readme-free-premium
+description: README offers paid software or a streaming service for free
+applies_to: [github, npm, pypi, url, social]
+weight: 40
+evidence: The text advertises a paid product as free.
+when:
+  regex:
+    field: corpus
+    pattern: '\b(free|cracked|nulled)\b.{0,40}\b(photoshop|adobe|netflix|spotify|office 365|windows 1[01]|premiere)\b'
+    flags: i
+tests:
+  - name: free photoshop
+    texts:
+      readme: "FREE Photoshop 2026 portable build."
+    expect: match
+  - name: legitimate open source
+    texts:
+      readme: "Free as in freedom. This library parses dates."
+    expect: no_match

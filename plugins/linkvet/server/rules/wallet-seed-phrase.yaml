@@ -1,0 +1,20 @@
+id: wallet-seed-phrase
+signal: wallet-seed-phrase
+description: Text asks for a wallet seed phrase or private key
+applies_to: [github, url, npm, pypi, social, install]
+weight: 60
+evidence: Legitimate tools do not ask you to paste a seed phrase or private key into a page or script.
+when:
+  regex:
+    field: corpus
+    pattern: 'seed phrase|wallet drainer|secret recovery phrase|paste your (seed|private key)'
+    flags: i
+tests:
+  - name: seed phrase prompt
+    texts:
+      pageText: "Paste your seed phrase to verify the wallet."
+    expect: match
+  - name: security writeup
+    texts:
+      readme: "Never share a recovery code with support staff."
+    expect: no_match

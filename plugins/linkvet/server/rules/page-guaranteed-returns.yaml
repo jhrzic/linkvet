@@ -1,0 +1,20 @@
+id: page-guaranteed-returns
+signal: page-guaranteed-returns
+description: Page promises guaranteed or risk-free crypto returns
+applies_to: [url, install, social, github]
+weight: 50
+evidence: Guaranteed crypto returns are a classic fraud pitch.
+when:
+  regex:
+    field: corpus
+    pattern: 'guaranteed (returns|profit|yield)|risk[- ]free (crypto|profit)|double your (bitcoin|eth|crypto|money)'
+    flags: i
+tests:
+  - name: guaranteed profit
+    texts:
+      pageText: "Guaranteed returns of 8% every day."
+    expect: match
+  - name: ordinary finance docs
+    texts:
+      readme: "Past performance is not a guarantee of future results."
+    expect: no_match

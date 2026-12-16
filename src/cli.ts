@@ -1,8 +1,12 @@
 #!/usr/bin/env node
+// Must stay the first import: see zod-jitless.ts.
+import "./zod-jitless.js";
 import { parseArgs } from "node:util";
-import { pathToFileURL } from "node:url";
+import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-import { PRODUCT_NAME, REPORT_DIR } from "./brand.js";
+import { envVar, PRODUCT_NAME, REPORT_DIR } from "./brand.js";
 import { defaultDeps, defaultRulesDir, type Deps } from "./deps.js";
 import { checkLink } from "./engine.js";
 import { CheckError, errorMessage } from "./errors.js";
@@ -18,6 +22,10 @@ export interface CliIo {
   stderr?: (chunk: string) => void;
   color?: boolean;
   deps?: Partial<Deps>;
+  /** When set, `hook` reads this instead of stdin. */
+  stdin?: string;
+  /** Environment for the hook policy. Defaults to process.env. */
+  env?: NodeJS.ProcessEnv;
 }
 
 export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
@@ -32,6 +40,8 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
     "fail-on"?: string;
     rules?: string;
     timeout?: string;
+    mode?: string;
+    block?: string;
   };
   let positionals: string[];
   try {
@@ -48,6 +58,8 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
         "fail-on": { type: "string", default: "high" },
         rules: { type: "string" },
         timeout: { type: "string" },
+        mode: { type: "string" },
+        block: { type: "string" },
       },
     });
     values = parsed.values;
@@ -68,13 +80,24 @@ export async function runCli(argv: string[], io: CliIo = {}): Promise<number> {
   }
   const command = positionals[0];
   const deps = depsFromFlags(values, io.deps);
+  if (command !== "hook" && (values.mode !== undefined || values.block !== undefined)) {
+    stderr("--mode and --block apply to the hook subcommand.");
+    stderr(`Run ${PRODUCT_NAME} --help`);
+    return 2;
+  }
   if (command === "mcp") {
     await startMcp(deps);
     return 0;
   }
   if (command === "hook") {
-    const stdin = await readStdin();
-    return runHook(stdin, { deps, stderr: (chunk) => stderr(chunk.replace(/\n$/, "")) });
+    const stdin = io.stdin !== undefined ? io.stdin : await readStdin();
+    return runHook(stdin, {
+      deps,
+      env: io.env ?? process.env,
+      policy: { mode: values.mode, block: values.block },
+      stderr: (chunk) => stderr(chunk.replace(/\n$/, "")),
+      stdout: (chunk) => stdout(chunk.replace(/\n$/, "")),
+    });
   }
   if (command === "rules") {
     try {
@@ -138,7 +161,7 @@ Check a link before you clone, install, or trust it.
 Usage
   ${PRODUCT_NAME} <link>
   ${PRODUCT_NAME} mcp
-  ${PRODUCT_NAME} hook
+  ${PRODUCT_NAME} hook [--mode audit|advisory|enforce] [--block high|suspicious]
   ${PRODUCT_NAME} rules
 
 Examples
@@ -154,8 +177,26 @@ Options
   --report-dir <dir>     Packet directory (default ${REPORT_DIR})
   --rules <dir>          Rules directory (default: the shipped pack)
   --timeout <ms>         Per-request timeout
+  --mode <mode>          Hook only. audit, advisory (default) or enforce
+  --block <level>        Hook only. Block at high (default) or suspicious
   -h, --help             Show this help
   --version              Print the version
+
+Hook
+  advisory (default) blocks a screened target at the block threshold, asks
+  the user to approve an install or clone it cannot screen, and warns and
+  allows when the payload cannot be read or the check errors or times out.
+  enforce denies a recognised install or clone in all of those cases, and
+  denies a malformed payload. audit reports findings and does not block or
+  ask; an invalid setting still blocks in every mode. A block
+  for an unscreened install means LinkVet could not assess it, not that it
+  is malicious. Other commands are allowed in every mode.
+  ${envVar("HOOK_MODE")} and ${envVar("HOOK_BLOCK")} set the same values. Flags win.
+  All targets in one command share one screening deadline, 60 s by default
+  (${envVar("HOOK_DEADLINE_MS")}, at most 80000). A target still running when it
+  runs out counts as a failed check: allowed in advisory, denied in enforce.
+  Each message ends with a status line: HIGH_RISK, WARN, SCAN_FAILED,
+  NOT_COVERED or UNKNOWN.
 
 Exit codes
   0  below the --fail-on threshold
@@ -164,14 +205,28 @@ Exit codes
   3  target not found
   4  network or upstream failure (not a clean bill of health)
 
+  The hook uses 0 to allow and 2 to block. That is separate from the codes above.
+
 The target is never executed. A low score is not a guarantee.
 `;
 }
 
+/**
+ * True when this file is the program Node was started with. Compares real paths, because a
+ * global npm bin, `npm link`, or a macOS path under /var or /tmp reaches this file through a
+ * symlink, and a plain URL comparison then skipped the CLI and exited 0 without checking anything.
+ */
 function isDirectRun(): boolean {
   const entry = process.argv[1];
   if (!entry) return false;
-  return import.meta.url === pathToFileURL(entry).href;
+  const real = (path: string): string => {
+    try {
+      return realpathSync(path);
+    } catch {
+      return resolve(path);
+    }
+  };
+  return real(entry) === real(fileURLToPath(import.meta.url));
 }
 
 if (isDirectRun()) {

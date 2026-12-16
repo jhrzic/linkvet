@@ -2,7 +2,7 @@ linkvet 0.1.0-beta.1
 
 Target   https://github.com/
 Kind     url
-Verdict  Legit (0/100)
+Verdict  No risk signals found (risk 0/100)
 
 Summary
   github.com looks legit (0/100). No risk signals fired. This is a heuristic, not a guarantee.

@@ -1,0 +1,20 @@
+id: page-urgency-download
+signal: page-urgency-download
+description: Page pairs urgency with a download or installer
+applies_to: [url, install, social]
+weight: 35
+evidence: Urgency plus an installer is a common lure. Read the file name before downloading.
+when:
+  regex:
+    field: corpus
+    pattern: '(download now|act now|limited time only).{0,80}(\.exe|install now|claim your)'
+    flags: i
+tests:
+  - name: download now exe
+    texts:
+      pageText: "Act now. Download now the fix.exe before it is too late."
+    expect: match
+  - name: normal docs download
+    texts:
+      pageText: "Download the source from the releases page."
+    expect: no_match

@@ -1,6 +1,6 @@
 {
   "name": "linkvet",
-  "version": "0.1.0-beta.1",
+  "version": "0.2.0-beta.2",
   "description": "Check a link before you clone, install, or trust it. Plain-English legit, suspicious, or BS, with evidence.",
   "license": "MIT",
   "type": "module",
@@ -26,6 +26,7 @@
     "docs/demo.gif",
     "README.md",
     "LICENSE",
+    "TRADEMARKS.md",
     "SECURITY.md",
     "CODE_OF_CONDUCT.md",
     "CONTRIBUTING.md"
@@ -33,9 +34,11 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "vitest run",
+    "test:privileged": "vitest run --config vitest.privileged.config.ts",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "build:plugin": "node scripts/build-plugin.mjs"
   },
   "keywords": [
     "security",
@@ -54,7 +57,7 @@
   "bugs": {
     "url": "https://github.com/jhrzic/linkvet/issues"
   },
-  "homepage": "https://jhrzic.github.io/linkvet",
+  "homepage": "https://linkvet.xyz",
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "yaml": "^2.9.1",
@@ -62,6 +65,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",

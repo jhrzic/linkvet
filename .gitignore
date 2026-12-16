@@ -12,3 +12,8 @@ bench/cache/
 bench/results/
 .DS_Store
 *.tgz
+plugins/linkvet/.server-staging/
+# The plugin runtime ships the dependency files it loads (scripts/build-plugin.mjs).
+!plugins/linkvet/server/vendor/
+!plugins/linkvet/server/vendor/**/dist/
+.tmp/

@@ -19,9 +19,14 @@ import { VERSION } from "./version.js";
 const MAX_SPECS = 8;
 const MAX_LINKS = 3;
 
-export async function checkLink(input: string, overrides: Partial<Deps> = {}): Promise<Report> {
+export interface CheckOptions {
+  /** Rules already loaded and validated (the hook loads them once per call). Defaults to loading `deps.rulesDir`. */
+  rules?: readonly Rule[];
+}
+
+export async function checkLink(input: string, overrides: Partial<Deps> = {}, options: CheckOptions = {}): Promise<Report> {
   const deps = defaultDeps(overrides);
-  const rules = loadRules(deps.rulesDir);
+  const rules = options.rules ?? loadRules(deps.rulesDir);
   const report = await inspect(input, deps, rules, 0);
   return applySummary(report, deps);
 }
@@ -38,14 +43,14 @@ async function applySummary(report: Report, deps: Deps): Promise<Report> {
   };
 }
 
-async function inspect(input: string, deps: Deps, rules: Rule[], depth: number): Promise<Report> {
+async function inspect(input: string, deps: Deps, rules: readonly Rule[], depth: number): Promise<Report> {
   const parsed = parseTarget(input);
   const report = await inspectTarget(input, parsed.target, deps, rules, depth);
   if (parsed.preamble.length === 0) return report;
   return rescore(report, [...report.evidence, ...parsed.preamble], report.notes, report.limitations);
 }
 
-async function inspectTarget(input: string, target: Target, deps: Deps, rules: Rule[], depth: number): Promise<Report> {
+async function inspectTarget(input: string, target: Target, deps: Deps, rules: readonly Rule[], depth: number): Promise<Report> {
   switch (target.kind) {
     case "github":
       return finalize(input, await inspectGithub(target, deps), rules, deps, true);
@@ -64,7 +69,7 @@ async function inspectTarget(input: string, target: Target, deps: Deps, rules: R
   }
 }
 
-async function inspectNpmSpecs(input: string, specs: string[], deps: Deps, rules: Rule[], depth: number): Promise<Report> {
+async function inspectNpmSpecs(input: string, specs: string[], deps: Deps, rules: readonly Rule[], depth: number): Promise<Report> {
   const chosen = specs.slice(0, MAX_SPECS);
   const reports: Report[] = [];
   const notes: string[] = [];
@@ -82,7 +87,7 @@ async function inspectNpmSpecs(input: string, specs: string[], deps: Deps, rules
   return mergeReports(input, reports, { kind: "npm", label: chosen.join(", ") }, [], notes, []);
 }
 
-async function inspectPypiSpecs(input: string, specs: string[], deps: Deps, rules: Rule[]): Promise<Report> {
+async function inspectPypiSpecs(input: string, specs: string[], deps: Deps, rules: readonly Rule[]): Promise<Report> {
   const chosen = specs.slice(0, MAX_SPECS);
   const reports: Report[] = [];
   const notes: string[] = [];
@@ -100,7 +105,7 @@ async function inspectInstall(
   command: string,
   urls: string[],
   deps: Deps,
-  rules: Rule[],
+  rules: readonly Rule[],
   depth: number,
 ): Promise<Report> {
   const pipe: EvidenceItem = {
@@ -141,7 +146,7 @@ async function inspectSocial(
   url: string,
   network: string,
   deps: Deps,
-  rules: Rule[],
+  rules: readonly Rule[],
   depth: number,
 ): Promise<Report> {
   const metadata = await lookupSocial(url, deps);
@@ -189,7 +194,7 @@ async function inspectSocial(
   return mergeReports(input, [own, ...children], own.target, [], [], metadata.limitations);
 }
 
-async function finalize(input: string, partial: CheckPartial, rules: Rule[], deps: Deps, intel: boolean): Promise<Report> {
+async function finalize(input: string, partial: CheckPartial, rules: readonly Rule[], deps: Deps, intel: boolean): Promise<Report> {
   const context = normalizeContext(partial.context);
   const evidence = [...partial.evidence, ...applyRules(rules, context)];
   const notes = [...partial.notes];

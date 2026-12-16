@@ -1,0 +1,20 @@
+id: telegram-exfil
+signal: telegram-exfil
+description: Code contains a Telegram bot API URL with a token
+applies_to: [github, url, npm, pypi, social, install]
+weight: 70
+evidence: A Telegram bot token in the project can be used to send stolen data.
+when:
+  regex:
+    field: corpus
+    pattern: 'https://api\.telegram\.org/bot[0-9]+:[A-Za-z0-9_-]+'
+    flags: i
+tests:
+  - name: bot token
+    texts:
+      files: 'await fetch("https://api.telegram.org/bot123456:AAEebotTokenExample/sendMessage")'
+    expect: match
+  - name: telegram homepage
+    texts:
+      readme: "Chat with us on https://telegram.org"
+    expect: no_match

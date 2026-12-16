@@ -108,6 +108,29 @@ export function normalizeContext(input: {
   };
 }
 
+/** Limits that keep rule loading bounded for any rules directory, not only the shipped one. */
+export const MAX_RULE_FILES = 500;
+export const MAX_RULE_FILE_BYTES = 256 * 1024;
+
+/**
+ * Loads and validates the rules once and freezes them, for callers that check
+ * several targets with one rule set (the shell hook). An empty rule set is an
+ * error here: screening without rules would quietly weaken every verdict.
+ */
+export function loadRuleSet(dir: string): readonly Rule[] {
+  const rules = loadRules(dir);
+  if (rules.length === 0) throw new CheckError(`No rules found in ${dir}`, 2, "bad-rules");
+  return Object.freeze(rules.map((rule) => deepFreeze(rule)));
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value && typeof value === "object" && !Object.isFrozen(value)) {
+    Object.freeze(value);
+    for (const child of Object.values(value as Record<string, unknown>)) deepFreeze(child);
+  }
+  return value;
+}
+
 export function loadRules(dir: string): Rule[] {
   let names: string[];
   try {
@@ -115,6 +138,9 @@ export function loadRules(dir: string): Rule[] {
       throw new CheckError(`Rules path is not a directory: ${dir}`, 2, "bad-rules");
     }
     names = readdirSync(dir).filter((name) => name.endsWith(".yaml") || name.endsWith(".yml")).sort();
+    if (names.length > MAX_RULE_FILES) {
+      throw new CheckError(`Too many rule files in ${dir}: ${names.length} (limit ${MAX_RULE_FILES})`, 2, "bad-rules");
+    }
   } catch (err) {
     if (err instanceof CheckError) throw err;
     throw new CheckError(`Could not read rules from ${dir}: ${errorMessage(err)}`, 2, "bad-rules");
@@ -125,6 +151,11 @@ export function loadRules(dir: string): Rule[] {
     const file = path.join(dir, name);
     let raw: unknown;
     try {
+      const stat = statSync(file);
+      // A FIFO or device named *.yaml would block the synchronous read below.
+      if (!stat.isFile()) throw new Error("not a regular file");
+      const size = stat.size;
+      if (size > MAX_RULE_FILE_BYTES) throw new Error(`file is ${size} bytes (limit ${MAX_RULE_FILE_BYTES})`);
       raw = parseYaml(readFileSync(file, "utf8"), { maxAliasCount: 0, schema: "core" });
     } catch (err) {
       throw new CheckError(`Could not parse ${name}: ${errorMessage(err)}`, 2, "bad-rules");
@@ -214,7 +245,7 @@ export function conditionMatches(condition: Condition, context: RuleContext): { 
   }
 }
 
-export function applyRules(rules: Rule[], context: RuleContext): EvidenceItem[] {
+export function applyRules(rules: readonly Rule[], context: RuleContext): EvidenceItem[] {
   const evidence: EvidenceItem[] = [];
   for (const rule of rules) {
     if (!rule.applies_to.includes(context.kind) || rule.weight <= 0) continue;
@@ -252,7 +283,7 @@ export interface RuleTestResult {
   message: string;
 }
 
-export function runRuleTests(rules: Rule[]): RuleTestResult[] {
+export function runRuleTests(rules: readonly Rule[]): RuleTestResult[] {
   const results: RuleTestResult[] = [];
   for (const rule of rules) {
     for (const test of rule.tests) {

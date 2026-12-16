@@ -1,0 +1,24 @@
+# Recorded 2026-12-09T08:13:52Z with linkvet 0.2.0-beta.1
+$ linkvet "npm install lodahs"
+linkvet 0.2.0-beta.1
+
+Target   https://www.npmjs.com/package/lodahs
+Kind     npm
+Verdict  BS (risk 75/100)
+
+Summary
+  lodahs scored 75/100 (BS). 2 risk signal(s); strongest is package.typosquat (50): “lodahs” is edit distance 1 from “lodash”. Confirm the name before installing. Do not clone, install, or enter credentials until a person has reviewed it.
+
+Evidence
+  [risk 50] Package name is very close to a popular package
+         “lodahs” is edit distance 1 from “lodash”. Confirm the name before installing.
+         https://www.npmjs.com/package/lodahs
+  [risk 25] npm replaced this package with a security placeholder
+         lodahs@0.0.1-security is a security holding version. npm uses that version when a name was taken down, usually after a malware report.
+         https://www.npmjs.com/package/lodahs
+  [info] npm package
+         lodahs@0.0.1-security was first published 2019-11-25T16:49:21.220Z (2570 days ago). Maintainers: 1.
+         https://www.npmjs.com/package/lodahs
+
+Heuristic only. Not a guarantee. Not legal advice. The target was not executed.
+# exit 1

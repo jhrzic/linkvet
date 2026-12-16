@@ -1,0 +1,24 @@
+id: readme-crack-promo
+signal: readme-crack-promo
+description: README promotes a crack, keygen, or warez download
+applies_to: [github, npm, pypi]
+weight: 40
+evidence: The text promotes a crack, keygen, or warez download.
+when:
+  regex:
+    field: corpus
+    pattern: '\bwarez\b|\bcracked software\b|\bkeygens?\b.{0,32}\b(download|serial|crack)\b|\bcrack(?:ed)?\b.{0,32}\b(download|serial|keygen)\b'
+    flags: i
+tests:
+  - name: cracked download
+    texts:
+      readme: "Cracked download inside the zip."
+    expect: match
+  - name: password cracking article
+    texts:
+      readme: "This article explains password hashing, not software piracy."
+    expect: no_match
+  - name: html keygen attribute
+    texts:
+      readme: "keygen: KeygenHTMLAttributes"
+    expect: no_match

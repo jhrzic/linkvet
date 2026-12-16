@@ -1,8 +1,9 @@
 import { PRODUCT_NAME } from "../brand.js";
 import type { Deps } from "../deps.js";
 import { detectLookalike, isOfficialHost, isPunycode, sharedHostSuffix } from "../brands.js";
+import { CheckError } from "../errors.js";
 import { fetchCachedJson, fetchLimited } from "../http.js";
-import { publicHostStatus } from "../ssrf.js";
+import { classifyConnectError, publicHostStatus } from "../ssrf.js";
 import { ageDays, asArray, asRecord, asString, htmlToText, looksBinary } from "../text.js";
 import type { CheckPartial, EvidenceItem, Scalar } from "../types.js";
 
@@ -58,10 +59,6 @@ export async function inspectUrl(rawUrl: string, deps: Deps): Promise<CheckParti
   }
 
   const registrable = registrableDomain(url.hostname);
-  if (!isIpHost(url.hostname)) {
-    await addDomainAge(registrable, url, deps, evidence, facts, notes);
-  }
-
   const hostStatus = await publicHostStatus(url.hostname, deps.resolveHost);
   if (!hostStatus.ok && hostStatus.privateHost) {
     const direct = isDirectPrivateName(url.hostname);
@@ -69,16 +66,16 @@ export async function inspectUrl(rawUrl: string, deps: Deps): Promise<CheckParti
       id: "url.private-host",
       level: "risk",
       title: "Refusing to fetch a non-public host",
-      detail: `${hostStatus.reason}. ${PRODUCT_NAME} will not request private, loopback, or link-local addresses.`,
+      detail: `${hostStatus.reason}. ${PRODUCT_NAME} will not request a non-public address.`,
       url: url.toString(),
       weight: direct ? 90 : 20,
       source: "builtin",
     });
     return partial(url, evidence, notes, limitations, facts, "");
   }
-  if (!hostStatus.ok) {
-    notes.push(hostStatus.reason);
-    return partial(url, evidence, notes, limitations, facts, "");
+  if (!hostStatus.ok) throw new CheckError(hostStatus.reason, 4, "lookup");
+  if (!isIpHost(url.hostname)) {
+    await addDomainAge(registrable, url, deps, evidence, facts, notes);
   }
 
   let finalUrl = url.toString();
@@ -123,6 +120,21 @@ export async function inspectUrl(rawUrl: string, deps: Deps): Promise<CheckParti
     }
     if (fetched.status >= 400) notes.push(`Final response was HTTP ${fetched.status}.`);
   } catch (err) {
+    if (err instanceof CheckError) throw err;
+    const failure = classifyConnectError(err);
+    if (failure.kind === "lookup") throw new CheckError(failure.message, 4, "lookup");
+    if (failure.kind === "non-public") {
+      evidence.push({
+        id: "url.private-host",
+        level: "risk",
+        title: "Refusing to fetch a non-public host",
+        detail: failure.message,
+        url: finalUrl,
+        weight: 90,
+        source: "builtin",
+      });
+      return partial(new URL(finalUrl), evidence, notes, limitations, facts, "");
+    }
     notes.push(`Page fetch failed: ${err instanceof Error ? err.message : String(err)}`);
   }
 
@@ -210,6 +222,7 @@ async function addDomainAge(
       });
     }
   } catch (err) {
+    if (classifyConnectError(err).kind === "non-public") throw err;
     notes.push(`RDAP lookup failed for ${registrable}: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
@@ -289,9 +302,20 @@ async function follow(url: string, deps: Deps, hops: string[]): Promise<FollowRe
   const current = new URL(url);
   const status = await publicHostStatus(current.hostname, deps.resolveHost);
   if (!status.ok) {
+    if (!status.privateHost) throw new CheckError(status.reason, 4, "lookup");
     return { finalUrl: url, status: 0, body: "", hops, notes: [], blocked: status.reason };
   }
-  const response = await fetchLimited(url, deps, { redirect: "manual" });
+  let response;
+  try {
+    response = await fetchLimited(url, deps, { redirect: "manual" });
+  } catch (err) {
+    const failure = classifyConnectError(err);
+    if (failure.kind === "non-public") {
+      return { finalUrl: url, status: 0, body: "", hops, notes: [], blocked: failure.message };
+    }
+    if (failure.kind === "lookup") throw new CheckError(failure.message, 4, "lookup");
+    throw err;
+  }
   if ([301, 302, 303, 307, 308].includes(response.status)) {
     const location = response.headers.get("location");
     if (!location) return { finalUrl: url, status: response.status, body: "", hops, notes: ["Redirect had no Location header."] };

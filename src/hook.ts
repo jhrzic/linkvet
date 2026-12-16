@@ -1,42 +1,303 @@
-import { PRODUCT_NAME } from "./brand.js";
+import { setMaxListeners } from "node:events";
+
+import { envVar } from "./brand.js";
+import { defaultDeps, type Deps } from "./deps.js";
 import { checkLink } from "./engine.js";
-import { CheckError, errorMessage } from "./errors.js";
-import { extractTargetsFromShell } from "./shell.js";
-import type { Deps } from "./deps.js";
+import { errorMessage } from "./errors.js";
+import {
+  classifyCommand,
+  failureAction,
+  invalidPolicyAction,
+  isTimeoutError,
+  malformedAction,
+  resolveHookPolicy,
+  uncoveredAction,
+  verdictAction,
+  withStatus,
+  type PolicyEffect,
+} from "./hook-policy.js";
+import { loadRuleSet, type Rule } from "./rules.js";
 
 export interface HookOptions {
   deps?: Partial<Deps>;
   stderr?: (chunk: string) => void;
+  stdout?: (chunk: string) => void;
+  /**
+   * Hook policy. Set values override the environment. Omitted values fall
+   * through to `LINKVET_HOOK_MODE` / `LINKVET_HOOK_BLOCK`, then the defaults
+   * (advisory, high).
+   */
+  policy?: { mode?: string; block?: string };
+  env?: NodeJS.ProcessEnv;
+  /**
+   * Total time, in milliseconds, that every target of one command shares.
+   * Overrides `LINKVET_HOOK_DEADLINE_MS`. Defaults to 60 000, and must stay
+   * at or below 80 000 so the hook decides before the plugin's 90 s timeout.
+   */
+  deadlineMs?: number;
 }
 
-/** Claude Code PreToolUse helper. Exit 2 blocks a high-risk clone or install. Transport errors do not block. */
+/** Default aggregate screening budget for one hook call. */
+export const DEFAULT_HOOK_DEADLINE_MS = 60_000;
+/**
+ * Upper bound for the aggregate budget. The plugin registers the hook with a
+ * 90 s timeout, and Claude Code treats a timed-out PreToolUse hook as a
+ * non-blocking error, so the hook must answer well before then.
+ */
+export const MAX_HOOK_DEADLINE_MS = 80_000;
+const SCREEN_CONCURRENCY = 4;
+
+/** Raised when the shared screening budget runs out before a target's check finishes. */
+export class HookDeadlineError extends Error {
+  constructor(deadlineMs: number) {
+    super(`The hook's screening deadline of ${formatSeconds(deadlineMs)} ran out before this check finished.`);
+    // isTimeoutError() keys on this name, so a deadline counts as a timeout.
+    this.name = "TimeoutError";
+  }
+}
+
+export function resolveHookDeadline(explicit: number | undefined, env: NodeJS.ProcessEnv): { ok: true; deadlineMs: number } | { ok: false; message: string } {
+  const name = envVar("HOOK_DEADLINE_MS");
+  const raw = explicit !== undefined ? String(explicit) : env[name];
+  if (raw === undefined || raw.trim() === "") return { ok: true, deadlineMs: DEFAULT_HOOK_DEADLINE_MS };
+  const value = Number(raw.trim());
+  if (!Number.isInteger(value) || value < 1 || value > MAX_HOOK_DEADLINE_MS) {
+    return { ok: false, message: `${name} must be a whole number of milliseconds from 1 to ${MAX_HOOK_DEADLINE_MS} (got ${JSON.stringify(raw)}).` };
+  }
+  return { ok: true, deadlineMs: value };
+}
+
+interface PayloadRead {
+  cursor: boolean;
+  command: string;
+  malformed: "json" | "command" | null;
+}
+
+/**
+ * Claude Code or Cursor shell hook.
+ *
+ * Advisory mode (the default) denies when a screened target reaches the
+ * block threshold and asks the user to approve an install or clone it cannot
+ * screen. Enforce mode also denies a recognised install or clone when the
+ * check fails, times out, or cannot be screened, and denies a malformed
+ * payload. Audit mode reports and never denies or asks. An invalid setting
+ * denies in every mode. Commands that are not installs or clones are allowed.
+ *
+ * Claude Code: exit 2 blocks and the reason is written to stderr. Otherwise,
+ * when there is something to say, stdout is one JSON object:
+ * `{"systemMessage": "..."}` for warnings and reports, plus
+ * `hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "ask",
+ * permissionDecisionReason: "..."}` for an approval request. Cursor: stdout is
+ * one JSON object, `{"permission":"allow"}`, `{"permission":"ask", ...}` or
+ * `{"permission":"deny","user_message":"...","agent_message":"..."}`.
+ */
 export async function runHook(stdin: string, options: HookOptions = {}): Promise<number> {
   const stderr = options.stderr ?? ((chunk) => process.stderr.write(chunk));
-  let command = "";
-  try {
-    const payload = stdin.trim() ? JSON.parse(stdin) as { tool_input?: { command?: string; cmd?: string } } : {};
-    command = payload.tool_input?.command || payload.tool_input?.cmd || "";
-  } catch {
-    stderr(`${PRODUCT_NAME} hook: could not parse stdin, allowing the command\n`);
-    return 0;
-  }
-  const targets = extractTargetsFromShell(command);
-  if (targets.length === 0) return 0;
-  let blocked = false;
-  for (const target of targets) {
-    try {
-      const report = await checkLink(target, options.deps);
-      if (report.verdict === "high") {
-        blocked = true;
-        stderr(`${PRODUCT_NAME} blocked a high-risk target (${report.risk}/100): ${report.target.label}\n${report.summary}\n`);
-        for (const signal of report.signals.slice(0, 8)) stderr(`- ${signal.id}: ${signal.detail}\n`);
-      } else if (report.verdict === "suspicious") {
-        stderr(`${PRODUCT_NAME} warning: ${report.target.label} is suspicious (${report.risk}/100). ${report.summary}\n`);
+  const stdout = options.stdout ?? ((chunk) => process.stdout.write(chunk));
+  const payload = readPayload(stdin);
+  const env = options.env ?? process.env;
+  const resolved = resolveHookPolicy({
+    mode: options.policy?.mode,
+    block: options.policy?.block,
+    env,
+  });
+  const deadline = resolveHookDeadline(options.deadlineMs, env);
+  const reasons: string[] = [];
+  const asks: string[] = [];
+  const warnings: string[] = [];
+  const note = (effect: PolicyEffect): void => {
+    if (!effect.text) return;
+    // Text, then any signals, then the status line last.
+    const signals = (effect.signals?.slice(0, 8) ?? []).map((signal) => `- ${signal.id}: ${signal.detail}`);
+    const message = withStatus({ ...effect, text: [effect.text, ...signals].join("\n") }).text;
+    stderr(`${message}\n`);
+    if (effect.deny) reasons.push(message);
+    else if (effect.ask) asks.push(message);
+    else warnings.push(message);
+  };
+  const finish = (code: number): number => {
+    if (payload.cursor) {
+      const response = code === 2
+        ? { permission: "deny", user_message: reasons.join("\n"), agent_message: reasons.join("\n") }
+        : asks.length > 0
+          ? { permission: "ask", user_message: [...asks, ...warnings].join("\n"), agent_message: [...asks, ...warnings].join("\n") }
+          : { permission: "allow" };
+      stdout(`${JSON.stringify(response)}\n`);
+    } else if (code !== 2 && (asks.length > 0 || warnings.length > 0)) {
+      // Claude Code does not show stderr from a hook that exits 0, so a warning or an
+      // approval request goes in the JSON it reads: systemMessage for the user, and
+      // permissionDecision "ask" so the user must approve an unscreened install.
+      const response: Record<string, unknown> = { systemMessage: [...asks, ...warnings].join("\n") };
+      if (asks.length > 0) {
+        response.hookSpecificOutput = {
+          hookEventName: "PreToolUse",
+          permissionDecision: "ask",
+          permissionDecisionReason: asks.join("\n"),
+        };
       }
-    } catch (err) {
-      const message = err instanceof CheckError ? err.message : errorMessage(err);
-      stderr(`${PRODUCT_NAME} hook could not check ${target}: ${message}\nAllowing the command because the check did not finish. Re-run \`${PRODUCT_NAME}\` yourself if this should block.\n`);
+      stdout(`${JSON.stringify(response)}\n`);
     }
+    return code;
+  };
+
+  if (!resolved.ok) {
+    note(invalidPolicyAction(resolved.message));
+    return finish(2);
   }
-  return blocked ? 2 : 0;
+  const policy = resolved.policy;
+  if (!deadline.ok) {
+    note(invalidPolicyAction(deadline.message));
+    return finish(2);
+  }
+  if (payload.malformed) {
+    const effect = malformedAction(policy, payload.malformed);
+    note(effect);
+    return finish(effect.deny ? 2 : 0);
+  }
+
+  // A scanner failure (for example a stack overflow on pathological input) must not
+  // escape as exit 4, which Claude Code treats as non-blocking. Treat it as unscreened.
+  let coverage: ReturnType<typeof classifyCommand>;
+  try {
+    coverage = classifyCommand(payload.command);
+  } catch {
+    note(uncoveredAction(policy, payload.command));
+    return finish(reasons.length > 0 ? 2 : 0);
+  }
+  for (const segment of coverage.uncovered) note(uncoveredAction(policy, segment));
+  if (coverage.targets.length === 0) return finish(reasons.length > 0 ? 2 : 0);
+  // Rules are read, validated and frozen once for every target of this call. A
+  // missing, unreadable, malformed or empty rule set is a scan failure for each
+  // target, so enforce mode blocks rather than screening without rules.
+  let rules: readonly Rule[];
+  try {
+    rules = loadRuleSet(defaultDeps(options.deps ?? {}).rulesDir);
+  } catch (error) {
+    for (const target of coverage.targets) note(failureAction(policy, target, `The rules could not be loaded: ${errorMessage(error)}`, false));
+    return finish(reasons.length > 0 ? 2 : 0);
+  }
+  const outcomes = await screenTargets(coverage.targets, options.deps, deadline.deadlineMs, rules);
+  coverage.targets.forEach((target, index) => {
+    const outcome = outcomes[index]!;
+    if (outcome.ok) note(verdictAction(policy, outcome.report));
+    else note(failureAction(policy, target, errorMessage(outcome.error), isTimeoutError(outcome.error)));
+  });
+  return finish(reasons.length > 0 ? 2 : 0);
+}
+
+type ScreenOutcome = { ok: true; report: Awaited<ReturnType<typeof checkLink>> } | { ok: false; error: unknown };
+
+/**
+ * Checks every target against one shared deadline. Targets run a few at a
+ * time, and each one races the same budget, so ten slow targets cannot use
+ * ten budgets. When the budget runs out, one abort signal cancels outbound
+ * requests and TLS probes (their sockets are destroyed) and rejects pending
+ * lookups. A dependency that ignores the signal still loses the race against
+ * the deadline. A system DNS lookup cannot be cancelled: its result is
+ * dropped, and the hook process exits once it has answered (the CLI and the
+ * plugin entry point both exit explicitly). Each result is recorded once, and
+ * the array is frozen before it is returned, so a late answer cannot change a
+ * settled verdict. Results keep the order of `targets`.
+ */
+export async function screenTargets(
+  targets: string[],
+  deps: Partial<Deps> | undefined,
+  deadlineMs: number,
+  rules?: readonly Rule[],
+): Promise<readonly ScreenOutcome[]> {
+  if (targets.length === 0) return [];
+  const ruleSet = rules ?? loadRuleSet(defaultDeps(deps ?? {}).rulesDir);
+  const controller = new AbortController();
+  // Every request of every target listens on this one signal.
+  setMaxListeners(0, controller.signal);
+  const timer = setTimeout(() => controller.abort(new HookDeadlineError(deadlineMs)), deadlineMs);
+  const expired = new Promise<never>((_, reject) => {
+    controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true });
+  });
+  expired.catch(() => undefined);
+  const bounded = boundedDeps(defaultDeps(deps ?? {}), controller.signal, expired);
+  const outcomes: ScreenOutcome[] = new Array<ScreenOutcome>(targets.length);
+  const record = (index: number, outcome: ScreenOutcome): void => {
+    if (outcomes[index] === undefined) outcomes[index] = outcome;
+  };
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < targets.length) {
+      const index = next;
+      next += 1;
+      try {
+        if (controller.signal.aborted) throw controller.signal.reason;
+        const report = await Promise.race([checkLink(targets[index]!, bounded, { rules: ruleSet }), expired]);
+        // A check that finishes in the same turn as the deadline still counts as timed out.
+        record(index, controller.signal.aborted ? { ok: false, error: controller.signal.reason } : { ok: true, report });
+      } catch (error) {
+        // Once the budget is gone, report the deadline rather than whatever the
+        // aborted request happened to throw.
+        record(index, { ok: false, error: controller.signal.aborted ? controller.signal.reason : error });
+      }
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: Math.min(SCREEN_CONCURRENCY, targets.length) }, worker));
+  } finally {
+    clearTimeout(timer);
+    // Release anything still listening (pending lookups, TLS probes) now that the verdict is settled.
+    if (!controller.signal.aborted) controller.abort(new HookDeadlineError(deadlineMs));
+  }
+  return Object.freeze(outcomes);
+}
+
+function boundedDeps(base: Deps, signal: AbortSignal, expired: Promise<never>): Deps {
+  return {
+    ...base,
+    fetch: (input, init) => base.fetch(input, { ...init, signal: anySignal(init?.signal, signal) }),
+    resolveHost: (host) => Promise.race([base.resolveHost(host, signal), expired]),
+    inspectTls: (host) => Promise.race([base.inspectTls(host, signal), expired]),
+  };
+}
+
+/** AbortSignal.any() needs Node 20.3; this works on every Node 20. */
+function anySignal(first: AbortSignal | null | undefined, second: AbortSignal): AbortSignal {
+  if (!first) return second;
+  if (first.aborted) return first;
+  if (second.aborted) return second;
+  const controller = new AbortController();
+  const forward = (source: AbortSignal) => () => controller.abort(source.reason);
+  first.addEventListener("abort", forward(first), { once: true });
+  second.addEventListener("abort", forward(second), { once: true });
+  return controller.signal;
+}
+
+function formatSeconds(ms: number): string {
+  return `${Number((ms / 1000).toFixed(3))} s`;
+}
+
+function readPayload(stdin: string): PayloadRead {
+  const cursorShaped = /"command"\s*:/.test(stdin) && !/"tool_input"\s*:/.test(stdin);
+  try {
+    const parsed: unknown = stdin.trim() ? JSON.parse(stdin) as unknown : {};
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { cursor: cursorShaped, command: "", malformed: "json" };
+    }
+    const record = parsed as { command?: unknown; tool_input?: unknown };
+    const tool = record.tool_input;
+    const toolRecord = tool && typeof tool === "object" && !Array.isArray(tool)
+      ? tool as { command?: unknown; cmd?: unknown }
+      : undefined;
+    const claudeValues = [toolRecord?.command, toolRecord?.cmd].filter((value) => value !== undefined);
+    const claudeCommand = claudeValues.find((value): value is string => typeof value === "string" && value !== "");
+    if (claudeCommand) return { cursor: false, command: claudeCommand, malformed: null };
+    if (typeof record.command === "string" && record.command !== "") {
+      return { cursor: true, command: record.command, malformed: null };
+    }
+    if (claudeValues.some((value) => typeof value !== "string")) return { cursor: false, command: "", malformed: "command" };
+    if ("command" in record && typeof record.command !== "string") return { cursor: true, command: "", malformed: "command" };
+    if (claudeValues.some((value) => value === "") || record.command === "") {
+      return { cursor: record.command === "" && !claudeValues.some((value) => value === ""), command: "", malformed: null };
+    }
+    // A nested "command" key is not a Cursor payload. Only a top-level field counts.
+    return { cursor: false, command: "", malformed: "command" };
+  } catch {
+    return { cursor: cursorShaped, command: "", malformed: "json" };
+  }
 }
