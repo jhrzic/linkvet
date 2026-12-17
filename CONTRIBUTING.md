@@ -4,6 +4,30 @@ LinkVet stays useful if people who have seen a new scam can add a detection with
 
 The product name lives in [`brand.json`](brand.json) (`name`, `displayName`, `repository`) and in `package.json` `name` and `bin`. Runtime strings read `brand.json`. Do not hardcode a different name under `src/`.
 
+## Your first pull request
+
+A first review reply comes within 24 hours.
+
+1. **Claim an issue.** Comment on the issue to claim it. A maintainer then assigns it to you. Start from a [good first issue](https://github.com/jhrzic/linkvet/labels/good%20first%20issue), or from the ideas in [docs/good-first-issues.md](docs/good-first-issues.md). Comment before you start so two people do not write the same change.
+2. **Set up.** You need Node.js 20 or newer and git.
+
+   ```bash
+   git clone https://github.com/jhrzic/linkvet.git
+   cd linkvet
+   npm ci
+   ```
+
+3. **Run the tests.**
+
+   ```bash
+   npm test
+   ```
+
+   `npm test` is offline. It runs every rule's examples. `npm run lint` checks the TypeScript. The rest of the local loop is in [Development setup](#development-setup).
+
+4. **Add a rule with a test.** Copy [`rules/ephemeral-callback-host.yaml`](rules/ephemeral-callback-host.yaml) to a new file. Set `id` and `signal` to the same new id. Add at least two entries under `tests`: one `expect: match` and one `expect: no_match`. Run `npm test` and fix the rule until those examples pass. The field list is in [Write your first rule in 10 minutes](#write-your-first-rule-in-10-minutes).
+5. **Open the pull request** with the YAML file. The rest of the checklist is in [Pull requests](#pull-requests).
+
 ## Write your first rule in 10 minutes
 
 1. Copy [`rules/ephemeral-callback-host.yaml`](rules/ephemeral-callback-host.yaml) to `rules/your-rule-id.yaml`.
@@ -134,6 +158,8 @@ On 9 December 2026 `classifyCommand` returned `not_covered` for this command, so
 
 ## Pull requests
 
+A first review reply comes within 24 hours.
+
 - Keep the diff about one change.
 - Tests cover the behavior you touched. New rules carry their own `tests` block.
 - Do not add a dependency that executes or unpacks the target.
@@ -141,7 +167,7 @@ On 9 December 2026 `classifyCommand` returned `not_covered` for this command, so
 
 ## Good first issues
 
-Ideas that are scoped for a first contribution are listed in [docs/good-first-issues.md](docs/good-first-issues.md). Comment on an issue before you start if one is already open, so two people do not write the same rule.
+Ideas that are scoped for a first contribution are listed in [docs/good-first-issues.md](docs/good-first-issues.md). Comment on an issue to claim it. A maintainer then assigns it to you. Do that before you start, so two people do not write the same rule.
 
 ## Branch protection
 

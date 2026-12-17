@@ -1,0 +1,41 @@
+name: False positive or false negative
+description: A legit target was flagged, or a bad one was missed
+title: "[accuracy] "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Which one
+      options:
+        - False positive (a legit target was flagged)
+        - False negative (a bad target scored legit)
+    validations:
+      required: true
+  - type: textarea
+    id: target
+    attributes:
+      label: Target
+      description: The link, package name, or command. Remove secrets, tokens, and live credentials before pasting.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What LinkVet reported
+      description: Include the command, the verdict, and the risk score.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected, and why
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: LinkVet version
+      placeholder: 0.2.0-beta.2
+    validations:
+      required: true

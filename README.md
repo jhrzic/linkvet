@@ -1,15 +1,51 @@
 # LinkVet
 
-**LinkVet checks any link (a GitHub repo, website, npm/PyPI package, install command or social video) and tells you in plain English whether it's legit, suspicious or BS, with the evidence.**
+LinkVet checks any link (a GitHub repo, website, npm or PyPI package, install command, or social video) and tells you in plain English whether it is legit, suspicious, or BS, with the evidence.
 
-It is for developers and AI coding agents before they clone or install, and for anyone checking a link promoted on TikTok, Instagram, or YouTube. The check is aimed at fake-star repositories, malware forks, typosquats, and scam sites. This is a v0.2 public beta. A low score is a heuristic, not a guarantee.
+```bash
+npx linkvet <url>
+```
 
-<!-- Demo GIF recorded with linkvet 0.1.0-beta.1; re-recording with 0.2.0-beta.1 is a pending follow-up -->
+This is a v0.2 public beta. On 1,039 held-out links, a flag (suspicious or BS) has precision 0.937 and recall 0.438. A low score is a heuristic, not a guarantee. The sets and the misses are in [docs/ACCURACY.md](docs/ACCURACY.md).
+
+<!-- Demo GIF recorded offline from the unit-test fixtures with linkvet 0.2.0-beta.2 (scripts/demo-offline.ts). It shows acme/good-lib, then the opening of evil/free-photoshop. A live terminal recording is still described in docs/launch/LAUNCH-ASSETS.md. -->
 ![LinkVet demo](docs/demo.gif)
+
+Recorded offline from the built-in fixtures. Nothing was fetched.
 
 [![CI](https://github.com/jhrzic/linkvet/actions/workflows/ci.yml/badge.svg)](https://github.com/jhrzic/linkvet/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/jhrzic/linkvet/badge)](https://scorecard.dev/viewer/?uri=github.com/jhrzic/linkvet)
+
+## Use it with your coding agent
+
+Paste this to Claude Code, Cursor, or Codex:
+
+```text
+Install LinkVet from https://github.com/jhrzic/linkvet and check a link with it.
+
+Add the MCP server: command `npx`, arguments `-y`, `linkvet`, `mcp`. The tool is `check_link` and takes a `link` string. If you run shell commands, also add a hook that runs `npx -y linkvet hook` (Claude Code: Bash PreToolUse. Cursor: beforeShellExecution). Codex needs the MCP server.
+
+Then run these and show me both verdicts. Do not clone, install, or execute either target.
+
+npx linkvet "npm install crossenv"
+npx linkvet https://github.com/vercel/next.js
+```
+
+The same server is `npx -y linkvet mcp`. Hook examples for doing it by hand are [`examples/claude-code-settings.json`](examples/claude-code-settings.json) and [`examples/cursor-hooks.json`](examples/cursor-hooks.json). Modes and the full hook notes are in [MCP](#mcp) below.
+
+## Contributing in 10 minutes
+
+A first rule is a YAML file in [`rules/`](rules/). You do not need to write TypeScript. The steps, including how to run the tests, are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
+1. Comment on an issue to claim it. A maintainer then assigns it. Start with a [good first issue](https://github.com/jhrzic/linkvet/labels/good%20first%20issue).
+2. Clone the repo, run `npm ci`, then `npm test`. Tests stay offline.
+3. Add a rule with one `expect: match` example and one `expect: no_match` example.
+4. Open a pull request. A first review reply comes within 24 hours.
+
+## Who it is for
+
+It is for developers and AI coding agents before they clone or install, and for anyone checking a link promoted on TikTok, Instagram, or YouTube. The check is aimed at fake-star repositories, malware forks, typosquats, and scam sites.
 
 ## Quick Start
 
@@ -283,13 +319,31 @@ The product name is [`brand.json`](brand.json) plus `package.json` `name` and `b
 
 ## Contributors
 
-Thanks to the people helping build LinkVet:
+Thanks to the people helping build LinkVet.
+
+<!-- ALL-CONTRIBUTORS-LIST:START - Do not remove or modify this section -->
+<!-- prettier-ignore-start -->
+<!-- markdownlint-disable -->
+<table>
+  <tbody>
+    <tr>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/sidsri14"><img src="https://avatars.githubusercontent.com/u/128143077?v=4?s=100" width="100px;" alt="Siddharth Srivastava"/><br /><sub><b>Siddharth Srivastava</b></sub></a><br /><a href="https://github.com/jhrzic/linkvet/commits?author=sidsri14" title="Code">💻</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/Trighap52"><img src="https://avatars.githubusercontent.com/u/128618322?v=4?s=100" width="100px;" alt="Zyad Haddad"/><br /><sub><b>Zyad Haddad</b></sub></a><br /><a href="https://github.com/jhrzic/linkvet/commits?author=Trighap52" title="Code">💻</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/Muneer320"><img src="https://avatars.githubusercontent.com/u/77039639?v=4?s=100" width="100px;" alt="Muneer Alam"/><br /><sub><b>Muneer Alam</b></sub></a><br /><a href="https://github.com/jhrzic/linkvet/commits?author=Muneer320" title="Code">💻</a></td>
+    </tr>
+  </tbody>
+</table>
+
+<!-- markdownlint-restore -->
+<!-- prettier-ignore-end -->
+
+<!-- ALL-CONTRIBUTORS-LIST:END -->
 
 - [Siddharth Srivastava](https://github.com/sidsri14) (@sidsri14) — install-script allowlist ([#6](https://github.com/jhrzic/linkvet/issues/6), PR [#19](https://github.com/jhrzic/linkvet/pull/19), merged with co-author credit in [#57](https://github.com/jhrzic/linkvet/pull/57))
 - [Zyad Haddad](https://github.com/Trighap52) (@Trighap52) — registry lookup cache ([#14](https://github.com/jhrzic/linkvet/issues/14), PR [#55](https://github.com/jhrzic/linkvet/pull/55), merged with co-author credit in [#58](https://github.com/jhrzic/linkvet/pull/58))
 - [Muneer Alam](https://github.com/Muneer320) (@Muneer320) — Cursor shell hooks ([#18](https://github.com/jhrzic/linkvet/issues/18), PR [#20](https://github.com/jhrzic/linkvet/pull/20), merged with co-author credit in [#59](https://github.com/jhrzic/linkvet/pull/59))
 
-New here? See [CONTRIBUTING.md](CONTRIBUTING.md) and [good first issues](https://github.com/jhrzic/linkvet/labels/good%20first%20issue). A first rule takes about 10 minutes — you add a YAML pattern to `rules/` with examples and the CI verifies it. No TypeScript required for that path.
+New here? See [CONTRIBUTING.md](CONTRIBUTING.md) and [good first issues](https://github.com/jhrzic/linkvet/labels/good%20first%20issue). Comment on an issue to claim it, and a maintainer assigns it. A first rule takes about 10 minutes — you add a YAML pattern to `rules/` with examples and the CI verifies it. No TypeScript required for that path. A first review reply comes within 24 hours.
 
 ## License
 
