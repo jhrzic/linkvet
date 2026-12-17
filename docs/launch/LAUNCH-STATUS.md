@@ -14,7 +14,7 @@ Last updated: 11 December 2026. Domain and website were rechecked then. The othe
 | Website | `https://linkvet.xyz` (Netlify, built from `site/` with `SITE_URL`). GitHub Pages also serves `https://jhrzic.github.io/linkvet` from the same source. | `curl -sI` on 11 December 2026: both URLs returned HTTP 200. |
 | CI | Lint, tests, build, CLI smoke, and site build on Node 20 and 22; privileged SSRF tests as a separate step; CodeQL and OpenSSF Scorecard. | `.github/workflows/`, STATUS.md in `docs/claude-integration/`. |
 | npm Trusted Publishing (OIDC) | Workflow merged in PR #69. **Not yet verified** by a real publish. The npm trusted publisher must be added on npmjs.com by John. Keep `NPM_TOKEN` until an OIDC publish succeeds. | PR #69, project notes. |
-| Demo GIF | `docs/demo.gif` was recorded with 0.1.0-beta.1. Re-recording with 0.2.0-beta.1 is pending; instructions in [LAUNCH-ASSETS.md](LAUNCH-ASSETS.md) section 4. | README comment above the GIF. |
+| Demo GIF | `docs/demo.gif` is an offline run of the unit-test fixtures on 0.2.0-beta.2 (`acme/good-lib`, then the opening of `evil/free-photoshop`). A live terminal recording is still open; steps are in [LAUNCH-ASSETS.md](LAUNCH-ASSETS.md) section 4. | `scripts/demo-offline.ts` writes `docs/demo.cast`. |
 
 ## Adoption snapshot (9 December 2026)
 
