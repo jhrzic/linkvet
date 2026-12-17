@@ -209,7 +209,7 @@ Full transcripts of the live runs are in [docs/examples/](docs/examples/).
 
 ## How accurate is it?
 
-On a held-out test set from 3 December 2026, a flag (suspicious or BS) has precision **0.937**, recall **0.438**, and a false-positive rate **0.031**. Before this tuning pass those figures were 0.832, 0.470, and 0.133. URL false positives dropped from 24% of good sites to 6.5%, and URL recall dropped with them, from 0.308 to 0.185. Package false positives on the test set are 1 in 89 scored good packages.
+On a held-out test set from 3 December 2026, measured with the v0.1 beta, a flag (suspicious or BS) has precision **0.937**, recall **0.438**, and a false-positive rate **0.031**. Before this tuning pass those figures were 0.832, 0.470, and 0.133. URL false positives dropped from 24% of good sites to 6.5%, and URL recall dropped with them, from 0.308 to 0.185. Package false positives on the test set are 1 in 89 scored good packages.
 
 That package recall counts “not in the registry” and npm’s security placeholder as hits. Ignore those and package recall on the test set is **0.30**. Most phishing URLs in the set sit on someone else’s domain and score legit (135 of 154 misses had no signal at all). All 12 documented ghost-network repositories were already deleted, so repo recall is not a number. Five known-good test rows are still flagged, including `cloudflare-dns.com`, `whatsapp.net`, and `amazon-adsystem.com`. They were not patched, because they were in the holdout.
 
