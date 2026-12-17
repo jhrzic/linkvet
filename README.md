@@ -6,7 +6,7 @@ LinkVet checks any link (a GitHub repo, website, npm or PyPI package, install co
 npx linkvet <url>
 ```
 
-This is a v0.2 public beta. On the held-out test split, a flag (suspicious or BS) has precision 0.937 and recall 0.438. The full labeled set is 1,039 links. A low score is a heuristic, not a guarantee. The sets and the misses are in [docs/ACCURACY.md](docs/ACCURACY.md).
+This is a v0.2 public beta. On the held-out test split measured with the v0.1 beta (3 December 2026), a flag (suspicious or BS) has precision 0.937 and recall 0.438. The full labeled set is 1,039 links. A low score is a heuristic, not a guarantee. The sets and the misses are in [docs/ACCURACY.md](docs/ACCURACY.md).
 
 <!-- Demo GIF recorded offline from the unit-test fixtures with linkvet 0.2.0-beta.2 (scripts/demo-offline.ts). It shows acme/good-lib, then the opening of evil/free-photoshop. A live terminal recording is still described in docs/launch/LAUNCH-ASSETS.md. -->
 ![LinkVet demo](docs/demo.gif)

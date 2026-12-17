@@ -96,7 +96,7 @@ node dist/cli.js "npm install lodash"
 - `npm link` puts your checkout's `linkvet` on your PATH, so the hook examples below use your build.
 - A `GITHUB_TOKEN` (any token with public read access) makes GitHub checks reliable. Without one, GitHub may refuse some requests and the check reports a failure rather than a verdict.
 - To see fresh registry data while you work, turn the lookup cache off for the shell: `export LINKVET_CACHE_DIR=`.
-- If you change anything under `src/`, or add or edit a file in `rules/`, run `npm run build:plugin` and commit the regenerated `plugins/linkvet/server/` files. CI fails if the plugin bundle does not match.
+- If you change anything under `src/`, or add, edit, rename, or delete a file in `rules/`, run `npm run build:plugin` and commit the regenerated `plugins/linkvet/server/` files. CI fails if the plugin bundle does not match.
 
 ## Run the shell hook locally
 
