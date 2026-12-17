@@ -25,8 +25,8 @@ A first review reply comes within 24 hours.
 
    `npm test` is offline. It runs every rule's examples. `npm run lint` checks the TypeScript. The rest of the local loop is in [Development setup](#development-setup).
 
-4. **Add a rule with a test.** Copy [`rules/ephemeral-callback-host.yaml`](rules/ephemeral-callback-host.yaml) to a new file. Set `id` and `signal` to the same new id. Add at least two entries under `tests`: one `expect: match` and one `expect: no_match`. Run `npm test` and fix the rule until those examples pass. The field list is in [Write your first rule in 10 minutes](#write-your-first-rule-in-10-minutes).
-5. **Open the pull request** with the YAML file. The rest of the checklist is in [Pull requests](#pull-requests).
+4. **Add a rule with a test.** Copy [`rules/ephemeral-callback-host.yaml`](rules/ephemeral-callback-host.yaml) to a new file. Set `id` and `signal` to the same new id. Add at least two entries under `tests`: one `expect: match` and one `expect: no_match`. Run `npm test` and fix the rule until those examples pass. Then run `npm run build:plugin` and commit the copy it writes under `plugins/linkvet/server/rules/`. CI fails if that copy is missing. The field list is in [Write your first rule in 10 minutes](#write-your-first-rule-in-10-minutes).
+5. **Open the pull request** with the YAML file and that generated copy. The rest of the checklist is in [Pull requests](#pull-requests).
 
 ## Write your first rule in 10 minutes
 
@@ -38,6 +38,7 @@ A first review reply comes within 24 hours.
 6. Match a field in `when`. `corpus` is the usual choice. It joins the readme, description, page text, file samples, and install scripts. Flags are only `i`, `m`, and `s`. Node does not accept a JavaScript inline `(?i)` group.
 7. Add at least two `tests`: one `expect: match` and one `expect: no_match`. Use a short fake snippet. Do not paste a live credential, a real webhook token, or a working payload.
 8. Run `npm test`. Fix the rule until its tests pass.
+9. Run `npm run build:plugin` and commit the copy it writes under `plugins/linkvet/server/rules/`. CI fails if that copy does not match `rules/`.
 
 A rule file looks like this:
 
@@ -64,7 +65,7 @@ tests:
     expect: no_match
 ```
 
-Open a pull request with the YAML file and nothing else, unless the README's signal list needs a line. That is a complete contribution.
+Open a pull request with the YAML file and the generated copy under `plugins/linkvet/server/rules/`. Add a README line only if the signal list needs one. That is a complete contribution.
 
 ## What belongs in YAML, and what stays in code
 
@@ -95,7 +96,7 @@ node dist/cli.js "npm install lodash"
 - `npm link` puts your checkout's `linkvet` on your PATH, so the hook examples below use your build.
 - A `GITHUB_TOKEN` (any token with public read access) makes GitHub checks reliable. Without one, GitHub may refuse some requests and the check reports a failure rather than a verdict.
 - To see fresh registry data while you work, turn the lookup cache off for the shell: `export LINKVET_CACHE_DIR=`.
-- If you change anything under `src/`, run `npm run build:plugin` and commit the regenerated `plugins/linkvet/server/` files. CI fails if the plugin bundle does not match `src/`.
+- If you change anything under `src/`, or add or edit a file in `rules/`, run `npm run build:plugin` and commit the regenerated `plugins/linkvet/server/` files. CI fails if the plugin bundle does not match.
 
 ## Run the shell hook locally
 
