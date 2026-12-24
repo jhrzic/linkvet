@@ -34,7 +34,7 @@ export function resolveHookDeadline(explicit, env) {
     return { ok: true, deadlineMs: value };
 }
 /**
- * Claude Code or Cursor shell hook.
+ * Claude Code, Cursor or VS Code (GitHub Copilot) shell hook.
  *
  * Advisory mode (the default) denies when a screened target reaches the
  * block threshold and asks the user to approve an install or clone it cannot
@@ -49,7 +49,10 @@ export function resolveHookDeadline(explicit, env) {
  * `hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "ask",
  * permissionDecisionReason: "..."}` for an approval request. Cursor: stdout is
  * one JSON object, `{"permission":"allow"}`, `{"permission":"ask", ...}` or
- * `{"permission":"deny","user_message":"...","agent_message":"..."}`.
+ * `{"permission":"deny","user_message":"...","agent_message":"..."}`. VS Code:
+ * stdout is one JSON object, `{"permissionDecision":"deny" | "ask",
+ * "permissionDecisionReason":"..."}`, or `{}` for no decision. It never says
+ * "allow", because that would skip VS Code's own approval prompt.
  */
 export async function runHook(stdin, options = {}) {
     const stderr = options.stderr ?? ((chunk) => process.stderr.write(chunk));
@@ -80,7 +83,15 @@ export async function runHook(stdin, options = {}) {
             warnings.push(message);
     };
     const finish = (code) => {
-        if (payload.cursor) {
+        if (payload.format === "vscode") {
+            const response = code === 2
+                ? { permissionDecision: "deny", permissionDecisionReason: reasons.join("\n") }
+                : asks.length > 0
+                    ? { permissionDecision: "ask", permissionDecisionReason: [...asks, ...warnings].join("\n") }
+                    : {};
+            stdout(`${JSON.stringify(response)}\n`);
+        }
+        else if (payload.format === "cursor") {
             const response = code === 2
                 ? { permission: "deny", user_message: reasons.join("\n"), agent_message: reasons.join("\n") }
                 : asks.length > 0
@@ -239,12 +250,41 @@ function anySignal(first, second) {
 function formatSeconds(ms) {
     return `${Number((ms / 1000).toFixed(3))} s`;
 }
+/** Copilot's tools that pass text to a shell. The `write_` ones type into a running shell. */
+const VSCODE_SHELL_TOOLS = new Set(["bash", "powershell", "write_bash", "write_powershell"]);
+/**
+ * VS Code `preToolUse`: `{"toolName":"bash","toolArgs":{"command":"..."}}`.
+ * `toolArgs` can also arrive as a JSON string. The hook may run for every tool
+ * when the config has no matcher, so a tool without a command, such as `view`,
+ * is only unreadable when it is a shell.
+ */
+function readVsCodePayload(toolName, toolArgs) {
+    let args = toolArgs;
+    if (typeof args === "string") {
+        try {
+            args = JSON.parse(args);
+        }
+        catch {
+            args = undefined;
+        }
+    }
+    const command = args && typeof args === "object" && !Array.isArray(args)
+        ? args.command
+        : undefined;
+    if (typeof command === "string")
+        return { format: "vscode", command, malformed: null };
+    const otherTool = command === undefined && typeof toolName === "string" && toolName !== "" && !VSCODE_SHELL_TOOLS.has(toolName);
+    return { format: "vscode", command: "", malformed: otherTool ? null : "command" };
+}
 function readPayload(stdin) {
-    const cursorShaped = /"command"\s*:/.test(stdin) && !/"tool_input"\s*:/.test(stdin);
+    const claudeShaped = /"tool_input"\s*:/.test(stdin);
+    const vscodeShaped = /"tool(?:Name|Args)"\s*:/.test(stdin);
+    const cursorShaped = /"command"\s*:/.test(stdin);
+    const shape = claudeShaped ? "claude" : vscodeShaped ? "vscode" : cursorShaped ? "cursor" : "claude";
     try {
         const parsed = stdin.trim() ? JSON.parse(stdin) : {};
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-            return { cursor: cursorShaped, command: "", malformed: "json" };
+            return { format: shape, command: "", malformed: "json" };
         }
         const record = parsed;
         const tool = record.tool_input;
@@ -254,21 +294,25 @@ function readPayload(stdin) {
         const claudeValues = [toolRecord?.command, toolRecord?.cmd].filter((value) => value !== undefined);
         const claudeCommand = claudeValues.find((value) => typeof value === "string" && value !== "");
         if (claudeCommand)
-            return { cursor: false, command: claudeCommand, malformed: null };
+            return { format: "claude", command: claudeCommand, malformed: null };
         if (typeof record.command === "string" && record.command !== "") {
-            return { cursor: true, command: record.command, malformed: null };
+            return { format: "cursor", command: record.command, malformed: null };
         }
         if (claudeValues.some((value) => typeof value !== "string"))
-            return { cursor: false, command: "", malformed: "command" };
+            return { format: "claude", command: "", malformed: "command" };
         if ("command" in record && typeof record.command !== "string")
-            return { cursor: true, command: "", malformed: "command" };
+            return { format: "cursor", command: "", malformed: "command" };
         if (claudeValues.some((value) => value === "") || record.command === "") {
-            return { cursor: record.command === "" && !claudeValues.some((value) => value === ""), command: "", malformed: null };
+            const cursor = record.command === "" && !claudeValues.some((value) => value === "");
+            return { format: cursor ? "cursor" : "claude", command: "", malformed: null };
+        }
+        if (!("tool_input" in record) && ("toolName" in record || "toolArgs" in record)) {
+            return readVsCodePayload(record.toolName, record.toolArgs);
         }
         // A nested "command" key is not a Cursor payload. Only a top-level field counts.
-        return { cursor: false, command: "", malformed: "command" };
+        return { format: "claude", command: "", malformed: "command" };
     }
     catch {
-        return { cursor: cursorShaped, command: "", malformed: "json" };
+        return { format: shape, command: "", malformed: "json" };
     }
 }
