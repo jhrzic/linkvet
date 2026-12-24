@@ -42,6 +42,7 @@ How the answer reaches the user:
 - Ask: exit 0 with `{"hookSpecificOutput": {"permissionDecision": "ask", ...}}`. Claude Code shows the reason in the permission prompt, labelled `[plugin:linkvet]`. When several hooks disagree, deny beats ask beats allow.
 - Warning or audit report: exit 0 with `{"systemMessage": ...}`. Claude Code does not show stderr from a hook that exits 0.
 - Cursor: `{"permission": "deny" | "ask" | "allow"}`.
+- VS Code: `{"permissionDecision": "deny" | "ask", "permissionDecisionReason": "..."}`, or `{}` for no decision. A warning is only on stderr. The example hook runs for the `bash` and `powershell` tools only, so text the agent types into a shell that is already open (`write_bash`, `write_powershell`) is not screened. After "Allow in this Session" on a LinkVet question, VS Code skips the later questions in that session. Denies still block.
 
 Behaviour under `claude -p` and `--permission-mode bypassPermissions`. Every hook-test session in `validate-live.sh` uses both (the initial sign-in probe does not), so these rows are what was observed together, on Claude Code 2.1.301 (macOS):
 
