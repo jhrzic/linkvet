@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "type": "command",
+        "matcher": "bash|powershell",
+        "command": "linkvet hook",
+        "timeoutSec": 90
+      }
+    ]
+  }
+}

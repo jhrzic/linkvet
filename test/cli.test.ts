@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { PRODUCT_NAME } from "../src/brand.js";
 import { runCli } from "../src/cli.js";
 import { createMcpServer } from "../src/mcp.js";
-import { runHook } from "../src/hook.js";
+import { MAX_HOOK_DEADLINE_MS, runHook } from "../src/hook.js";
 import { githubRouter, testDeps } from "./helpers.js";
 import { checkLink } from "../src/engine.js";
 
@@ -59,6 +59,8 @@ describe("hook", () => {
     { name: "Claude Code command", payload: (command: unknown) => ({ tool_input: { command } }) },
     { name: "Claude Code cmd", payload: (command: unknown) => ({ tool_input: { cmd: command } }) },
     { name: "Cursor", payload: (command: unknown) => ({ command, cwd: "/workspace" }) },
+    { name: "VS Code", payload: (command: unknown) => ({ toolName: "bash", toolArgs: { command }, cwd: "/workspace" }) },
+    { name: "VS Code with string arguments", payload: (command: unknown) => ({ toolName: "powershell", toolArgs: JSON.stringify({ command }) }) },
   ];
   it("enforce mode blocks a pathologically nested command instead of crashing", async () => {
     const depth = 50_000;
@@ -91,6 +93,12 @@ describe("hook", () => {
       expect(response.permission).toBe("deny");
       expect(response.user_message).toContain("evil/free-photoshop");
       expect(response.user_message).toContain("high-risk");
+    } else if ("toolName" in payload("")) {
+      expect(output).toHaveLength(1);
+      const response = JSON.parse(output[0]!) as { permissionDecision: string; permissionDecisionReason: string };
+      expect(response.permissionDecision).toBe("deny");
+      expect(response.permissionDecisionReason).toContain("evil/free-photoshop");
+      expect(response.permissionDecisionReason).toContain("high-risk");
     } else {
       expect(output).toEqual([]);
     }
@@ -105,7 +113,7 @@ describe("hook", () => {
       }),
     });
     expect(allowed).toBe(0);
-    expect(output).toEqual("command" in payload("") ? ['{"permission":"allow"}\n'] : []);
+    expect(output).toEqual("command" in payload("") ? ['{"permission":"allow"}\n'] : "toolName" in payload("") ? ["{}\n"] : []);
     output.length = 0;
     const unavailable = await runHook(JSON.stringify(payload("git clone https://github.com/acme/good-lib.git")), {
       deps: testDeps({ fetch: async () => { throw new Error("offline fixture"); } }),
@@ -115,6 +123,8 @@ describe("hook", () => {
     expect(unavailable).toBe(0);
     if ("command" in payload("")) {
       expect(output).toEqual(['{"permission":"allow"}\n']);
+    } else if ("toolName" in payload("")) {
+      expect(output).toEqual(["{}\n"]);
     } else {
       // Claude Code hides stderr from a hook that exits 0, so the warning travels as systemMessage.
       expect(output).toHaveLength(1);
@@ -123,6 +133,61 @@ describe("hook", () => {
       expect(String(response.systemMessage)).toContain("SCAN_FAILED");
     }
   });
+  it("asks through permissionDecision when VS Code runs an install it cannot screen", async () => {
+    const output: string[] = [];
+    const code = await runHook(JSON.stringify({ toolName: "bash", toolArgs: { command: "brew install wget" } }), {
+      env: {},
+      stdout: (chunk) => output.push(chunk),
+      stderr: () => {},
+    });
+    expect(code).toBe(0);
+    const response = JSON.parse(output.join("")) as { permissionDecision: string; permissionDecisionReason: string };
+    expect(response.permissionDecision).toBe("ask");
+    expect(response.permissionDecisionReason).toContain("brew install wget");
+  });
+
+  it("leaves other VS Code tools alone in enforce mode but blocks a shell call it cannot read", async () => {
+    const run = async (payload: unknown): Promise<{ code: number; output: string }> => {
+      const output: string[] = [];
+      const code = await runHook(typeof payload === "string" ? payload : JSON.stringify(payload), {
+        policy: { mode: "enforce" },
+        env: {},
+        stdout: (chunk) => output.push(chunk),
+        stderr: () => {},
+      });
+      return { code, output: output.join("") };
+    };
+    for (const payload of [
+      { toolName: "view", toolArgs: { path: "README.md" } },
+      { toolName: "apply_patch", toolArgs: "*** Begin Patch" },
+    ]) {
+      expect(await run(payload)).toEqual({ code: 0, output: "{}\n" });
+    }
+    for (const payload of [
+      { toolName: "bash", toolArgs: {} },
+      { toolName: "bash", toolArgs: "{not json" },
+      { toolName: "powershell" },
+      { toolName: "write_bash", toolArgs: { input: "npm test" } },
+      { toolName: "run_in_terminal", toolArgs: { command: ["npm", "test"] } },
+      { toolArgs: { path: "README.md" } },
+      '{"toolName":"bash","toolArgs":{"command":"npm test"',
+    ]) {
+      const { code, output } = await run(payload);
+      expect(code).toBe(2);
+      expect(JSON.parse(output).permissionDecision).toBe("deny");
+    }
+  });
+
+  it("gives the VS Code example more time than the hook can use", () => {
+    // VS Code stops a hook after 30 s by default and then lets the command through.
+    const example = JSON.parse(readFileSync(new URL("../examples/vscode-hooks.json", import.meta.url), "utf8")) as {
+      hooks: { preToolUse: { command: string; timeoutSec: number }[] };
+    };
+    const [hook] = example.hooks.preToolUse;
+    expect(hook?.command).toBe(`${PRODUCT_NAME} hook`);
+    expect((hook?.timeoutSec ?? 0) * 1000).toBeGreaterThan(MAX_HOOK_DEADLINE_MS);
+  });
+
   it("returns Cursor allow JSON when a Cursor-shaped payload cannot be parsed", async () => {
     const output: string[] = [];
     const code = await runHook('{"command": "npm test",', {
@@ -144,6 +209,7 @@ describe("hook", () => {
       });
       expect(code).toBe(0);
       if ("command" in payload("")) expect(output).toEqual(['{"permission":"allow"}\n']);
+      else if ("toolName" in payload("")) expect(output).toEqual(["{}\n"]);
       // Claude Code: allowed, with an UNKNOWN warning the user can see.
       else expect(JSON.parse(output.join("")).systemMessage).toContain("status: UNKNOWN");
     }
