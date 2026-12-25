@@ -29,4 +29,4 @@ jobs:
           config: |
             paths-ignore:
               - plugins/linkvet/server/**
-      - uses: github/codeql-action/analyze@181d5eefc20863364f96762470ba6f862bdef56b # v3.29.2
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
