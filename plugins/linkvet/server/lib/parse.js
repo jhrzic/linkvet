@@ -423,11 +423,11 @@ function readShellOperator(input, index, current, quoted) {
 function isCommandSeparator(word) {
     return /^(?:&&|\|\||\|&|[|&;])$/.test(word);
 }
-function isRedirect(word) {
+export function isRedirect(word) {
     return /^(?:&>>?|[0-9]*>>?&[0-9-]+|[0-9]*>>?|[0-9]*<<<|[0-9]*<<|[0-9]*<>|[0-9]*<&[0-9-]+|[0-9]*<)$/.test(word);
 }
 /** `2>&1` and `<&0` already include the destination. `>` and `2>` take the next word. */
-function redirectIncludesTarget(word) {
+export function redirectIncludesTarget(word) {
     return /^(?:[0-9]*>>?&[0-9-]+|[0-9]*<&[0-9-]+)$/.test(word);
 }
 const FLAG_WITH_VALUE = new Set([
