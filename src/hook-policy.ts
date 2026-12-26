@@ -1043,12 +1043,40 @@ function activeSubstitutionBodies(input: string): string[] {
   return bodies;
 }
 
+/** POSIX backtick bodies unescape `\``, `\$`, and `\\` before the inner command runs. */
+function unescapeBacktickBody(body: string): string {
+  let out = "";
+  for (let i = 0; i < body.length; i += 1) {
+    const char = body[i]!;
+    if (char === "\\" && i + 1 < body.length) {
+      const next = body[i + 1]!;
+      if (next === "`" || next === "$" || next === "\\") {
+        out += next;
+        i += 1;
+        continue;
+      }
+    }
+    out += char;
+  }
+  return out;
+}
+
 /**
  * Bodies of backtick command substitutions that the shell runs: unquoted or inside
- * double quotes, not inside single quotes.
+ * double quotes, not inside single quotes. Nested substitutions such as
+ * `` echo `echo \`npm install x\`` `` are unescaped and collected recursively.
  */
 function activeBacktickBodies(input: string): string[] {
   const bodies: string[] = [];
+  collectActiveBacktickBodies(input, bodies, 0);
+  return bodies;
+}
+
+function collectActiveBacktickBodies(input: string, bodies: string[], depth: number): void {
+  if (depth > 3) {
+    if (input.includes("`") && input.trim()) bodies.push(input);
+    return;
+  }
   let quote: "'" | '"' | null = null;
   for (let i = 0; i < input.length; i += 1) {
     const char = input[i]!;
@@ -1082,11 +1110,13 @@ function activeBacktickBodies(input: string): string[] {
       }
     }
     if (end < 0) break;
-    const body = input.slice(bodyStart, end);
-    if (body.trim()) bodies.push(body);
+    const body = unescapeBacktickBody(input.slice(bodyStart, end));
+    if (body.trim()) {
+      bodies.push(body);
+      collectActiveBacktickBodies(body, bodies, depth + 1);
+    }
     i = end;
   }
-  return bodies;
 }
 
 const GIT_VALUE_OPTIONS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"]);

@@ -79,6 +79,9 @@ describe("hook policy helper", () => {
     expect(classifyCommand("echo npm install evil-pkg").uncovered).toEqual([]);
     expect(classifyCommand("echo $(npm install evil-pkg)").uncovered).toEqual(["echo $(npm install evil-pkg)"]);
     expect(classifyCommand("echo `npm install evil-pkg`").uncovered).toEqual(["echo `npm install evil-pkg`"]);
+    expect(classifyCommand("echo `echo \\`npm install evil-pkg\\``").uncovered.length).toBeGreaterThan(0);
+    expect(classifyCommand("echo `echo \\`echo \\\\\\`npm install evil-pkg\\\\\\`\\``").uncovered.length).toBeGreaterThan(0);
+    expect(classifyCommand("echo `echo \\`date\\``").uncovered).toEqual([]);
     expect(classifyCommand("$((".repeat(4000)).uncovered).toEqual([]);
     expect(classifyCommand(`${" ".repeat(4000)}npm test`).uncovered).toEqual([]);
     expect(classifyCommand("bash -c 'npm test'").uncovered).toEqual([]);
@@ -1221,6 +1224,8 @@ describe("adversarial shell bypasses and container builds", () => {
     "bash -lc 'docker pull nginx'",
     "bash -c -- 'npm install evil-pkg'",
     "echo '`' `npm install evil-pkg`",
+    "echo `echo \\`npm install evil-pkg\\``",
+    "echo `echo \\`echo \\\\\\`npm install evil-pkg\\\\\\`\\``",
     "bash <(echo 'npm install evil-pkg')",
     "source <(echo ZWNobyBoaQ== | base64 -d)",
     `python3 -c"import os; os.system('pip install evil-pkg')"`,

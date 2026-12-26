@@ -23,9 +23,11 @@ supply-chain problem:
 against `plugins/linkvet/skills/` whenever bundled skills or workflow config
 change:
 
-1. `skillspector scan plugins/linkvet/skills/ --recursive --no-llm` writes JSON,
-   Markdown, and SARIF reports, appends the Markdown report to the job summary,
-   and uploads SARIF to GitHub Code Scanning.
+1. `skillspector scan plugins/linkvet/skills/ --recursive --no-llm --format sarif --output reports/skillspector.sarif --report json=reports/skillspector.json --report markdown=reports/skillspector.md`
+   writes JSON, Markdown, and SARIF reports, appends the Markdown report to the
+   job summary, and uploads SARIF to GitHub Code Scanning. CI installs
+   SkillSpector 2.14.0 and SkillEvaluator 1.5.0 from hash-locked requirement
+   files.
 2. `skillevaluator validate plugins/linkvet/skills/ --tiers 1 --no-llm --policy examples/skill-security-config.yaml`
    runs deterministic schema, security, PII, license, quality, and lint checks.
 
@@ -33,7 +35,10 @@ To run locally:
 
 ```bash
 # Static SkillSpector scan (no LLM key required)
-skillspector scan plugins/linkvet/skills/ --recursive --no-llm --format sarif --output skillspector.sarif
+skillspector scan plugins/linkvet/skills/ --recursive --no-llm \
+  --format sarif --output reports/skillspector.sarif \
+  --report json=reports/skillspector.json \
+  --report markdown=reports/skillspector.md
 
 # SkillSpector as an MCP server for pre-install checks inside coding agents
 skillspector mcp
@@ -55,7 +60,8 @@ content and scanner version and only match static-only (`--no-llm`) runs.
 - `--no-llm` avoids sending skill files to an LLM provider, but SkillSpector's
   `SC4` check can still query `api.osv.dev` for recognized dependency names and
   versions unless an offline snapshot is configured via
-  `SKILLSPECTOR_OSV_DB_PATH`.
+  `SKILLSPECTOR_OSV_DB_PATH`. The default GitHub Actions job is therefore
+  networked CI, not an offline scan.
 - Static scans do not execute target code and can produce false positives on
   security prose (for example, a skill describing `curl | bash` as an attack
   pattern). LinkVet's own `plugins/linkvet/skills/inspect/SKILL.md` avoids raw

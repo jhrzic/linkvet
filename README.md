@@ -264,7 +264,7 @@ Enforce mode is not a full shell parser. It fail-closes install and clone shapes
 
 ## Verified Safe Directory & Badges (Planned)
 
-We are prototyping a static, SEO/AEO-friendly **Verified Safe Directory** (`/directory/`) backed by Schema.org `ItemList` and `SoftwareApplication` metadata, category tags (`mcp`, `claude-code`, `cursor`, `vs-code`, `skill`, `npm`, `pypi`), and **timestamped, hash-pinned SVG badges** showing the LinkVet icon, `SAFE` status, UTC check time, and pinned commit/version.
+We are prototyping a static, SEO/AEO-friendly **Verified Safe Directory** (`/directory/`) backed by Schema.org `ItemList` and `SoftwareApplication` metadata, category tags (`mcp`, `claude-code`, `cursor`, `vs-code`, `skill`, `npm`, `pypi`), and **timestamped SVG badges** showing the LinkVet icon, `SAFE` status, UTC check time, and an immutable pin (commit SHA, or package version plus integrity digest). The sample badge uses the placeholder `sha:sample`.
 
 High-risk findings do **not** go onto a public "hall of shame." They enter a private, gated quarantine queue with hash-pinned re-scan and appeal workflows; responsible disclosure to repository owners happens only after high-confidence verification. See [docs/DIRECTORY-AND-QUARANTINE.md](docs/DIRECTORY-AND-QUARANTINE.md) for the full design note and `site/badges/linkvet-safe-sample.svg` for the sample badge wrapper.
 

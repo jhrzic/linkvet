@@ -17,16 +17,16 @@ Safe listings ship a static SVG badge wrapper (sample: `site/badges/linkvet-safe
 1. The LinkVet check mark icon
 2. Status pill (`SAFE`)
 3. Exact scan timestamp in UTC (`YYYY-MM-DD HH:MM UTC`)
-4. Pinned reference (`version` or commit `sha`)
+4. Immutable pinned reference: a commit SHA for a repository or skill, and a registry version plus integrity digest for a package. A version tag or package version alone is not enough, because those names can be moved or republished.
 
-**Why pinning is mandatory:** A repository or package that scored `0/100` today can push a malicious `postinstall` script or compromised skill instruction tomorrow. Pinning the badge to an immutable timestamp and version/commit hash ensures readers always know *which* snapshot was screened and when it was checked.
+**Why pinning is mandatory:** A repository or package that scored `0/100` today can push a malicious `postinstall` script or compromised skill instruction tomorrow. Pinning the badge to an immutable timestamp and snapshot identifier ensures readers always know *which* snapshot was screened and when it was checked. The sample badge in `site/badges/linkvet-safe-sample.svg` uses the placeholder `sha:sample`; it is not a live listing.
 
 ## 3. Quarantine & Owner Notification Policy
 
 Targets flagged as suspicious or high-risk (`BS`) must **never** be automatically published on a public "hall of shame" or blacklisted publicly without review.
 
 ### Why private/gated quarantine instead of public shaming
-- **False-positive risk:** On the held-out test set documented in `docs/ACCURACY.md`, LinkVet has a `3.1%` false-positive rate (1 in 89 scored good packages). Publishing unverified flags creates defamation, reputational harm, and abuse-vector risks (e.g., attackers gaming reports to smear competitors).
+- **False-positive risk:** On the held-out test set documented in `docs/ACCURACY.md`, LinkVet has an overall false-positive rate of `0.031` (3.1%). Package false positives on that same set are 1 in 89 scored good packages (about 1.1%). Publishing unverified flags creates defamation, reputational harm, and abuse-vector risks (e.g., attackers gaming reports to smear competitors).
 - **Responsible disclosure:** When a legitimate open-source repo is compromised (account takeover or malicious PR), giving the maintainer a private window to investigate and remediate protects users better than alerting opportunists.
 
 ### Proposed Quarantine Workflow

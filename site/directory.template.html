@@ -85,7 +85,7 @@
 __STYLE__
     <style>
       .dir-filters { margin: 22px 0 18px; }
-      .dir-filters input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
+      .dir-filters input[type="radio"] { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
       .tag-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
       .tag-pill {
         cursor: pointer; font-family: var(--mono); font-size: 12px;
@@ -122,6 +122,16 @@ __STYLE__
       #f-npm:checked ~ .tag-bar label[for="f-npm"],
       #f-pypi:checked ~ .tag-bar label[for="f-pypi"] {
         background: var(--accent); color: #16180f; border-color: var(--accent); font-weight: 600;
+      }
+      #f-all:focus-visible ~ .tag-bar label[for="f-all"],
+      #f-mcp:focus-visible ~ .tag-bar label[for="f-mcp"],
+      #f-claude-code:focus-visible ~ .tag-bar label[for="f-claude-code"],
+      #f-cursor:focus-visible ~ .tag-bar label[for="f-cursor"],
+      #f-vs-code:focus-visible ~ .tag-bar label[for="f-vs-code"],
+      #f-skill:focus-visible ~ .tag-bar label[for="f-skill"],
+      #f-npm:focus-visible ~ .tag-bar label[for="f-npm"],
+      #f-pypi:focus-visible ~ .tag-bar label[for="f-pypi"] {
+        outline: 2px solid var(--accent); outline-offset: 3px;
       }
       #f-mcp:checked ~ .dir-grid .dir-card:not([data-tags~="mcp"]),
       #f-claude-code:checked ~ .dir-grid .dir-card:not([data-tags~="claude-code"]),
@@ -166,9 +176,9 @@ __STYLE__
         <p class="eyebrow">Prototype · SEO / AEO schema preview</p>
         <h1 style="font-size:clamp(30px,4.5vw,44px)">Verified Safe Directory</h1>
         <p class="lede" style="max-width:660px">A tagged, machine-readable directory for repositories, packages, MCP servers, and AI agent skills screened by __DISPLAY__. Every badge is timestamped and pinned to a specific release or commit hash so a later change cannot inherit an old verdict.</p>
-        <p class="proto-note"><strong>Prototype notice:</strong> Entries below are illustrative records drawn from public 0/100 runs documented in <code>README.md</code> (3 December 2026), not a live certification registry. A low score is a heuristic, never a guarantee.</p>
+        <p class="proto-note"><strong>Prototype notice:</strong> Entries below are illustrative records drawn from public 0/100 runs documented in <code>README.md</code> (3 December 2026), not a live certification registry. Those runs did not record a commit SHA or package digest, so the cards are not published as pinned SAFE listings. A low score is a heuristic, never a guarantee.</p>
 
-        <div class="dir-filters">
+        <div class="dir-filters" role="radiogroup" aria-label="Filter directory by tag">
           <input type="radio" name="dir-tag" id="f-all" checked />
           <input type="radio" name="dir-tag" id="f-mcp" />
           <input type="radio" name="dir-tag" id="f-claude-code" />
@@ -178,7 +188,7 @@ __STYLE__
           <input type="radio" name="dir-tag" id="f-npm" />
           <input type="radio" name="dir-tag" id="f-pypi" />
 
-          <div class="tag-bar" role="tablist" aria-label="Filter directory by tag">
+          <div class="tag-bar">
             <label class="tag-pill" for="f-all">all</label>
             <label class="tag-pill" for="f-mcp">mcp</label>
             <label class="tag-pill" for="f-claude-code">claude-code</label>
@@ -193,37 +203,46 @@ __STYLE__
             <article class="dir-card" data-tags="npm">
               <div class="dir-card-head">
                 <strong><a href="https://github.com/vercel/next.js">vercel/next.js</a></strong>
-                <span class="dir-status">SAFE · 0/100</span>
+                <span class="dir-status">ILLUSTRATIVE · 0/100</span>
               </div>
-              <div class="dir-meta">Checked: 2026-12-03 · Engine: __NAME__ 0.1.0-beta.1</div>
+              <div class="dir-meta">Checked: 2026-12-03 · Engine: __NAME__ 0.1.0-beta.1 · Pin: not recorded</div>
               <div class="dir-tags"><span class="dir-tag">npm</span></div>
             </article>
 
             <article class="dir-card" data-tags="npm">
               <div class="dir-card-head">
                 <strong><a href="https://github.com/expressjs/express">expressjs/express</a></strong>
-                <span class="dir-status">SAFE · 0/100</span>
+                <span class="dir-status">ILLUSTRATIVE · 0/100</span>
               </div>
-              <div class="dir-meta">Checked: 2026-12-03 · Engine: __NAME__ 0.1.0-beta.1</div>
+              <div class="dir-meta">Checked: 2026-12-03 · Engine: __NAME__ 0.1.0-beta.1 · Pin: not recorded</div>
               <div class="dir-tags"><span class="dir-tag">npm</span></div>
             </article>
 
             <article class="dir-card" data-tags="npm">
               <div class="dir-card-head">
                 <strong><a href="https://github.com/sindresorhus/is">sindresorhus/is</a></strong>
-                <span class="dir-status">SAFE · 0/100</span>
+                <span class="dir-status">ILLUSTRATIVE · 0/100</span>
               </div>
-              <div class="dir-meta">Checked: 2026-12-03 · Engine: __NAME__ 0.1.0-beta.1</div>
+              <div class="dir-meta">Checked: 2026-12-03 · Engine: __NAME__ 0.1.0-beta.1 · Pin: not recorded</div>
               <div class="dir-tags"><span class="dir-tag">npm</span></div>
             </article>
 
             <article class="dir-card" data-tags="npm">
               <div class="dir-card-head">
                 <strong><a href="https://nodejs.org">nodejs.org</a></strong>
-                <span class="dir-status">SAFE · 0/100</span>
+                <span class="dir-status">ILLUSTRATIVE · 0/100</span>
               </div>
-              <div class="dir-meta">Checked: 2026-12-03 · Engine: __NAME__ 0.1.0-beta.1</div>
+              <div class="dir-meta">Checked: 2026-12-03 · Engine: __NAME__ 0.1.0-beta.1 · Pin: not recorded</div>
               <div class="dir-tags"><span class="dir-tag">npm</span></div>
+            </article>
+
+            <article class="dir-card">
+              <div class="dir-card-head">
+                <strong><a href="https://github.com">github.com</a></strong>
+                <span class="dir-status">ILLUSTRATIVE · 0/100</span>
+              </div>
+              <div class="dir-meta">Checked: 2026-12-03 · Engine: __NAME__ 0.1.0-beta.1 · Pin: not recorded</div>
+              <div class="dir-tags"><span class="dir-tag">url</span></div>
             </article>
           </div>
 

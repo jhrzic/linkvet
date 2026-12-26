@@ -173,7 +173,7 @@
       .no li::marker { content: "✕  "; color: var(--bad); }
       /* Pure CSS tabs for strict CSP compatibility (no JS required) */
       .install-tabs { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; margin-top: 20px; }
-      .install-tabs input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
+      .install-tabs input[type="radio"] { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
       .tab-bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; border-bottom: 1px solid var(--line); background: #111511; }
       .tab-label { cursor: pointer; font-size: 13px; font-weight: 500; color: var(--muted); padding: 6px 12px; border-radius: 8px; }
       .tab-label:hover { color: var(--ink); background: rgba(255,255,255,0.05); }
@@ -184,6 +184,13 @@
       #tab-vscode:checked ~ .tab-bar label[for="tab-vscode"],
       #tab-mcp:checked ~ .tab-bar label[for="tab-mcp"] {
         background: var(--accent); color: var(--accent-ink); font-weight: 600;
+      }
+      #tab-cli:focus-visible ~ .tab-bar label[for="tab-cli"],
+      #tab-claude:focus-visible ~ .tab-bar label[for="tab-claude"],
+      #tab-cursor:focus-visible ~ .tab-bar label[for="tab-cursor"],
+      #tab-vscode:focus-visible ~ .tab-bar label[for="tab-vscode"],
+      #tab-mcp:focus-visible ~ .tab-bar label[for="tab-mcp"] {
+        outline: 2px solid var(--accent); outline-offset: 3px;
       }
       #tab-cli:checked ~ .panel-cli,
       #tab-claude:checked ~ .panel-claude,
@@ -289,13 +296,13 @@
 <span class="acc">__NAME__ status: HIGH_RISK</span>
 <span class="dim"># exit 2: Claude Code treats this as a block</span></pre>
           </div>
-          <figcaption>Real output from <code>__NAME__ hook</code> 0.2.0-beta.1, 9 December 2026 (abridged). Full transcript: <a href="__REPO__/blob/main/docs/examples/hook-crossenv.txt">hook-crossenv.txt</a>.</figcaption>
+          <figcaption>Real <code>__NAME__ hook</code> 0.2.0-beta.1 output from 9 December 2026, using a hand-written PreToolUse-shaped payload (not captured from a Claude Code session; abridged). Full transcript: <a href="__REPO__/blob/main/docs/examples/hook-crossenv.txt">hook-crossenv.txt</a>.</figcaption>
         </figure>
       </div>
 
       <div class="stats">
         <div class="stat"><strong>93.7%</strong><span>Precision on held-out test set</span></div>
-        <div class="stat"><strong class="ok">3.1%</strong><span>False-positive rate (1 / 89 pkgs)</span></div>
+        <div class="stat"><strong class="ok">3.1%</strong><span>Overall false-positive rate on the held-out test set</span></div>
         <div class="stat"><strong class="acc">17</strong><span>Community YAML detection rules</span></div>
         <div class="stat"><strong>0</strong><span>Targets cloned or executed</span></div>
       </div>
@@ -382,13 +389,13 @@
       <section id="install">
         <p class="eyebrow">Quick Start</p>
         <h2>Install in under 60 seconds</h2>
-        <div class="install-tabs">
+        <div class="install-tabs" role="radiogroup" aria-label="Install methods">
           <input type="radio" name="install-tab" id="tab-cli" checked />
           <input type="radio" name="install-tab" id="tab-claude" />
           <input type="radio" name="install-tab" id="tab-cursor" />
           <input type="radio" name="install-tab" id="tab-vscode" />
           <input type="radio" name="install-tab" id="tab-mcp" />
-          <div class="tab-bar" role="tablist" aria-label="Install methods">
+          <div class="tab-bar">
             <label class="tab-label" for="tab-cli">CLI (npx)</label>
             <label class="tab-label" for="tab-claude">Claude Code</label>
             <label class="tab-label" for="tab-cursor">Cursor Hook</label>
@@ -519,7 +526,7 @@ claude plugin install __NAME__@__NAME__</code></pre>
           <ul class="list">
             <li><strong>Hooks can fail open.</strong> If Node.js is missing, or the hook times out, Claude Code runs the command. Strict mode blocks Bash when Node is missing, but a hook killed mid-check still lets the command run.</li>
             <li><strong>It is not a full shell parser.</strong> Wrappers, subshells, encoded scripts and package managers it does not query (such as <code>brew</code> or <code>cargo</code>) are not assessed. Advisory mode asks you; strict mode blocks them as not assessed.</li>
-            <li><strong>It reads metadata, not code.</strong> A new malicious package with a clean name and history can score low. Held-out recall is 0.438 (0.30 excluding 404s and security placeholders).</li>
+            <li><strong>It reads metadata, not code.</strong> A new malicious package with a clean name and history can score low. Held-out recall is 0.438. Substantive recall, excluding “not in the registry” and security placeholders, is 0.254 overall and 0.298 for packages.</li>
             <li><strong>Upstream outages matter.</strong> GitHub and registry rate limits or failures produce <code>SCAN_FAILED</code>. Advisory mode warns; strict mode blocks.</li>
           </ul>
           <p class="fine" style="margin-top:12px">Full list: <a href="__REPO__/blob/main/docs/claude-integration/SECURITY-LIMITATIONS.md">SECURITY-LIMITATIONS.md</a>.</p>

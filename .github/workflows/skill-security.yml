@@ -6,12 +6,16 @@ on:
     paths:
       - "plugins/linkvet/skills/**"
       - ".github/workflows/skill-security.yml"
+      - ".github/requirements-skillspector.txt"
+      - ".github/requirements-skillevaluator.txt"
       - ".skillspector-baseline.example.yaml"
       - "examples/skill-security-config.yaml"
   pull_request:
     paths:
       - "plugins/linkvet/skills/**"
       - ".github/workflows/skill-security.yml"
+      - ".github/requirements-skillspector.txt"
+      - ".github/requirements-skillevaluator.txt"
       - ".skillspector-baseline.example.yaml"
       - "examples/skill-security-config.yaml"
   schedule:
@@ -36,8 +40,10 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install SkillSpector
-        run: python -m pip install --upgrade skillspector
+        run: python -m pip install --require-hashes -r .github/requirements-skillspector.txt
       - name: Run static scan on bundled skills
+        # --no-llm skips model calls. SC4 can still query api.osv.dev unless
+        # SKILLSPECTOR_OSV_DB_PATH points at an offline snapshot.
         run: |
           mkdir -p reports
           skillspector scan plugins/linkvet/skills/ \
@@ -48,10 +54,23 @@ jobs:
             --report json=reports/skillspector.json \
             --report markdown=reports/skillspector.md
       - name: Keep a single SARIF run for GitHub Code Scanning
+        if: always() && hashFiles('reports/skillspector.sarif') != ''
         run: |
           python - <<'PY'
           import json
           from pathlib import Path
+
+          def remap_artifact_indices(node, offset):
+              if isinstance(node, dict):
+                  artifact = node.get("artifactLocation")
+                  if isinstance(artifact, dict) and isinstance(artifact.get("index"), int):
+                      artifact["index"] += offset
+                  for value in node.values():
+                      remap_artifact_indices(value, offset)
+              elif isinstance(node, list):
+                  for item in node:
+                      remap_artifact_indices(item, offset)
+
           path = Path("reports/skillspector.sarif")
           data = json.loads(path.read_text())
           runs = data.get("runs") or []
@@ -59,12 +78,21 @@ jobs:
               merged = runs[0]
               results = list(merged.get("results") or [])
               artifacts = list(merged.get("artifacts") or [])
+              uri_bases = dict(merged.get("originalUriBaseIds") or {})
               for run in runs[1:]:
-                  results.extend(run.get("results") or [])
-                  artifacts.extend(run.get("artifacts") or [])
+                  offset = len(artifacts)
+                  extra_results = json.loads(json.dumps(run.get("results") or []))
+                  extra_artifacts = list(run.get("artifacts") or [])
+                  remap_artifact_indices(extra_results, offset)
+                  results.extend(extra_results)
+                  artifacts.extend(extra_artifacts)
+                  for key, value in (run.get("originalUriBaseIds") or {}).items():
+                      uri_bases.setdefault(key, value)
               merged["results"] = results
               if artifacts:
                   merged["artifacts"] = artifacts
+              if uri_bases:
+                  merged["originalUriBaseIds"] = uri_bases
               data["runs"] = [merged]
               path.write_text(json.dumps(data))
           PY
@@ -101,7 +129,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install SkillEvaluator
-        run: python -m pip install --upgrade skillevaluator
+        run: python -m pip install --require-hashes -r .github/requirements-skillevaluator.txt
       - name: Run keyless Tier 1 validation
         run: |
           mkdir -p reports
