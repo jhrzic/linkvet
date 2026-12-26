@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, "dist");
 const port = Number(process.env.PORT || 44731);
-const types = { ".html": "text/html; charset=utf-8", ".png": "image/png", ".css": "text/css", ".gif": "image/gif" };
+const types = { ".html": "text/html; charset=utf-8", ".png": "image/png", ".css": "text/css", ".gif": "image/gif", ".svg": "image/svg+xml" };
 
 createServer((req, res) => {
   const url = new URL(req.url || "/", "http://127.0.0.1");

@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <title>Verified Safe Directory — __DISPLAY__ (Prototype)</title>
+    <meta name="description" content="Prototype directory of timestamped, hash-pinned repositories, packages, MCP servers, and agent skills screened by __DISPLAY__." />
+    <link rel="canonical" href="__SITE__/directory/" />
+    <link rel="icon" href="__BASE__favicon.svg" type="image/svg+xml" />
+    <meta name="theme-color" content="#090b09" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "ItemList",
+        "name": "__DISPLAY__ Verified Safe Directory (Prototype)",
+        "description": "Timestamped, hash-pinned repositories, packages, MCP servers, and AI agent skills screened by __DISPLAY__. Scores are heuristics, not a guarantee.",
+        "url": "__SITE__/directory/",
+        "numberOfItems": 5,
+        "itemListElement": [
+          {
+            "@type": "ListItem",
+            "position": 1,
+            "item": {
+              "@type": "SoftwareApplication",
+              "name": "vercel/next.js",
+              "applicationCategory": "DeveloperApplication",
+              "url": "https://github.com/vercel/next.js",
+              "keywords": "github, npm, mcp",
+              "dateModified": "2026-12-03"
+            }
+          },
+          {
+            "@type": "ListItem",
+            "position": 2,
+            "item": {
+              "@type": "SoftwareApplication",
+              "name": "expressjs/express",
+              "applicationCategory": "DeveloperApplication",
+              "url": "https://github.com/expressjs/express",
+              "keywords": "github, npm",
+              "dateModified": "2026-12-03"
+            }
+          },
+          {
+            "@type": "ListItem",
+            "position": 3,
+            "item": {
+              "@type": "SoftwareApplication",
+              "name": "sindresorhus/is",
+              "applicationCategory": "DeveloperApplication",
+              "url": "https://github.com/sindresorhus/is",
+              "keywords": "github, npm",
+              "dateModified": "2026-12-03"
+            }
+          },
+          {
+            "@type": "ListItem",
+            "position": 4,
+            "item": {
+              "@type": "SoftwareApplication",
+              "name": "nodejs.org",
+              "applicationCategory": "DeveloperApplication",
+              "url": "https://nodejs.org",
+              "keywords": "runtime, npm",
+              "dateModified": "2026-12-03"
+            }
+          },
+          {
+            "@type": "ListItem",
+            "position": 5,
+            "item": {
+              "@type": "SoftwareApplication",
+              "name": "github.com",
+              "applicationCategory": "DeveloperApplication",
+              "url": "https://github.com",
+              "keywords": "github, claude-code, cursor, vs-code",
+              "dateModified": "2026-12-03"
+            }
+          }
+        ]
+      }
+    </script>
+__STYLE__
+    <style>
+      .dir-filters { margin: 22px 0 18px; }
+      .dir-filters input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
+      .tag-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+      .tag-pill {
+        cursor: pointer; font-family: var(--mono); font-size: 12px;
+        color: var(--muted); border: 1px solid var(--line);
+        background: var(--panel); padding: 6px 12px; border-radius: 999px;
+      }
+      .tag-pill:hover { color: var(--ink); border-color: var(--accent); }
+      .dir-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+      .dir-card {
+        background: var(--panel); border: 1px solid var(--line);
+        border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px;
+      }
+      .dir-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+      .dir-card-head strong { font-family: var(--mono); font-size: 14px; }
+      .dir-status {
+        font-family: var(--mono); font-size: 11px; color: var(--ok);
+        border: 1px solid rgba(182, 242, 162, 0.35); background: rgba(182, 242, 162, 0.08);
+        padding: 2px 8px; border-radius: 999px; white-space: nowrap;
+      }
+      .dir-meta { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+      .dir-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+      .dir-tag {
+        font-family: var(--mono); font-size: 11px; color: var(--muted);
+        border: 1px solid var(--line); padding: 2px 8px; border-radius: 999px;
+      }
+      .dir-empty { display: none; padding: 18px; border: 1px dashed var(--line); border-radius: 12px; color: var(--muted); font-size: 14px; }
+      /* Pure-CSS tag filtering (zero JS, strict CSP safe) */
+      #f-all:checked ~ .tag-bar label[for="f-all"],
+      #f-mcp:checked ~ .tag-bar label[for="f-mcp"],
+      #f-claude-code:checked ~ .tag-bar label[for="f-claude-code"],
+      #f-cursor:checked ~ .tag-bar label[for="f-cursor"],
+      #f-vs-code:checked ~ .tag-bar label[for="f-vs-code"],
+      #f-skill:checked ~ .tag-bar label[for="f-skill"],
+      #f-npm:checked ~ .tag-bar label[for="f-npm"],
+      #f-pypi:checked ~ .tag-bar label[for="f-pypi"] {
+        background: var(--accent); color: #16180f; border-color: var(--accent); font-weight: 600;
+      }
+      #f-mcp:checked ~ .dir-grid .dir-card:not([data-tags~="mcp"]),
+      #f-claude-code:checked ~ .dir-grid .dir-card:not([data-tags~="claude-code"]),
+      #f-cursor:checked ~ .dir-grid .dir-card:not([data-tags~="cursor"]),
+      #f-vs-code:checked ~ .dir-grid .dir-card:not([data-tags~="vs-code"]),
+      #f-skill:checked ~ .dir-grid .dir-card:not([data-tags~="skill"]),
+      #f-npm:checked ~ .dir-grid .dir-card:not([data-tags~="npm"]),
+      #f-pypi:checked ~ .dir-grid .dir-card:not([data-tags~="pypi"]) { display: none; }
+      #f-mcp:checked ~ .empty-mcp,
+      #f-claude-code:checked ~ .empty-claude-code,
+      #f-cursor:checked ~ .empty-cursor,
+      #f-vs-code:checked ~ .empty-vs-code,
+      #f-skill:checked ~ .empty-skill,
+      #f-pypi:checked ~ .empty-pypi { display: block; margin-top: 12px; }
+      .callout { border-left: 3px solid var(--warn); padding: 4px 0 4px 16px; margin: 0 0 16px; }
+      .badge-preview { display: inline-block; max-width: 100%; height: auto; margin: 10px 0 12px; }
+      .proto-note {
+        border-left: 3px solid var(--warn); padding: 6px 0 6px 14px;
+        margin: 14px 0 0; color: var(--muted); font-size: 14px;
+      }
+      @media (max-width: 720px) { .dir-grid { grid-template-columns: 1fr; } }
+    </style>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header>
+      <a class="mark" href="__BASE__">
+        <span class="mark-icon" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 64 64" fill="none"><path d="M16 33l10 10 22-24" stroke="#dfff4f" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <span>__DISPLAY__<span class="dot">.</span></span>
+      </a>
+      <nav aria-label="Main">
+        <a href="__BASE__">Home</a>
+        <a href="__BASE__directory/">Directory (Prototype)</a>
+        <a href="__REPO__/blob/main/docs/DIRECTORY-AND-QUARANTINE.md">Spec</a>
+        <a href="__REPO__">GitHub</a>
+      </nav>
+    </header>
+    <main id="main">
+      <section style="padding-top:28px;border-top:0;margin-top:0">
+        <p class="eyebrow">Prototype · SEO / AEO schema preview</p>
+        <h1 style="font-size:clamp(30px,4.5vw,44px)">Verified Safe Directory</h1>
+        <p class="lede" style="max-width:660px">A tagged, machine-readable directory for repositories, packages, MCP servers, and AI agent skills screened by __DISPLAY__. Every badge is timestamped and pinned to a specific release or commit hash so a later change cannot inherit an old verdict.</p>
+        <p class="proto-note"><strong>Prototype notice:</strong> Entries below are illustrative records drawn from public 0/100 runs documented in <code>README.md</code> (3 December 2026), not a live certification registry. A low score is a heuristic, never a guarantee.</p>
+
+        <div class="dir-filters">
+          <input type="radio" name="dir-tag" id="f-all" checked />
+          <input type="radio" name="dir-tag" id="f-mcp" />
+          <input type="radio" name="dir-tag" id="f-claude-code" />
+          <input type="radio" name="dir-tag" id="f-cursor" />
+          <input type="radio" name="dir-tag" id="f-vs-code" />
+          <input type="radio" name="dir-tag" id="f-skill" />
+          <input type="radio" name="dir-tag" id="f-npm" />
+          <input type="radio" name="dir-tag" id="f-pypi" />
+
+          <div class="tag-bar" role="tablist" aria-label="Filter directory by tag">
+            <label class="tag-pill" for="f-all">all</label>
+            <label class="tag-pill" for="f-mcp">mcp</label>
+            <label class="tag-pill" for="f-claude-code">claude-code</label>
+            <label class="tag-pill" for="f-cursor">cursor</label>
+            <label class="tag-pill" for="f-vs-code">vs-code</label>
+            <label class="tag-pill" for="f-skill">skill</label>
+            <label class="tag-pill" for="f-npm">npm</label>
+            <label class="tag-pill" for="f-pypi">pypi</label>
+          </div>
+
+          <div class="dir-grid">
+            <article class="dir-card" data-tags="npm">
+              <div class="dir-card-head">
+                <strong><a href="https://github.com/vercel/next.js">vercel/next.js</a></strong>
+                <span class="dir-status">SAFE · 0/100</span>
+              </div>
+              <div class="dir-meta">Checked: 2026-12-03 · Engine: __NAME__ 0.1.0-beta.1</div>
+              <div class="dir-tags"><span class="dir-tag">npm</span></div>
+            </article>
+
+            <article class="dir-card" data-tags="npm">
+              <div class="dir-card-head">
+                <strong><a href="https://github.com/expressjs/express">expressjs/express</a></strong>
+                <span class="dir-status">SAFE · 0/100</span>
+              </div>
+              <div class="dir-meta">Checked: 2026-12-03 · Engine: __NAME__ 0.1.0-beta.1</div>
+              <div class="dir-tags"><span class="dir-tag">npm</span></div>
+            </article>
+
+            <article class="dir-card" data-tags="npm">
+              <div class="dir-card-head">
+                <strong><a href="https://github.com/sindresorhus/is">sindresorhus/is</a></strong>
+                <span class="dir-status">SAFE · 0/100</span>
+              </div>
+              <div class="dir-meta">Checked: 2026-12-03 · Engine: __NAME__ 0.1.0-beta.1</div>
+              <div class="dir-tags"><span class="dir-tag">npm</span></div>
+            </article>
+
+            <article class="dir-card" data-tags="npm">
+              <div class="dir-card-head">
+                <strong><a href="https://nodejs.org">nodejs.org</a></strong>
+                <span class="dir-status">SAFE · 0/100</span>
+              </div>
+              <div class="dir-meta">Checked: 2026-12-03 · Engine: __NAME__ 0.1.0-beta.1</div>
+              <div class="dir-tags"><span class="dir-tag">npm</span></div>
+            </article>
+          </div>
+
+          <p class="dir-empty empty-mcp">No prototype entries tagged <code>mcp</code> yet. Submit a repo or MCP server once the directory intake pipeline ships.</p>
+          <p class="dir-empty empty-claude-code">No prototype entries tagged <code>claude-code</code> yet.</p>
+          <p class="dir-empty empty-cursor">No prototype entries tagged <code>cursor</code> yet.</p>
+          <p class="dir-empty empty-vs-code">No prototype entries tagged <code>vs-code</code> yet.</p>
+          <p class="dir-empty empty-skill">No prototype entries tagged <code>skill</code> yet. Planned SkillSpector &amp; SkillEvaluator integration will populate this tag.</p>
+          <p class="dir-empty empty-pypi">No prototype entries tagged <code>pypi</code> yet.</p>
+        </div>
+      </section>
+
+      <section>
+        <h2>Timestamped SVG badge wrapper</h2>
+        <p class="muted">A verified listing exposes a static SVG badge pinned to the exact scan timestamp and commit/version hash. Badges never imply permanent safety for future commits.</p>
+        <img class="badge-preview" src="__BASE__badges/linkvet-safe-sample.svg" width="380" height="40" alt="Sample LinkVet SAFE badge showing timestamp 2026-12-03 14:22 UTC and pinned version" />
+        <pre><code>[![LinkVet SAFE](__SITE__/badges/linkvet-safe-sample.svg)](__SITE__/directory/)</code></pre>
+      </section>
+
+      <section>
+        <h2>Quarantine &amp; owner notification</h2>
+        <p class="callout">High-risk findings do <strong>not</strong> go onto a public "hall of shame." They enter a private, gated quarantine queue pending verification, hash-pinned re-scan, or maintainer appeal.</p>
+        <p class="muted">Responsible disclosure notifications to repository owners are reserved for high-confidence, manually reviewed findings — never sent automatically from raw heuristic scores. Read the full design note in <a href="__REPO__/blob/main/docs/DIRECTORY-AND-QUARANTINE.md">docs/DIRECTORY-AND-QUARANTINE.md</a>.</p>
+      </section>
+    </main>
+    <footer>
+      <p>© 2026 Synthos, Inc. All rights reserved. Linkvet™ is a product of Synthos, Inc.</p>
+      <p>The source code is available under the <a href="__REPO__/blob/main/LICENSE">MIT license</a>. <a href="__BASE__privacy/">Privacy</a></p>
+      <p>Scores are heuristics, not a guarantee and not legal advice.</p>
+    </footer>
+  </body>
+</html>

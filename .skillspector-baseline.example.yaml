@@ -1,0 +1,21 @@
+# Example SkillSpector baseline for LinkVet bundled skills.
+# Copy to a trusted location outside the scanned skill directory when passing
+# `--baseline` or SkillEvaluator's `--skillspector-baseline`.
+#
+# Rules use case-insensitive globs. Keep rules narrow (at least 2 literal
+# alphanumeric chars in `id`, or 4 in `path` / `message` / `detector_message`).
+# Broad wildcards such as `id: "*"` are rejected by SkillEvaluator.
+
+version: 2
+
+rules: []
+  # Example (remove comment and adjust after manual review):
+  # - id: "EA1"
+  #   path: "SKILL.md"
+  #   message: "*check_link*"
+  #   reason: "Reviewed: inspect skill delegates all target checks to LinkVet's read-only check_link MCP tool."
+
+# Fingerprint suppressions bind to exact file content and scanner version.
+# Regenerate with:
+#   skillspector baseline plugins/linkvet/skills/inspect --no-llm --reason "Reviewed: <rationale>" -o .skillspector-baseline.yaml
+fingerprints: []

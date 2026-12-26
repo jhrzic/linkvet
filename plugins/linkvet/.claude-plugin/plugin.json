@@ -13,6 +13,8 @@
   "documentationUrl": "https://github.com/jhrzic/linkvet/tree/main/plugins/linkvet#readme",
   "supportUrl": "https://github.com/jhrzic/linkvet/issues",
   "license": "MIT",
+  "icon": "./.claude-plugin/icon.png",
+  "privacyPolicyUrl": "https://linkvet.xyz/privacy/",
   "keywords": [
     "security",
     "supply-chain",
