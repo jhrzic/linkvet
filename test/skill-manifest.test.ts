@@ -30,6 +30,7 @@ describe("SkillEvaluator Tier 1 alignment", () => {
 
     expect(fm.alwaysApply).toBeUndefined();
     expect(fm.globs).toBeUndefined();
+    expect(String(fm["argument-hint"] ?? "")).not.toMatch(/[<>]/);
     expect(raw.split(/\r?\n/).length).toBeLessThanOrEqual(500);
   });
 

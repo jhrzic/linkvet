@@ -47,6 +47,27 @@ jobs:
             --output reports/skillspector.sarif \
             --report json=reports/skillspector.json \
             --report markdown=reports/skillspector.md
+      - name: Keep a single SARIF run for GitHub Code Scanning
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          path = Path("reports/skillspector.sarif")
+          data = json.loads(path.read_text())
+          runs = data.get("runs") or []
+          if len(runs) > 1:
+              merged = runs[0]
+              results = list(merged.get("results") or [])
+              artifacts = list(merged.get("artifacts") or [])
+              for run in runs[1:]:
+                  results.extend(run.get("results") or [])
+                  artifacts.extend(run.get("artifacts") or [])
+              merged["results"] = results
+              if artifacts:
+                  merged["artifacts"] = artifacts
+              data["runs"] = [merged]
+              path.write_text(json.dumps(data))
+          PY
       - name: Append summary
         if: always()
         run: |
