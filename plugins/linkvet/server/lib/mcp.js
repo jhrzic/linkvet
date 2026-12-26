@@ -11,7 +11,7 @@ export function createMcpServer(deps = {}) {
         title: "Check a link",
         description: "Check a URL, GitHub repository, npm or PyPI package, or install command. Returns a 0-100 risk score, a legit / suspicious / BS verdict, and evidence. Does not execute, install, or clone the target.",
         inputSchema: {
-            link: z.string().min(1).describe("URL, GitHub repo, npm/pip install command, or curl | bash command"),
+            link: z.string().min(1).max(20_000).describe("URL, GitHub repo, npm/pip install command, or curl | bash command"),
         },
     }, async ({ link }) => {
         try {

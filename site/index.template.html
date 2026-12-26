@@ -9,7 +9,7 @@
     <meta name="description" content="__DISPLAY__ checks a GitHub repo, npm or PyPI package, install command or URL before you or your coding agent clone or install it. Plain-English verdict with evidence. Open source, MIT." />
     <link rel="canonical" href="__SITE__/" />
     <link rel="icon" href="__BASE__favicon.svg" type="image/svg+xml" />
-    <meta name="theme-color" content="#12140f" />
+    <meta name="theme-color" content="#090b09" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="__DISPLAY__" />
     <meta property="og:title" content="__DISPLAY__ — check the link before your agent installs it" />
@@ -38,88 +38,197 @@
       }
     </script>
     <style>
-      :root { color-scheme: dark; --bg: #12140f; --panel: #0c0e0a; --ink: #f4f1e6; --muted: #b7b2a3; --line: #2a2e24; --accent: #e2ff57; --bad: #ff8d7a; --warn: #ffd27a; --ok: #b6f2a2;
+      :root {
+        color-scheme: dark;
+        --bg: #090b09;
+        --panel: #0f130f;
+        --panel-2: #141914;
+        --ink: #f4f3ec;
+        --muted: #a8afa4;
+        --dim: #737b6f;
+        --line: #232a22;
+        --line-hi: #344033;
+        --accent: #dfff4f;
+        --accent-ink: #10140a;
+        --bad: #ff6b6b;
+        --warn: #fbbf24;
+        --ok: #5be49b;
         --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-        --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+        --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      }
       * { box-sizing: border-box; }
       html { scroll-behavior: smooth; }
       @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
-      body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 17px; line-height: 1.55; }
+      body {
+        margin: 0;
+        background-color: var(--bg);
+        background-image:
+          radial-gradient(65% 420px at 50% 0%, rgba(223, 255, 79, 0.08) 0%, rgba(223, 255, 79, 0) 72%),
+          linear-gradient(to right, rgba(255, 255, 255, 0.024) 1px, transparent 1px),
+          linear-gradient(to bottom, rgba(255, 255, 255, 0.024) 1px, transparent 1px);
+        background-size: 100% 100%, 48px 48px, 48px 48px;
+        background-repeat: no-repeat, repeat, repeat;
+        color: var(--ink);
+        font-family: var(--sans);
+        font-size: 16px;
+        line-height: 1.55;
+        -webkit-font-smoothing: antialiased;
+      }
       a { color: inherit; text-underline-offset: 3px; }
-      a:focus-visible, .button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+      a:focus-visible, .button:focus-visible, summary:focus-visible, .tab-label:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
       .skip { position: absolute; left: -999px; }
-      .skip:focus { left: 16px; top: 12px; background: var(--accent); color: #16180f; padding: 6px 10px; border-radius: 8px; }
-      header, main, footer { width: min(1040px, calc(100% - 32px)); margin: 0 auto; }
-      header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 22px 0; }
-      .mark { font-weight: 650; letter-spacing: -0.03em; text-decoration: none; font-size: 19px; }
-      .mark span { color: var(--accent); }
-      nav { display: flex; flex-wrap: wrap; gap: 6px 18px; }
-      nav a { color: var(--muted); text-decoration: none; font-size: 15px; }
+      .skip:focus { left: 16px; top: 12px; background: var(--accent); color: var(--accent-ink); padding: 6px 10px; border-radius: 8px; z-index: 50; }
+      header, main, footer { width: min(1100px, calc(100% - 32px)); margin: 0 auto; }
+      header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 16px;
+        padding: 18px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .mark { display: inline-flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: -0.03em; text-decoration: none; font-size: 18px; }
+      .mark-icon {
+        width: 28px; height: 28px; border-radius: 8px;
+        border: 1px solid var(--line-hi); background: var(--panel-2);
+        display: inline-flex; align-items: center; justify-content: center;
+      }
+      .mark span.dot { color: var(--accent); }
+      nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
+      nav a { color: var(--muted); text-decoration: none; font-size: 14px; transition: color 0.15s ease; }
       nav a:hover { color: var(--ink); }
-      .hero { padding: 36px 0 12px; display: grid; grid-template-columns: 1.05fr 1fr; gap: 36px; align-items: center; }
-      .hero > *, .two > *, .tabs > *, .grid > *, .links > * { min-width: 0; }
-      .eyebrow { color: var(--accent); font-family: var(--mono); font-size: 13px; margin: 0 0 14px; letter-spacing: 0.02em; }
-      h1 { font-size: clamp(38px, 6vw, 62px); line-height: 1.0; letter-spacing: -0.045em; margin: 0 0 18px; font-weight: 650; text-wrap: balance; }
-      h2 { font-size: clamp(24px, 3.2vw, 30px); letter-spacing: -0.03em; margin: 0 0 12px; line-height: 1.15; }
-      h3 { margin: 0 0 8px; font-size: 18px; }
-      .lede { font-size: 19px; margin: 0 0 20px; color: #e5e1d4; }
+      .nav-cta { background: var(--accent); color: var(--accent-ink); font-weight: 600; padding: 6px 14px; border-radius: 999px; }
+      .nav-cta:hover { color: var(--accent-ink); filter: brightness(1.06); }
+      .hero { padding: 48px 0 24px; display: grid; grid-template-columns: 1.08fr 1fr; gap: 40px; align-items: center; }
+      .hero > *, .two > *, .tabs > *, .grid > *, .links > *, .flow > *, .stats > * { min-width: 0; }
+      .badge {
+        display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px;
+        font-family: var(--mono); font-size: 12px; color: var(--muted);
+        border: 1px solid var(--line-hi); background: var(--panel-2);
+        padding: 5px 12px; border-radius: 999px; margin-bottom: 18px;
+      }
+      .badge i { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); display: inline-block; }
+      .badge .ver { color: var(--ink); }
+      .badge .ok { color: var(--ok); }
+      h1 { font-size: clamp(38px, 5.4vw, 60px); line-height: 1.04; letter-spacing: -0.04em; margin: 0 0 18px; font-weight: 700; text-wrap: balance; }
+      h1 .acc { color: var(--accent); }
+      h2 { font-size: clamp(24px, 3vw, 32px); letter-spacing: -0.03em; margin: 0 0 10px; line-height: 1.15; }
+      h3 { margin: 0 0 8px; font-size: 16px; }
+      .eyebrow { color: var(--accent); font-family: var(--mono); font-size: 12px; text-transform: uppercase; letter-spacing: 0.1em; margin: 0 0 8px; }
+      .lede { font-size: 17px; margin: 0 0 22px; color: var(--muted); max-width: 540px; }
       .muted, .fine, figcaption, footer { color: var(--muted); }
-      .fine { font-size: 14px; }
-      .cmd, pre { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; overflow: auto; font-family: var(--mono); font-size: 14px; margin: 0 0 12px; }
-      .cmd { white-space: pre-wrap; word-break: break-word; }
-      .cmd .p { color: var(--muted); user-select: none; }
-      .ctas { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0 10px; }
-      .button { display: inline-flex; align-items: center; gap: 8px; background: var(--accent); color: #16180f; text-decoration: none; font-weight: 600; padding: 10px 16px; border-radius: 999px; }
-      .button.quiet { background: transparent; color: var(--ink); border: 1px solid #454b3b; }
+      .fine { font-size: 13px; color: var(--dim); }
+      .cmd, pre {
+        background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+        padding: 13px 16px; overflow: auto; font-family: var(--mono); font-size: 13px; margin: 0 0 12px;
+      }
+      .cmd { white-space: pre-wrap; word-break: break-word; border-color: var(--line-hi); max-width: 480px; }
+      .cmd .p { color: var(--dim); user-select: none; }
+      .ctas { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0 12px; }
+      .button {
+        display: inline-flex; align-items: center; gap: 8px;
+        background: var(--accent); color: var(--accent-ink); text-decoration: none;
+        font-weight: 600; font-size: 14px; padding: 10px 18px; border-radius: 999px;
+      }
+      .button.quiet { background: rgba(255,255,255,0.03); color: var(--ink); border: 1px solid var(--line-hi); font-weight: 500; }
       .button.quiet:hover { border-color: var(--muted); }
-      .term { background: #0c100e; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; margin: 0 0 8px; box-shadow: 0 18px 50px rgba(0,0,0,0.35); }
-      .term-bar { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; background: #1c221e; color: #c6cec6; font-family: var(--mono); font-size: 12px; }
-      .term-bar i { width: 11px; height: 11px; border-radius: 50%; display: block; flex: none; }
-      .term-bar i:nth-child(1) { background: #ff5f56; } .term-bar i:nth-child(2) { background: #ffbd2e; } .term-bar i:nth-child(3) { background: #27c93f; }
-      .term-bar em { margin-left: 8px; font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .term pre { margin: 0; border: 0; border-radius: 0; background: transparent; padding: 16px 18px 18px; white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.55; }
-      .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); } .dim { color: #8a948c; } .acc { color: var(--accent); }
-      figcaption { font-size: 14px; margin: 4px 0 0; }
-      section { padding: 52px 0 8px; }
-      .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
-      .two { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
-      article { border-top: 1px solid var(--line); padding-top: 14px; }
-      article p, section > p, .two p { margin: 0 0 12px; color: var(--muted); }
-      ul.list { margin: 0; padding-left: 20px; color: var(--muted); }
+      .term { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; margin: 0 0 8px; box-shadow: 0 22px 55px rgba(0,0,0,0.45); }
+      .term-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 40px; padding: 0 14px; background: var(--panel-2); border-bottom: 1px solid var(--line); font-family: var(--mono); font-size: 11px; color: var(--muted); }
+      .dots { display: flex; align-items: center; gap: 7px; min-width: 0; }
+      .dots i { width: 10px; height: 10px; border-radius: 50%; display: block; flex: none; }
+      .dots i:nth-child(1) { background: #ff5f56; } .dots i:nth-child(2) { background: #ffbd2e; } .dots i:nth-child(3) { background: #27c93f; }
+      .dots em { margin-left: 6px; font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .term-pill { border: 1px solid rgba(255,107,107,0.4); background: rgba(255,107,107,0.1); color: var(--bad); padding: 2px 8px; border-radius: 999px; flex: none; }
+      .term-score { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: #0b0e0b; border-bottom: 1px solid var(--line); font-family: var(--mono); font-size: 12px; }
+      .term-score strong { font-size: 17px; color: var(--bad); }
+      .bar { flex: 1; height: 7px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
+      .bar span { display: block; width: 75%; height: 100%; background: var(--bad); border-radius: 999px; }
+      .term pre { margin: 0; border: 0; border-radius: 0; background: transparent; padding: 16px; white-space: pre-wrap; word-break: break-word; font-size: 12.5px; line-height: 1.55; }
+      .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); } .dim { color: var(--dim); } .acc { color: var(--accent); }
+      figcaption { font-size: 12.5px; margin: 6px 0 0; color: var(--dim); }
+      .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 28px; }
+      .stat { background: rgba(20, 25, 20, 0.65); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+      .stat strong { display: block; font-family: var(--mono); font-size: 24px; line-height: 1.1; }
+      .stat span { font-size: 12.5px; color: var(--muted); }
+      section { padding: 52px 0 8px; border-top: 1px solid var(--line); margin-top: 44px; }
+      .flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 22px; }
+      .flow-step { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+      .flow-step.hi { border-color: rgba(223,255,79,0.35); background: #12170e; }
+      .flow-step small { display: block; font-family: var(--mono); font-size: 11px; color: var(--dim); margin-bottom: 6px; }
+      .flow-step.hi small { color: var(--accent); }
+      .flow-step p { margin: 0; font-size: 13.5px; color: var(--muted); }
+      .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 20px; }
+      .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 20px; }
+      .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+      .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+      .card p { color: var(--muted); margin: 0 0 10px; font-size: 14px; }
+      .card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+      .chip { font-family: var(--mono); font-size: 10.5px; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,0.06); color: var(--muted); }
+      .chip.ok { background: rgba(91,228,155,0.12); color: var(--ok); }
+      .chip.acc { background: rgba(223,255,79,0.12); color: var(--accent); }
+      ul.list { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14px; }
       ul.list li { margin: 0 0 8px; }
       ul.list strong { color: var(--ink); font-weight: 600; }
       .yes li::marker { content: "✓  "; color: var(--ok); }
       .no li::marker { content: "✕  "; color: var(--bad); }
-      .bands { list-style: none; padding: 0; margin: 0 0 14px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
-      .bands li { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; }
-      .bands strong { font-family: var(--mono); font-size: 14px; }
-      .bands span { font-size: 15px; line-height: 1.35; }
-      .tabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
-      .card { border: 1px solid var(--line); border-radius: 14px; padding: 18px; background: rgba(255,255,255,0.015); }
-      .card h3 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-      .card h3 small { font-family: var(--mono); font-size: 12px; color: var(--muted); font-weight: 400; }
-      .card p { color: var(--muted); margin: 0 0 10px; font-size: 15.5px; }
-      table { width: 100%; border-collapse: collapse; font-size: 15px; }
-      th, td { text-align: left; padding: 9px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
-      th { color: var(--muted); font-weight: 500; }
+      /* Pure CSS tabs for strict CSP compatibility (no JS required) */
+      .install-tabs { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; margin-top: 20px; }
+      .install-tabs input[type="radio"] { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+      .tab-bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; border-bottom: 1px solid var(--line); background: #111511; }
+      .tab-label { cursor: pointer; font-size: 13px; font-weight: 500; color: var(--muted); padding: 6px 12px; border-radius: 8px; }
+      .tab-label:hover { color: var(--ink); background: rgba(255,255,255,0.05); }
+      .tab-panel { display: none; padding: 20px; }
+      #tab-cli:checked ~ .tab-bar label[for="tab-cli"],
+      #tab-claude:checked ~ .tab-bar label[for="tab-claude"],
+      #tab-cursor:checked ~ .tab-bar label[for="tab-cursor"],
+      #tab-vscode:checked ~ .tab-bar label[for="tab-vscode"],
+      #tab-mcp:checked ~ .tab-bar label[for="tab-mcp"] {
+        background: var(--accent); color: var(--accent-ink); font-weight: 600;
+      }
+      #tab-cli:focus-visible ~ .tab-bar label[for="tab-cli"],
+      #tab-claude:focus-visible ~ .tab-bar label[for="tab-claude"],
+      #tab-cursor:focus-visible ~ .tab-bar label[for="tab-cursor"],
+      #tab-vscode:focus-visible ~ .tab-bar label[for="tab-vscode"],
+      #tab-mcp:focus-visible ~ .tab-bar label[for="tab-mcp"] {
+        outline: 2px solid var(--accent); outline-offset: 3px;
+      }
+      #tab-cli:checked ~ .panel-cli,
+      #tab-claude:checked ~ .panel-claude,
+      #tab-cursor:checked ~ .panel-cursor,
+      #tab-vscode:checked ~ .panel-vscode,
+      #tab-mcp:checked ~ .panel-mcp { display: block; }
+      .roadmap {
+        border: 1px solid var(--line-hi);
+        background: linear-gradient(135deg, #12180e 0%, #0f130f 55%, #0c100f 100%);
+        border-radius: 16px; padding: 28px;
+      }
+      .bands { list-style: none; padding: 0; margin: 16px 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .bands li { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+      .bands strong { display: block; font-family: var(--mono); font-size: 17px; }
+      .bands span { font-size: 13px; }
+      .table-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow-x: auto; margin-top: 16px; }
+      table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+      th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+      tr:last-child td { border-bottom: 0; }
+      th { color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; background: var(--panel-2); font-weight: 500; }
       code { font-family: var(--mono); font-size: 0.9em; }
-      .callout { border-left: 3px solid var(--warn); padding: 4px 0 4px 16px; margin: 0 0 16px; }
-      .links { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
-      .links a { display: block; border: 1px solid var(--line); border-radius: 12px; padding: 14px; text-decoration: none; }
-      .links a:hover { border-color: #454b3b; }
-      .links strong { display: block; margin-bottom: 4px; }
-      .links span { color: var(--muted); font-size: 14.5px; }
-      footer { padding: 52px 0 48px; font-size: 14px; border-top: 1px solid var(--line); margin-top: 52px; }
+      .limits-box { border: 1px solid rgba(251,191,36,0.3); background: rgba(251,191,36,0.04); border-radius: 16px; padding: 24px; }
+      .links { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 18px; }
+      .links a { display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; text-decoration: none; }
+      .links a:hover { border-color: var(--line-hi); }
+      .links strong { display: block; margin-bottom: 4px; font-size: 14px; }
+      .links span { color: var(--muted); font-size: 13px; }
+      footer { padding: 36px 0 44px; font-size: 13px; border-top: 1px solid var(--line); margin-top: 48px; }
       footer p { margin: 0 0 6px; }
-      @media (max-width: 900px) {
-        .hero, .two, .tabs { grid-template-columns: 1fr; }
-        .bands, .links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      @media (max-width: 960px) {
+        .hero, .two { grid-template-columns: 1fr; }
+        .flow, .grid-4, .links, .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
         .grid { grid-template-columns: 1fr 1fr; }
       }
       @media (max-width: 600px) {
-        .grid, .bands, .links { grid-template-columns: 1fr; }
+        .flow, .grid, .grid-4, .links, .stats, .bands { grid-template-columns: 1fr; }
         header { align-items: flex-start; flex-direction: column; gap: 10px; }
-        .term pre { font-size: 12px; }
+        .term pre { font-size: 11.5px; }
         td code { word-break: break-word; }
       }
     </style>
@@ -127,33 +236,54 @@
   <body>
     <a class="skip" href="#main">Skip to content</a>
     <header>
-      <a class="mark" href="__BASE__">__DISPLAY__<span>.</span></a>
+      <a class="mark" href="__BASE__">
+        <span class="mark-icon" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 64 64" fill="none"><path d="M16 33l10 10 22-24" stroke="#dfff4f" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <span>__DISPLAY__<span class="dot">.</span></span>
+      </a>
       <nav aria-label="Main">
-        <a href="#checks">What it checks</a>
+        <a href="#how-it-works">How it works</a>
+        <a href="#harnesses">Harnesses</a>
         <a href="#install">Install</a>
-        <a href="#agents">Claude Code</a>
+        <a href="#roadmap">Skills Roadmap</a>
         <a href="#limits">Limits</a>
-        <a href="#docs">Docs</a>
+        <a href="__BASE__directory/">Directory</a>
         <a href="__REPO__">GitHub</a>
+        <a class="nav-cta" href="#install">Quick Install</a>
       </nav>
     </header>
     <main id="main">
       <div class="hero">
         <div>
-          <p class="eyebrow">Open-source supply-chain checks · v__VERSION__ public beta</p>
-          <h1>Check the link before your agent installs it.</h1>
-          <p class="lede">__DISPLAY__ looks at a GitHub repo, npm or PyPI package, install command or URL and tells you in plain English whether it is legit, suspicious or BS, with the evidence. Nothing is cloned, installed or executed.</p>
+          <div class="badge">
+            <i></i>
+            <span class="ver">v__VERSION__</span>
+            <span>· MIT open source</span>
+            <span>·</span>
+            <span class="ok">Zero execution</span>
+          </div>
+          <h1>Check the link before your agent <span class="acc">installs it.</span></h1>
+          <p class="lede">__DISPLAY__ sits in front of <code>git clone</code>, <code>npm</code>, <code>pip</code>, and <code>curl | bash</code>. It reads public metadata and lifecycle scripts, tells you in plain English whether a target is legit, suspicious, or BS, and blocks high-risk installs before anything runs.</p>
           <pre class="cmd" aria-label="Run with npx"><code><span class="p">$ </span>npx __NAME__ "npm install crossenv"</code></pre>
           <div class="ctas">
-            <a class="button" href="__REPO__">Star on GitHub</a>
+            <a class="button" href="#install">Install Hook or MCP</a>
+            <a class="button quiet" href="__REPO__">Star on GitHub</a>
             <a class="button quiet" href="https://www.npmjs.com/package/__NAME__">View on npm</a>
-            <a class="button quiet" href="#agents">Add to Claude Code</a>
           </div>
-          <p class="fine">MIT licensed. Node.js 20 or newer. A low score is a heuristic, never a guarantee.</p>
+          <p class="fine">Node.js 20+ · Local execution · No LinkVet server or telemetry · A low score is a heuristic, never a guarantee.</p>
         </div>
         <figure style="margin:0">
-          <div class="term" role="img" aria-label="__NAME__ hook receives a PreToolUse payload for npm install crossenv. __NAME__ blocks it with risk 75 out of 100 and exit code 2.">
-            <div class="term-bar"><i></i><i></i><i></i><em>PreToolUse payload → __NAME__ hook: npm install crossenv</em></div>
+          <div class="term" role="img" aria-label="__NAME__ hook receives a PreToolUse payload for npm install crossenv and blocks it with risk 75 out of 100 and exit code 2.">
+            <div class="term-bar">
+              <div class="dots"><i></i><i></i><i></i><em>PreToolUse → __NAME__ hook: npm install crossenv</em></div>
+              <span class="term-pill">exit 2 · BLOCKED</span>
+            </div>
+            <div class="term-score">
+              <div><strong>75</strong> <span class="dim">/100</span></div>
+              <div class="bar"><span></span></div>
+              <div class="bad">BS · HIGH_RISK</div>
+            </div>
             <pre><span class="dim"># Bash PreToolUse payload for: npm install crossenv</span>
 <span class="bad">__NAME__ blocked a high-risk target (75/100): crossenv</span>
 
@@ -166,73 +296,115 @@
 <span class="acc">__NAME__ status: HIGH_RISK</span>
 <span class="dim"># exit 2: Claude Code treats this as a block</span></pre>
           </div>
-          <figcaption>Real output from <code>__NAME__ hook</code> 0.2.0-beta.1, 9 December 2026, with a hand-written payload in the shape Claude Code sends. Abridged: the summary line is omitted and lines are wrapped. Full transcript: <a href="__REPO__/blob/main/docs/examples/hook-crossenv.txt">hook-crossenv.txt</a>.</figcaption>
+          <figcaption>Real <code>__NAME__ hook</code> 0.2.0-beta.1 output from 9 December 2026, using a hand-written PreToolUse-shaped payload (not captured from a Claude Code session; abridged). Full transcript: <a href="__REPO__/blob/main/docs/examples/hook-crossenv.txt">hook-crossenv.txt</a>.</figcaption>
         </figure>
       </div>
 
-      <section id="why">
-        <h2>Why it exists</h2>
-        <div class="two">
-          <p>Coding agents now run <code>git clone</code>, <code>npm install</code> and <code>curl | bash</code> on their own. One wrong letter in a package name, or a fork with bought stars, is enough to run someone else's install script on your machine.</p>
-          <p>__DISPLAY__ sits in front of those commands. It reads public metadata, scores what it finds, and stops the command when the score is at the block level. You see why, in short sentences, with links to the evidence.</p>
-        </div>
-      </section>
+      <div class="stats">
+        <div class="stat"><strong>93.7%</strong><span>Precision on held-out test set</span></div>
+        <div class="stat"><strong class="ok">3.1%</strong><span>Overall false-positive rate on the held-out test set</span></div>
+        <div class="stat"><strong class="acc">17</strong><span>Community YAML detection rules</span></div>
+        <div class="stat"><strong>0</strong><span>Targets cloned or executed</span></div>
+      </div>
 
-      <section id="checks">
-        <h2>What it checks</h2>
+      <section id="how-it-works">
+        <p class="eyebrow">How it works</p>
+        <h2>A deterministic gate between intent and execution</h2>
+        <p class="muted" style="max-width:640px;margin:0">Coding agents run shell commands autonomously. One wrong letter in a package name or a fork with bought stars is enough to fire someone else's <code>postinstall</code> script on your machine.</p>
+        <div class="flow">
+          <div class="flow-step"><small>01 · INTERCEPT</small><h3>Agent emits command</h3><p>Claude Code, Cursor, or VS Code sends the shell payload to <code>__NAME__ hook</code> before execution.</p></div>
+          <div class="flow-step"><small>02 · STATIC CHECK</small><h3>Metadata &amp; rules</h3><p>Checks registry age, typosquats, lifecycle scripts, fork drift, RDAP/TLS, and 17 YAML rules. Zero cloning.</p></div>
+          <div class="flow-step"><small>03 · SCORE</small><h3>Weighted sum (0–100)</h3><p>Every signal carries an inspectable weight and plain-English evidence. Weights cap at 100.</p></div>
+          <div class="flow-step hi"><small>04 · ENFORCE</small><h3>Allow or block</h3><p>Returns <code class="ok">exit 0</code> below threshold or <code class="bad">exit 2</code> to stop the tool call and tell you and the agent why.</p></div>
+        </div>
         <div class="grid">
-          <article>
+          <article class="card">
             <h3>GitHub repositories</h3>
-            <p>Repository age, install scripts, forks that drift from a popular parent, committed binaries, release assets and star bursts. Stargazer sampling needs a GitHub token.</p>
+            <p>Repository and owner age, install scripts, forks that drift from a popular parent, committed binaries, release assets, and star bursts (with <code>GITHUB_TOKEN</code>).</p>
           </article>
-          <article>
+          <article class="card">
             <h3>npm and PyPI</h3>
             <p>Registry metadata only: age, maintainers, install scripts, yanked releases, security placeholder versions, and edit distance from popular package names.</p>
           </article>
-          <article>
+          <article class="card">
             <h3>URLs and install commands</h3>
-            <p>Domain age, TLS, redirect chains and look-alike hostnames. <code>curl</code> or <code>wget</code> piped to a shell is screened. Private, loopback and link-local addresses are refused before any request.</p>
+            <p>Domain age, TLS, redirect chains, and look-alike hostnames. <code>curl</code> or <code>wget</code> piped to a shell is screened. Private, loopback, and link-local addresses are refused before any request.</p>
           </article>
         </div>
-        <div class="two" style="margin-top:28px">
-          <div>
-            <h3>What it does</h3>
+        <div class="two" style="margin-top:14px">
+          <div class="card">
+            <h3 class="ok">✓ What it does</h3>
             <ul class="list yes">
               <li>Reads public metadata and a small sample of text files.</li>
-              <li>Returns a score, a verdict and the evidence behind it.</li>
+              <li>Caches RDAP, npm, and PyPI JSON lookups locally (4 hr TTL).</li>
               <li>Uses community YAML rules you can read and extend.</li>
-              <li>Optionally asks VirusTotal, Google Web Risk or URLScan search when you supply your own key.</li>
+              <li>Optionally asks VirusTotal, Google Web Risk, or URLScan search with your key.</li>
             </ul>
           </div>
-          <div>
-            <h3>What it does not do</h3>
+          <div class="card">
+            <h3 class="bad">✕ What it does not do</h3>
             <ul class="list no">
-              <li>Clone, install or execute the target.</li>
+              <li>Clone, install, or execute the target.</li>
               <li>Download npm tarballs or PyPI wheels, or read lockfiles in this version.</li>
-              <li>Send your code, reports or commands to a LinkVet server. There is none.</li>
+              <li>Send your code, reports, or commands to a LinkVet server. There is none.</li>
               <li>Log into social accounts, or submit scans and abuse reports.</li>
             </ul>
           </div>
         </div>
       </section>
 
-      <section id="score">
-        <h2>The score is a sum</h2>
-        <ol class="bands">
-          <li><strong>0</strong><span class="ok">No risk signals found</span></li>
-          <li><strong>1–24</strong><span class="ok">Legit</span></li>
-          <li><strong>25–59</strong><span class="warn">Suspicious</span></li>
-          <li><strong>60–100</strong><span class="bad">BS</span></li>
-        </ol>
-        <p>Each signal has a weight. Weights add up and stop at 100. Info rows do not count. Exit codes are stable: 0 below the threshold, 1 at or above it, 2 for a usage error, 3 when the target is not found, 4 for a network failure.</p>
+      <section id="harnesses">
+        <p class="eyebrow">Agent Harnesses</p>
+        <h2>One hook binary across every major coding agent</h2>
+        <div class="grid-4">
+          <div class="card">
+            <div class="card-head"><h3>Claude Code</h3><span class="chip ok">Plugin + Hook</span></div>
+            <p>Screens <code>Bash</code> <code>PreToolUse</code>. Ships bundled runtime, <code>check_link</code> MCP tool, and <code>/__NAME__:inspect</code> skill.</p>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Cursor</h3><span class="chip ok">Hook + MCP</span></div>
+            <p>Reads <code>beforeShellExecution</code> payloads and returns matching <code>user_message</code> and <code>agent_message</code> on deny.</p>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>VS Code</h3><span class="chip acc">Copilot</span></div>
+            <p>Supports agent hooks via <code>.github/hooks/__NAME__.json</code>. Keep <code>timeoutSec: 90</code> so VS Code waits.</p>
+          </div>
+          <div class="card">
+            <div class="card-head"><h3>Any MCP client</h3><span class="chip">stdio</span></div>
+            <p>Exposes <code>check_link</code> taking <code>{ "link": "..." }</code> and returning the structured JSON report.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Hook mode</th><th>When to use it</th><th>What it blocks</th></tr></thead>
+            <tbody>
+              <tr><td><code>advisory</code> (default)</td><td>Interactive sessions where an upstream outage should not freeze work</td><td>Screened targets at or above threshold (<code>high</code> or <code>suspicious</code>).</td></tr>
+              <tr><td><code class="acc">enforce</code></td><td>Agents installing untrusted packages where a missed check is worse than a block</td><td>Threshold hits, failed/timed-out checks, malformed payloads, and unscreenable shapes (<code>brew</code>, <code>cargo</code>, <code>docker pull</code>).</td></tr>
+              <tr><td><code>audit</code></td><td>Observability and rule tuning without blocking commands</td><td>Nothing for valid policy; logs risk findings to stderr and hook messages.</td></tr>
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section id="install">
-        <h2>Install</h2>
-        <div class="tabs">
-          <div class="card">
-            <h3>Command line <small>npm</small></h3>
-            <p>Run it once with <code>npx</code>, or install it globally.</p>
+        <p class="eyebrow">Quick Start</p>
+        <h2>Install in under 60 seconds</h2>
+        <div class="install-tabs" role="radiogroup" aria-label="Install methods">
+          <input type="radio" name="install-tab" id="tab-cli" checked />
+          <input type="radio" name="install-tab" id="tab-claude" />
+          <input type="radio" name="install-tab" id="tab-cursor" />
+          <input type="radio" name="install-tab" id="tab-vscode" />
+          <input type="radio" name="install-tab" id="tab-mcp" />
+          <div class="tab-bar">
+            <label class="tab-label" for="tab-cli">CLI (npx)</label>
+            <label class="tab-label" for="tab-claude">Claude Code</label>
+            <label class="tab-label" for="tab-cursor">Cursor Hook</label>
+            <label class="tab-label" for="tab-vscode">VS Code Hook</label>
+            <label class="tab-label" for="tab-mcp">MCP Server</label>
+          </div>
+          <div class="tab-panel panel-cli">
+            <h3>Run once with npx or install globally</h3>
+            <p class="muted" style="font-size:14px">Node.js 20 or newer. Exit codes: 0 below threshold, 1 at/above, 2 usage error, 3 not found, 4 network failure.</p>
             <pre><code><span class="dim"># no install</span>
 npx __NAME__ https://github.com/vercel/next.js
 
@@ -241,15 +413,49 @@ npm install -g __NAME__
 __NAME__ "pip install requests"
 __NAME__ --json "npm install lodahs"</code></pre>
           </div>
-          <div class="card" id="agents">
-            <h3>Claude Code plugin <small>hooks + MCP</small></h3>
-            <p>Screens <code>git clone</code>, <code>npm</code> / <code>pnpm</code> / <code>yarn</code>, <code>pip</code> and <code>curl | bash</code> before they run. Adds a <code>check_link</code> tool and a <code>/__NAME__:inspect</code> skill.</p>
-            <pre><code>/plugin install __NAME__ --marketplace __REPO_SLUG__</code></pre>
-            <p class="fine">From a shell: <code>claude plugin marketplace add __REPO_SLUG__</code>, then <code>claude plugin install __NAME__@__NAME__</code>. Strict mode also blocks an install whose check fails, times out or cannot be screened: <code>/plugin configure __NAME__@__NAME__</code>.</p>
+          <div class="tab-panel panel-claude" id="agents">
+            <h3>Claude Code plugin (hooks + MCP + skill)</h3>
+            <p class="muted" style="font-size:14px">Ships its own bundled runtime — no npm install required. Set <code>strict_mode: true</code> via <code>/plugin configure __NAME__@__NAME__</code> to enforce fail-closed behavior.</p>
+            <pre><code>/plugin install __NAME__ --marketplace __REPO_SLUG__
+
+<span class="dim"># or from a shell</span>
+claude plugin marketplace add __REPO_SLUG__
+claude plugin install __NAME__@__NAME__</code></pre>
           </div>
-          <div class="card">
-            <h3>Any MCP client <small>stdio</small></h3>
-            <p>One tool, <code>check_link</code>, which takes <code>{ "link": "..." }</code> and returns the JSON report.</p>
+          <div class="tab-panel panel-cursor">
+            <h3>Cursor beforeShellExecution hook</h3>
+            <p class="muted" style="font-size:14px">Merge into <code>.cursor/hooks.json</code> (install <code>__NAME__</code> on your PATH first). See <a href="__REPO__/tree/main/examples">examples/</a>.</p>
+            <pre><code>{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [
+      {
+        "command": "__NAME__ hook --mode enforce"
+      }
+    ]
+  }
+}</code></pre>
+          </div>
+          <div class="tab-panel panel-vscode">
+            <h3>VS Code Copilot agent hook</h3>
+            <p class="muted" style="font-size:14px">Copy to <code>.github/hooks/__NAME__.json</code> (or <code>~/.copilot/hooks/</code>). Keep <code>timeoutSec</code> at 90 so VS Code does not abort early.</p>
+            <pre><code>{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "type": "command",
+        "matcher": "bash|powershell",
+        "command": "__NAME__ hook --mode enforce",
+        "timeoutSec": 90
+      }
+    ]
+  }
+}</code></pre>
+          </div>
+          <div class="tab-panel panel-mcp">
+            <h3>Any MCP client (stdio)</h3>
+            <p class="muted" style="font-size:14px">Exposes one tool, <code>check_link</code>, taking <code>{ "link": "..." }</code> and returning the JSON report.</p>
             <pre><code>{
   "mcpServers": {
     "__NAME__": {
@@ -259,44 +465,72 @@ __NAME__ --json "npm install lodahs"</code></pre>
   }
 }</code></pre>
           </div>
-          <div class="card">
-            <h3>Cursor and other hooks <small>shell</small></h3>
-            <p><code>__NAME__ hook</code> reads a Claude Code <code>PreToolUse</code> or Cursor <code>beforeShellExecution</code> payload. Exit 0 allows. Exit 2 blocks.</p>
-            <pre><code>__NAME__ hook --mode enforce --block suspicious</code></pre>
-            <p class="fine">Example configs are in <a href="__REPO__/tree/main/examples">examples/</a>.</p>
+        </div>
+      </section>
+
+      <section id="roadmap">
+        <div class="roadmap">
+          <div class="badge" style="margin-bottom:12px"><i></i><span class="acc">UPCOMING · ROADMAP</span><span>· Not yet shipped in v__VERSION__</span></div>
+          <h2>Planned compatibility with NVIDIA SkillSpector &amp; SkillEvaluator</h2>
+          <p class="muted" style="max-width:680px;margin:0 0 18px;font-size:15px">Next on the roadmap is pairing LinkVet's supply-chain and install-command checks with agent-skill verification pipelines before a skill enters your harness.</p>
+          <div class="two">
+            <div class="card" style="background:rgba(10,13,10,0.8)">
+              <div class="card-head"><h3>NVIDIA SkillSpector</h3><span class="chip">Pre-install scan</span></div>
+              <p>Scans agent skills and plugins (<code>SKILL.md</code>, repos, ZIPs, directories) using static checks and optional semantic analysis for prompt injection, data exfiltration, and OSV.dev dependency vulnerabilities — emitting JSON, Markdown, or SARIF.</p>
+            </div>
+            <div class="card" style="background:rgba(10,13,10,0.8)">
+              <div class="card-head"><h3>NVIDIA SkillEvaluator</h3><span class="chip">Multi-tier eval</span></div>
+              <p>Three-tier validation framework for agent skills: Tier 1 static validation, harness compatibility, and security scanning (via SkillSpector), Tier 2 deduplication, and Tier 3 live agent evaluation measuring Skill Lift across harnesses.</p>
+            </div>
           </div>
         </div>
       </section>
 
       <section id="results">
-        <h2>Recorded runs</h2>
-        <p>Public targets, same command. The three npm names are placeholders npm left after malware reports, so the score is about the name, not a live payload.</p>
-        <table>
-          <thead><tr><th>Target</th><th>Verdict</th><th>Score</th><th>Recorded</th></tr></thead>
-          <tbody>
-            <tr><td><code>npm install crossenv</code></td><td class="bad">BS</td><td>75</td><td>9 Dec 2026, 0.2.0-beta.1</td></tr>
-            <tr><td><code>npm install electorn</code></td><td class="bad">BS</td><td>75</td><td>9 Dec 2026, 0.2.0-beta.1</td></tr>
-            <tr><td><code>npm install lodahs</code></td><td class="bad">BS</td><td>75</td><td>9 Dec 2026, 0.2.0-beta.1</td></tr>
-            <tr><td><code>githuib.com</code></td><td class="bad">BS</td><td>60</td><td>3 Dec 2026, 0.1.0-beta.1</td></tr>
-            <tr><td><code>vercel/next.js</code></td><td class="ok">No risk signals</td><td>0</td><td>3 Dec 2026, 0.1.0-beta.1</td></tr>
-            <tr><td><code>expressjs/express</code></td><td class="ok">No risk signals</td><td>0</td><td>3 Dec 2026, 0.1.0-beta.1</td></tr>
-            <tr><td><code>nodejs.org</code></td><td class="ok">No risk signals</td><td>0</td><td>3 Dec 2026, 0.1.0-beta.1</td></tr>
-            <tr><td><code>github.com</code></td><td class="ok">No risk signals</td><td>0</td><td>3 Dec 2026, 0.1.0-beta.1</td></tr>
-          </tbody>
-        </table>
-        <p class="fine" style="margin-top:10px">Transcripts: 0.2.0-beta.1 runs in <a href="__REPO__/tree/main/docs/examples/v0.2">docs/examples/v0.2</a>, 0.1.0-beta.1 runs in <a href="__REPO__/tree/main/docs/examples">docs/examples</a>. Measured accuracy on labeled sets is in <a href="__REPO__/blob/main/docs/ACCURACY.md">ACCURACY.md</a>.</p>
+        <div class="two">
+          <div>
+            <p class="eyebrow">Transparent Scoring</p>
+            <h2>The score is a sum</h2>
+            <p class="muted" style="font-size:14.5px">Each signal has a weight. Weights add up and stop at 100. Info rows do not count.</p>
+            <ol class="bands">
+              <li><strong>0</strong><span class="ok">No risk signals found</span></li>
+              <li><strong>1–24</strong><span class="ok">Legit</span></li>
+              <li><strong>25–59</strong><span class="warn">Suspicious</span></li>
+              <li><strong>60–100</strong><span class="bad">BS (High risk)</span></li>
+            </ol>
+          </div>
+          <div>
+            <div class="table-wrap" style="margin-top:0">
+              <table>
+                <thead><tr><th>Target</th><th>Verdict</th><th>Score</th><th>Recorded</th></tr></thead>
+                <tbody>
+                  <tr><td><code>npm install crossenv</code></td><td class="bad">BS</td><td>75</td><td>9 Dec 2026</td></tr>
+                  <tr><td><code>npm install electorn</code></td><td class="bad">BS</td><td>75</td><td>9 Dec 2026</td></tr>
+                  <tr><td><code>npm install lodahs</code></td><td class="bad">BS</td><td>75</td><td>9 Dec 2026</td></tr>
+                  <tr><td><code>githuib.com</code></td><td class="bad">BS</td><td>60</td><td>3 Dec 2026</td></tr>
+                  <tr><td><code>vercel/next.js</code></td><td class="ok">No risk signals</td><td>0</td><td>3 Dec 2026</td></tr>
+                  <tr><td><code>expressjs/express</code></td><td class="ok">No risk signals</td><td>0</td><td>3 Dec 2026</td></tr>
+                  <tr><td><code>nodejs.org</code></td><td class="ok">No risk signals</td><td>0</td><td>3 Dec 2026</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="fine" style="margin-top:8px">Transcripts: <a href="__REPO__/tree/main/docs/examples/v0.2">docs/examples/v0.2</a> · Measured accuracy: <a href="__REPO__/blob/main/docs/ACCURACY.md">ACCURACY.md</a>.</p>
+          </div>
+        </div>
       </section>
 
       <section id="limits">
-        <h2>Security limitations</h2>
-        <p class="callout">__DISPLAY__ is a screening aid, not a sandbox. In some situations a command runs without being checked. Read the list before you rely on it.</p>
-        <ul class="list">
-          <li><strong>Hooks can fail open.</strong> If Node.js is missing, or the hook times out, Claude Code runs the command. Strict mode blocks Bash when Node is missing, but a hook that is killed mid-check still lets the command run.</li>
-          <li><strong>It is not a full shell parser.</strong> Wrappers, subshells, encoded scripts and package managers it does not query (such as <code>brew</code> or <code>cargo</code>) are not assessed. Advisory mode asks you; strict mode blocks them as not assessed, which does not mean malicious.</li>
-          <li><strong>It reads metadata, not code.</strong> A new malicious package with a clean name and history can score low.</li>
-          <li><strong>Upstream outages matter.</strong> GitHub and registry rate limits or failures produce <code>SCAN_FAILED</code>. Advisory mode warns; strict mode blocks.</li>
-        </ul>
-        <p style="margin-top:12px">The full list, with every hook state: <a href="__REPO__/blob/main/docs/claude-integration/SECURITY-LIMITATIONS.md">SECURITY-LIMITATIONS.md</a>.</p>
+        <div class="limits-box">
+          <h2 style="font-size:22px">Security limitations</h2>
+          <p class="muted" style="margin:0 0 14px;font-size:14.5px">__DISPLAY__ is a screening aid, not a sandbox. In some situations a command runs without being checked. Read the list before you rely on it.</p>
+          <ul class="list">
+            <li><strong>Hooks can fail open.</strong> If Node.js is missing, or the hook times out, Claude Code runs the command. Strict mode blocks Bash when Node is missing, but a hook killed mid-check still lets the command run.</li>
+            <li><strong>It is not a full shell parser.</strong> Wrappers, subshells, encoded scripts and package managers it does not query (such as <code>brew</code> or <code>cargo</code>) are not assessed. Advisory mode asks you; strict mode blocks them as not assessed.</li>
+            <li><strong>It reads metadata, not code.</strong> A new malicious package with a clean name and history can score low. Held-out recall is 0.438. Substantive recall, excluding “not in the registry” and security placeholders, is 0.254 overall and 0.298 for packages.</li>
+            <li><strong>Upstream outages matter.</strong> GitHub and registry rate limits or failures produce <code>SCAN_FAILED</code>. Advisory mode warns; strict mode blocks.</li>
+          </ul>
+          <p class="fine" style="margin-top:12px">Full list: <a href="__REPO__/blob/main/docs/claude-integration/SECURITY-LIMITATIONS.md">SECURITY-LIMITATIONS.md</a>.</p>
+        </div>
       </section>
 
       <section id="docs">
@@ -316,7 +550,7 @@ __NAME__ --json "npm install lodahs"</code></pre>
     <footer>
       <p>© 2026 Synthos, Inc. All rights reserved. Linkvet™ is a product of Synthos, Inc.</p>
       <p>The source code is available under the <a href="__REPO__/blob/main/LICENSE">MIT license</a>. <a href="__BASE__privacy/">Privacy</a></p>
-      <p>Not affiliated with or endorsed by Anthropic, GitHub, npm or the Python Software Foundation. Scores are heuristics, not a guarantee and not legal advice.</p>
+      <p>Not affiliated with or endorsed by Anthropic, GitHub, npm, the Python Software Foundation, or NVIDIA. Scores are heuristics, not a guarantee and not legal advice.</p>
     </footer>
   </body>
 </html>
