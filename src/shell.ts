@@ -254,7 +254,7 @@ function textWithSubstitutions(text: string): string {
     if (char === "\\") {
       const next = text[i + 1] ?? "";
       // `\$(x)` is text. Keep a space so it does not turn into a substitution.
-      if (next !== "\n") out += /[$`]/.test(next) ? " " : next.replace(/['"()\\]/, "");
+      if (next !== "\n") out += /[$`]/.test(next) ? " " : /['"()\\]/.test(next) ? "" : next;
       i += 1;
       continue;
     }
