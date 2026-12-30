@@ -42,9 +42,14 @@ const SEGMENT_BLOCK = new Set([
 
 const GLUED_NAMES = new Set(["baileys"]);
 
-export function typosquatWeight(distance: number, ageDays: number | undefined, versionCount: number): number {
+/** Malicious lookalikes are usually removed within days or months, so a name that is still up after this long is not one. */
+const LONG_ESTABLISHED_DAYS = 5 * 365;
+
+/** `takenDown`: the registry replaced the package with a security placeholder, so its age says nothing good. */
+export function typosquatWeight(distance: number, ageDays: number | undefined, versionCount: number, takenDown = false): number {
   const base = distance === 1 ? 50 : 30;
-  if (ageDays !== undefined && ageDays >= 180 && versionCount >= 8) return distance === 1 ? 15 : 10;
+  const established = ageDays !== undefined && ((ageDays >= 180 && versionCount >= 8) || (ageDays >= LONG_ESTABLISHED_DAYS && !takenDown));
+  if (established) return distance === 1 ? 15 : 10;
   return base;
 }
 
@@ -71,6 +76,31 @@ export function findVowelFreeToken(name: string): string | null {
   return null;
 }
 
+const letterMasks = new Map<string, number>();
+
+/** One bit per letter in the word. Each edit changes at most two bits. */
+function letterMask(word: string): number {
+  let mask = 0;
+  for (let i = 0; i < word.length; i += 1) mask |= 1 << (word.charCodeAt(i) & 31);
+  return mask;
+}
+
+/** True when the letters alone show that two words are more than two edits apart. Cheap, and never wrong. */
+function clearlyDifferent(candidateMask: number, form: string): boolean {
+  let formMask = letterMasks.get(form);
+  if (formMask === undefined) {
+    formMask = letterMask(form);
+    letterMasks.set(form, formMask);
+  }
+  let bits = candidateMask ^ formMask;
+  let count = 0;
+  while (bits !== 0 && count <= 4) {
+    bits &= bits - 1;
+    count += 1;
+  }
+  return count > 4;
+}
+
 export function findTyposquat(name: string, popular: readonly string[]): TyposquatHit | null {
   const normalized = name.toLowerCase();
   if (popular.includes(normalized)) return null;
@@ -81,11 +111,13 @@ export function findTyposquat(name: string, popular: readonly string[]): Typosqu
   let best: TyposquatHit | null = null;
   for (const candidate of candidates) {
     if (candidate.length < 4) continue;
+    const mask = letterMask(candidate);
     for (const entry of popular) {
       const forms = entry.includes("/") ? [entry, entry.split("/")[1] ?? entry] : [entry];
       for (const form of forms) {
         if (form.length < 4) continue;
         if (Math.abs(candidate.length - form.length) > 2) continue;
+        if (clearlyDifferent(mask, form)) continue;
         const distance = damerauLevenshtein(candidate, form, 2);
         if (distance === 0) continue;
         const close = distance === 1 || (distance === 2 && form.length >= 8);

@@ -17,7 +17,7 @@ Info rows are shown and do not add weight. The same id is counted once per check
 | --- | --- |
 | `install-script.network` | `install`, `preinstall`, or `postinstall` downloads something or opens a shell |
 | `install.curl-pipe` | The command is `curl` or `wget` piped to a shell. The script text is fetched and not run |
-| `package.typosquat` | The package name is one or two edits from a popular package. An old package with many versions gets a smaller weight |
+| `package.typosquat` | The package name is one or two edits from a popular package. A package that is at least 180 days old with 8 or more versions, or at least 5 years old and not taken down by npm, gets a smaller weight |
 | `package.impersonation` | The last name segment, or a glued suffix, is a popular package |
 | `package.vowel-free-name` | A token of 8+ letters has no vowels |
 | `package.fresh-install-script` | A package with a handful of versions was modified in the last 21 days and runs install code |

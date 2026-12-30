@@ -61,7 +61,8 @@ export async function inspectNpm(specName, version, deps) {
         }
     }
     if (!asString(asRecord(json.time)?.created)) {
-        const full = await fetchNpmDocument(url, deps);
+        // The age decides whether a similar name counts, so a large document is worth reading for one.
+        const full = await fetchNpmDocument(url, deps, findTyposquat(name, POPULAR_NPM) ? 6_000_000 : 512_000);
         const fullTime = asRecord(full?.time);
         if (asString(fullTime?.created))
             json.time = fullTime;
@@ -112,7 +113,7 @@ export async function inspectNpm(specName, version, deps) {
             title: "Package name is very close to a popular package",
             detail: `“${name}” is edit distance ${typosquat.distance} from “${typosquat.popular}”. Confirm the name before installing.`,
             url: page,
-            weight: typosquatWeight(typosquat.distance, age, versionCount),
+            weight: typosquatWeight(typosquat.distance, age, versionCount, latest?.includes("-security")),
             source: "builtin",
         });
     }
@@ -198,11 +199,11 @@ function tryParse(text) {
         return null;
     }
 }
-async function fetchNpmDocument(url, deps) {
+async function fetchNpmDocument(url, deps, maxBytes) {
     try {
         const response = await fetchCachedJson(url, deps, {
             headers: { accept: "application/json" },
-            maxBytes: 512_000,
+            maxBytes,
         });
         if (response.status !== 200)
             return null;

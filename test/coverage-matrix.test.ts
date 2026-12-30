@@ -193,9 +193,9 @@ const rows: Row[] = [
   { group: "unsupported", command: "gh repo clone cli/cli", expected: "not_covered" },
   { group: "unsupported", command: "uvx ruff", expected: "not_covered" },
   { group: "unsupported", command: "pipx run black", expected: "not_covered" },
-  { group: "unsupported", command: "pip install -r requirements.txt", expected: "ignored", gap: "requirements file contents are not read" },
+  { group: "unsupported", command: "pip install -r requirements.txt", expected: "ignored", gap: "the classifier sees no package; the hook reads the file and checks lookalike names only (test/manifest.test.ts)" },
   { group: "unsupported", command: "pip install -e .", expected: "ignored", gap: "local project install" },
-  { group: "unsupported", command: "npm install", expected: "ignored", gap: "lockfile or package.json install; dependencies are not read" },
+  { group: "unsupported", command: "npm install", expected: "ignored", gap: "the classifier sees no package; the hook reads package.json and npm lockfiles and checks lookalike names only (test/manifest.test.ts)" },
 
   // Bypass attempts: aliases, functions, grouping, chaining, privilege and process wrappers.
   { group: "bypass", command: "alias i='npm install lodash'; i", expected: "not_covered" },
@@ -231,6 +231,12 @@ const rows: Row[] = [
   { group: "bypass", command: "apt-get -o Dpkg::Options::=--force-confold install cowsay", expected: "not_covered" },
   { group: "bypass", command: "brew install --cask firefox", expected: "not_covered" },
   { group: "bypass", command: "conda -y install numpy", expected: "not_covered" },
+  { group: "bypass", command: "npm -C app install lodash", expected: "not_covered" },
+  { group: "bypass", command: "pnpm -C app add lodash", expected: "not_covered" },
+  { group: "bypass", command: "npm --location project install lodash", expected: "not_covered" },
+  { group: "bypass", command: "npm --some-new-option value install lodash", expected: "not_covered" },
+  { group: "bypass", command: "npm --silent run install", expected: "ignored" },
+  { group: "bypass", command: "npm -C app test", expected: "ignored" },
   { group: "bypass", command: "ni lodash", expected: "ignored", gap: "alias defined in an earlier Bash call or shell profile" },
   { group: "bypass", command: "a=npm; b=install; $a $b lodash", expected: "ignored", gap: "command and verb both come from variables" },
 

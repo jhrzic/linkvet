@@ -1,6 +1,6 @@
 import { envVar, PRODUCT_NAME } from "./brand.js";
 import { packageArgs, shellWords, substitutionMatcher } from "./parse.js";
-import { npxUnscreened } from "./npx.js";
+import { NPX_FLAG_OPTIONS, NPX_VALUE_OPTIONS, npxUnscreened } from "./npx.js";
 import { extractTargetsFromShell, shellSegments } from "./shell.js";
 /**
  * Dispositions the hook uses when deciding to allow or deny.
@@ -387,7 +387,7 @@ function segmentHasUncoveredInstall(segment) {
         return hidesInstall(stage, 0);
     });
 }
-function pipeStages(segment) {
+export function pipeStages(segment) {
     const stages = [];
     let start = 0;
     let quote = null;
@@ -906,7 +906,7 @@ function isWordChar(char) {
     const code = char.charCodeAt(0);
     return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
 }
-function shellEvalBody(words) {
+export function shellEvalBody(words) {
     const base = binBase(words[0] ?? "");
     if (base === "eval") {
         const body = words.slice(1).join(" ").trim();
@@ -1242,10 +1242,25 @@ function mavenGoals(rest) {
 function gitInvocation(rest) {
     return invocationAfterOptions(rest, GIT_VALUE_OPTIONS);
 }
-/** npm, pnpm, yarn, and bun accept options before `install` or `add`. */
-function pmInvocation(base, rest) {
-    const options = base === "npm" ? new Set([...PM_VALUE_OPTIONS, "-w"]) : PM_VALUE_OPTIONS;
+/** Verbs after which npm, pnpm, yarn or bun can fetch a package. */
+const PM_FETCH_VERBS = new Set(["install", "i", "add", "ci", "dlx", "exec", "x", "create", "init", "global"]);
+/**
+ * npm, pnpm, yarn, and bun accept options before `install` or `add`. An option
+ * the hook does not know may take the next word as its value, so when the word
+ * after it is not a fetching verb but the one after that is, the second reading wins.
+ */
+export function pmInvocation(base, rest) {
+    const options = new Set([...PM_VALUE_OPTIONS, ...NPX_VALUE_OPTIONS]);
+    // `-w` takes a workspace name in npm. In pnpm and yarn it is a flag.
+    if (base !== "npm")
+        options.delete("-w");
     const found = invocationAfterOptions(rest, options);
+    const before = rest[found.after - 2];
+    const unknownOption = before !== undefined && before !== "--" && before.startsWith("-") && !before.includes("=")
+        && !NPX_FLAG_OPTIONS.has(before) && !options.has(before);
+    if (unknownOption && !PM_FETCH_VERBS.has(found.sub ?? "") && PM_FETCH_VERBS.has(rest[found.after] ?? "")) {
+        return { sub: rest[found.after], args: rest.slice(found.after + 1) };
+    }
     return { sub: found.sub, args: rest.slice(found.after) };
 }
 function invocationAfterOptions(rest, valueOptions) {
@@ -1464,7 +1479,7 @@ const TIMEOUT_VALUE_OPTIONS = new Set(["-k", "--kill-after", "-s", "--signal"]);
 const DOAS_VALUE_OPTIONS = new Set(["-u", "-C"]);
 const IONICE_VALUE_OPTIONS = new Set(["-c", "--class", "-n", "--classdata", "-p", "--pid", "-P", "--pgid", "-u", "--uid"]);
 const STDBUF_VALUE_OPTIONS = new Set(["-i", "-o", "-e"]);
-function stripWrappers(words) {
+export function stripWrappers(words) {
     const out = [...words];
     for (let guard = 0; guard < 12 && out.length > 0; guard += 1) {
         const first = out[0] ?? "";
@@ -1532,7 +1547,7 @@ function stripWrappers(words) {
     }
     return out;
 }
-function binBase(word) {
+export function binBase(word) {
     const file = word.split(/[/\\]/).pop() ?? word;
     return file.replace(/\.(?:cmd|exe|bat)$/i, "").toLowerCase();
 }

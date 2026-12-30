@@ -106,13 +106,31 @@ Not flagged, on purpose: data piped to an interpreter that reads its program fro
 
 Inline-code flags are read per interpreter: `bash -e`, `sh -p`, `python3 -E` and `perl -p` still take the program from stdin and are flagged; `bash -c`, `python3 -c`, `node -e`/`-p`, `ruby -e`, `perl -e`/`-E` and `php -r` take program text from the command line. `python3 -m` runs a named module, so piped data is module input rather than program code.
 
+### Dependency files
+
+`npm install`, `npm ci`, `pip install -r` and similar commands name no package, so the hook reads the files they install from (`src/manifest.ts`, tests in `test/manifest.test.ts`).
+
+- Read: `package.json`, `package-lock.json` and `npm-shrinkwrap.json` in the project folder and its workspace root, and requirements files with the files they include by `-r`. The folder comes from the hook payload's `cwd`, then `cd`, `--prefix`, `-C`, `--dir` and `--cwd` in the command.
+- Checked: names one edit from a popular package. Each gets the same registry check as `npm install <name>`, up to 25 per command. If there are more, the command is also `SCAN_FAILED`.
+- A clean pass means that no listed name looks like a copycat. It does not mean that every dependency was checked.
+- A file that exists but cannot be read (not JSON, not UTF-8, over 20 MB, not a regular file) is `SCAN_FAILED`.
+- A lookalike name that the lockfile or requirements file takes from another registry is `NOT_COVERED`, and is not sent to npm or PyPI.
+
+The hook still says nothing in these cases, in every mode:
+
+- The payload has no `cwd`, or the folder is filled in at run time (`cd $DIR && npm ci`).
+- The file does not exist yet when the hook runs, as in `git clone … && cd repo && npm install`. The clone itself is screened. A file the same command writes or changes before the install is read as it was before.
+- Dependencies from git, a URL or a local path, and a lockfile that points a normal name at an unexpected host.
+- Transitive names in `pnpm-lock.yaml`, `yarn.lock` and `bun.lock`. Direct names in `package.json` are read.
+- Other scoped names (`@scope/lodahs`), names two edits away, and malicious packages whose name is not close to a popular one.
+
 Known gaps. These run code or fetch packages and the hook says nothing, in every mode:
 
 | Command shape | Why |
 | --- | --- |
 | `sh ./install.sh`, `./install.sh`, `source setup.sh`, `cat install.sh \| sh` | Local script; the hook does not read files. |
 | `make install`, `npm run …`, other build tools | Recipes and scripts are not read. |
-| `npm install`, `npm ci`, `pip install -r requirements.txt`, `pip install -e .` | Manifest or lockfile installs; dependencies are not read. |
+| `pip install -e .`, `pip install .`, `poetry install`, `uv sync` | Local project installs; `pyproject.toml` and those lockfiles are not read. |
 | `python -c "subprocess.run(['pip', 'install', 'x'])"` | Argument lists inside code are not parsed. |
 | `curl -o a.sh URL && mv a.sh b.sh && sh b.sh` | The download is renamed before it runs. |
 | Aliases, shell functions, and variables set in an earlier Bash call or a shell profile (`ni lodash`) | The hook sees one command string, not the shell's state. |
