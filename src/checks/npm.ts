@@ -59,9 +59,12 @@ export async function inspectNpm(specName: string, version: string | undefined, 
       if (!asString(json.description) && asString(versionDoc.description)) json.description = versionDoc.description;
     }
   }
+  const newest = [asString(asRecord(json["dist-tags"])?.latest)];
   if (!asString(asRecord(json.time)?.created)) {
     // The age decides whether a similar name counts, so a large document is worth reading for one.
     const full = await fetchNpmDocument(url, deps, findTyposquat(name, POPULAR_NPM) ? 6_000_000 : 512_000);
+    // The short document can be an older cached copy, so a takedown may show only here.
+    newest.push(asString(asRecord(full?.["dist-tags"])?.latest));
     const fullTime = asRecord(full?.time);
     if (asString(fullTime?.created)) json.time = fullTime;
     if (json.maintainers === undefined || (asArray(json.maintainers).length === 0 && asArray(full?.maintainers).length > 0)) {
@@ -103,7 +106,7 @@ export async function inspectNpm(specName: string, version: string | undefined, 
     });
   }
   // The newest version says whether npm took the name down, also when an older one was asked for.
-  const placeholder = [latest, asString(asRecord(json["dist-tags"])?.latest)].find((entry) => entry?.includes("-security"));
+  const placeholder = [latest, ...newest].find((entry) => entry?.includes("-security"));
   if (typosquat) {
     evidence.push({
       id: "package.typosquat",
