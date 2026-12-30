@@ -15,8 +15,9 @@ createServer((req, res) => {
   let file = path.normalize(path.join(root, requested));
   if (file.startsWith(root) && existsSync(file) && statSync(file).isDirectory()) file = path.join(file, "index.html");
   if (!file.startsWith(root) || !existsSync(file) || !statSync(file).isFile()) {
-    res.writeHead(404, { "content-type": "text/plain" });
-    res.end("Not found");
+    // The same page the production host serves for a missing path.
+    res.writeHead(404, { "content-type": types[".html"] });
+    createReadStream(path.join(root, "404.html")).pipe(res);
     return;
   }
   res.writeHead(200, { "content-type": types[path.extname(file)] || "application/octet-stream" });
