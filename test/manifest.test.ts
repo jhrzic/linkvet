@@ -105,6 +105,20 @@ describe("which commands install from a dependency file", () => {
     expect(scan("npm install").failures).toEqual([{ file: "package.json", message: "it has more than 1000 workspace folders" }]);
   });
 
+  it("matches stars inside a folder name, and stays fast on a pattern made of many", () => {
+    write(`packages/${"a".repeat(200)}/package.json`, TYPO);
+    write("packages/web-app/package.json", { dependencies: { chalkk: "1" } });
+    const found = (pattern: string) => {
+      write("package.json", { workspaces: [`packages/${pattern}`] });
+      return targets("npm install");
+    };
+    for (const pattern of ["web-*", "*-app", "w*b*p", "*web-app*"]) expect(found(pattern), pattern).toEqual(["npm install chalkk"]);
+    for (const pattern of ["web", "web-app*app", "*x*", "w.b-*"]) expect(found(pattern), pattern).toEqual([]);
+    const started = Date.now();
+    expect(found(`${"a*".repeat(7)}b`)).toEqual([]);
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
   it("reports a workspace folder it cannot read, and ignores a missing one", () => {
     symlinkSync("loop", path.join(root, "loop"));
     write("package.json", { workspaces: ["loop/*", "missing/*"] });
