@@ -6,7 +6,7 @@ Last updated: 11 December 2026. Domain and website were rechecked then. The othe
 
 | Item | State | How it was checked |
 |---|---|---|
-| npm package | `linkvet@0.2.0-beta.1` is published. Both `latest` and `beta` dist-tags point to it, so a plain `npm install linkvet` installs the beta. | `npm view linkvet dist-tags` on 9 December 2026: `{ latest: '0.2.0-beta.1', beta: '0.2.0-beta.1' }`. Registry `time.modified` 2026-12-09T03:01:10Z. |
+| npm package | `linkvet@0.2.0-beta.2` is published. Both `latest` and `beta` dist-tags point to it, so a plain `npm install linkvet` installs the beta. | `npm view linkvet dist-tags` on 30 December 2026: `{ latest: '0.2.0-beta.2', beta: '0.2.0-beta.2' }`. |
 | GitHub release | `v0.2.0-beta.1` pre-release, published 2026-12-09T02:34:19Z. Earlier: `v0.1.0-beta.1`, 2026-12-03. | `gh api repos/jhrzic/linkvet/releases` |
 | Claude Code plugin | On `main` in `plugins/linkvet/`. Installable from the repository's own marketplace: `/plugin install linkvet --marketplace jhrzic/linkvet`. | Marketplace install, hook block of `npm install lodahs`, and MCP `tools/list` verified in a throwaway config at `69f392f` (see `/mnt/project-files/linkvet/directory-validation-audit.md`, section 5). |
 | Plugin directory listing | **Submission failed** on 9 December 2026. Command hooks, a local MCP server, and executable scripts are only accepted from a Verified organization. Verified requires proving a domain with a DNS TXT record. | Portal result reported by John; analysis in the directory validation audit. Fixable items: [DIRECTORY-REMEDIATION.md](DIRECTORY-REMEDIATION.md), addressed in open [PR #73](https://github.com/jhrzic/linkvet/pull/73) (not merged; portal Validate not re-run). |
