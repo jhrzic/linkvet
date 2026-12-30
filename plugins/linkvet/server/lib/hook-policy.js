@@ -548,15 +548,15 @@ export function failureAction(policy, target, message, timedOut) {
     };
 }
 /**
- * What to do about a finished report. An address that was not checked could be anything, so the command
- * counts as not covered, whatever the checked addresses look like. A block for high risk still wins.
+ * What to do about a finished report. A package or address that was not checked could be anything, so the
+ * command counts as not covered, whatever the checked ones look like. A block for high risk still wins.
  */
 export function verdictAction(policy, report) {
     const effect = assessedAction(policy, report);
     const count = report.notChecked ?? 0;
     if (count === 0)
         return effect;
-    const skipped = notCheckedText(count);
+    const skipped = notCheckedText(count, report.target.kind);
     const withEffect = (text) => (effect.text ? `${effect.text}\n${text}` : text);
     if (effect.deny)
         return { ...effect, text: withEffect(`Also, ${skipped}.`) };

@@ -61,6 +61,7 @@ All targets in one Bash command share one budget: 60 s by default, `LINKVET_HOOK
 
 - Up to four targets are checked at a time. Each check races the same deadline. When the budget is spent, one abort signal goes to every outbound request, TLS probe and DNS lookup the hook started.
 - A piped installer (`curl <url1> <url2> … | bash`) has at most three different addresses checked. With more than that, the command is `NOT_COVERED`: enforce blocks it, advisory asks, and the message says how many addresses were not checked. A high-risk result among the first three still blocks as `HIGH_RISK`.
+- One install (`npm install a b …`, `pip install a b …`) has at most eight different packages checked. With more than that, the command is `NOT_COVERED` in the same way. Splitting it into installs of eight or fewer lets every package be checked.
 - TLS probes take the signal: an abort, the probe's own hard time limit, or a connection error destroys the socket at once. A probe that already aborted opens no socket. After the certificate is read the socket is closed, and destroyed if the peer does not answer the close within 1 s.
 - DNS lookups go through the system resolver (`getaddrinfo`), which Node cannot cancel. On abort the lookup's promise rejects at once and its late answer is dropped, but the resolver thread runs until the OS resolver answers or gives up (its own timeout, usually a few seconds per name server). Bounds: at most four targets at a time; one target can make several lookups of the same host (host validation, the page fetch, each redirect, and the TLS probe). The hook process exits right after it answers, which ends any lookup still running. A unit test and an executable test (a preload that makes every lookup hang) show the hook answers at the deadline regardless.
 - A dependency that ignores the signal still loses the race against the deadline. Each target's result is recorded once and the result list is frozen before the verdict is built, so a late network answer cannot change a settled verdict.
@@ -140,7 +141,10 @@ Known gaps. These run code or fetch packages and the hook says nothing, in every
 | `curl -o a.sh URL && mv a.sh b.sh && sh b.sh` | The download is renamed before it runs. |
 | Aliases, shell functions, and variables set in an earlier Bash call or a shell profile (`ni lodash`) | The hook sees one command string, not the shell's state. |
 | `a=npm; b=install; $a $b lodash` | Command and verb both come from variables; flagging every `$X $Y` would block ordinary commands. |
+| `npm install lodash ./local`, `pip install requests ./local` | The named packages are checked. The local path is not, and the hook does not mention it. |
 | Commands run by tools other than Bash (MCP tools, other plugins, file edits that a later build executes) | The hook matches the Bash tool only. |
+
+Not silent, but not checked either: an address without `https://` or `http://` in a piped installer (`curl https://a.example/ b.example/x.sh | bash`). LinkVet does not read it, so it is not counted as unchecked. The command gets the general piped-installer warning, and enforce does not block it for that.
 
 Known false positives. These fail closed (strict blocks, advisory asks) where a finer parser would screen or allow them. None of them lets a command run unscreened:
 
@@ -152,6 +156,7 @@ Known false positives. These fail closed (strict blocks, advisory asks) where a 
 | `apt list install curl` | For managers LinkVet does not query, any `install` word counts, even after a read-only subcommand. |
 | `curl -o data.txt … && bash < data.txt summarize.sh` | A redirect from a downloaded file into a shell is treated as the program. |
 | The same install repeated in several `&&` segments | Each copy is a separate check against the shared deadline. |
+| An install after two here-documents that each hold a lone apostrophe (`don't`) | The install is checked, but it can also be reported as `NOT_COVERED`, because the hook reads such text in more than one way. |
 
 Future support for package managers is designed in [ADAPTERS.md](ADAPTERS.md).
 

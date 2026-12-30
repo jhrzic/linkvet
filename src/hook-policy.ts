@@ -44,12 +44,12 @@ export interface DispositionReport {
   verdict: Verdict;
   risk: number;
   summary: string;
-  target: { label: string };
+  target: { label: string; kind?: string };
   signals: { id: string; detail: string }[];
   status?: unknown;
   scanStatus?: unknown;
   coverage?: unknown;
-  /** Addresses in the command that the check left out. */
+  /** Packages or addresses in the command that the check left out. */
   notChecked?: number;
 }
 
@@ -554,14 +554,14 @@ export function failureAction(policy: HookPolicy, target: string, message: strin
 }
 
 /**
- * What to do about a finished report. An address that was not checked could be anything, so the command
- * counts as not covered, whatever the checked addresses look like. A block for high risk still wins.
+ * What to do about a finished report. A package or address that was not checked could be anything, so the
+ * command counts as not covered, whatever the checked ones look like. A block for high risk still wins.
  */
 export function verdictAction(policy: HookPolicy, report: DispositionReport): PolicyEffect {
   const effect = assessedAction(policy, report);
   const count = report.notChecked ?? 0;
   if (count === 0) return effect;
-  const skipped = notCheckedText(count);
+  const skipped = notCheckedText(count, report.target.kind);
   const withEffect = (text: string): string => (effect.text ? `${effect.text}\n${text}` : text);
   if (effect.deny) return { ...effect, text: withEffect(`Also, ${skipped}.`) };
   if (policy.mode === "enforce") {

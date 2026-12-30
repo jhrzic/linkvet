@@ -35,8 +35,13 @@ export function asBool(value) {
 export function unique(values) {
     return [...new Set(values.filter((value) => value.length > 0))];
 }
-export function notCheckedText(count) {
-    return `${count} ${count === 1 ? "address was" : "addresses were"} not checked`;
+/** `total` gives "2 of 10 packages were not checked". */
+export function notCheckedText(count, kind, total) {
+    const isPackage = kind === "npm" || kind === "pypi";
+    const one = isPackage ? "package" : "address";
+    const many = isPackage ? "packages" : "addresses";
+    const noun = (total ?? count) === 1 ? one : many;
+    return `${count}${total === undefined ? "" : ` of ${total}`} ${noun} ${count === 1 ? "was" : "were"} not checked`;
 }
 export function redact(value) {
     return value
