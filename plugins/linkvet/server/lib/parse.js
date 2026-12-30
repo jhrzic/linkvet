@@ -192,7 +192,7 @@ function pipedInstallerUrls(command) {
         // wget may read the word as one URL with another host, so check that reading too.
         const parts = (word.match(/https?:\/\/\S+/gi) ?? []).map(trim);
         const onlyUrls = word.trim().split(/\s+/).every((part) => /^https?:\/\//i.test(part));
-        return onlyUrls || !URL.canParse(whole) ? parts : [whole, ...parts];
+        return onlyUrls ? parts : [whole, ...parts];
     });
 }
 const PIPED_SHELLS = new Set(["sh", "bash", "zsh"]);

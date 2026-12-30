@@ -1,7 +1,7 @@
 import { envVar, PRODUCT_NAME } from "./brand.js";
 import { packageArgs, shellWords, substitutionMatcher } from "./parse.js";
 import { NPX_FLAG_OPTIONS, NPX_VALUE_OPTIONS, npxOptions, npxUnscreened } from "./npx.js";
-import { extractTargetsFromShell, normalizeShell, shellSegments, shiftReading } from "./shell.js";
+import { extractTargetsFromShell, normalizeShell, otherReadings, shellSegments } from "./shell.js";
 /**
  * Dispositions the hook uses when deciding to allow or deny.
  *
@@ -59,7 +59,8 @@ const DYNAMIC_TEXT = /\$[({A-Za-z_0-9@*#?!-]|`/;
 export function classifyCommand(command) {
     const normalized = normalizeShell(command);
     const coverage = classifySegments(shellSegments(normalized));
-    if (normalized === command)
+    const readings = otherReadings(command);
+    if (normalized === command && readings.length === 0)
         return coverage;
     // The rewrite can misread text, so nothing it makes disappear may pass in silence: an install
     // that only the original text shows is reported as not screened.
@@ -67,9 +68,8 @@ export function classifyCommand(command) {
     const known = new Set([...coverage.targets, ...coverage.uncovered].map(key));
     const joined = command.replace(/(\\\\)|\\\n/g, (_, escaped) => escaped ?? "");
     const raw = classifySegments(shellSegments(joined).flatMap((segment) => shellSegments(normalizeShell(segment))));
-    const shift = shiftReading(command);
-    const shifted = shift === null ? { targets: [], uncovered: [] } : classifySegments(shellSegments(shift));
-    const missed = [...raw.targets, ...raw.uncovered, ...shifted.targets, ...shifted.uncovered].filter((text) => !known.has(key(text)));
+    const others = [raw, ...readings.map((reading) => classifySegments(shellSegments(reading)))];
+    const missed = others.flatMap(({ targets, uncovered }) => [...targets, ...uncovered]).filter((text) => !known.has(key(text)));
     return missed.length > 0 ? { targets: coverage.targets, uncovered: [...new Set([...coverage.uncovered, ...missed])] } : coverage;
 }
 function classifySegments(segments) {
@@ -628,18 +628,17 @@ const SHELL_BINS = new Set(["bash", "sh", "zsh", "dash", "ash", "ksh"]);
  * Local project installs with no package argument (`npm install`, `npm ci`)
  * are not included. Past the depth limit the wrapper is treated as unscreened.
  */
-function hidesInstall(text, depth, tryShift = true) {
+function hidesInstall(text, depth, tryOthers = true) {
     if (depth > 3)
         return true;
     // Once per depth, so the two readings cannot call each other forever.
-    const shift = tryShift ? shiftReading(text) : null;
-    if (shift !== null && hidesInstall(shift, depth, false))
+    if (tryOthers && otherReadings(text).some((reading) => hidesInstall(reading, depth, false)))
         return true;
     // A nested script can hold several commands: `bash -c 'ls && brew install x'`. Look at each one.
     const segments = shellSegments(normalizeShell(text));
     // Reading a here-document that never closes can make the text longer. Only a shorter part stays at this
     // depth, so this always ends.
-    const inside = (part) => hidesInstall(part, part.length < text.length ? depth : depth + 1, tryShift);
+    const inside = (part) => hidesInstall(part, part.length < text.length ? depth : depth + 1, tryOthers);
     if (segments.length > 1)
         return segments.some(inside) || downloadThenRun(segments).length > 0;
     const segment = segments[0] ?? "";

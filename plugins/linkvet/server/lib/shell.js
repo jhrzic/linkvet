@@ -17,7 +17,7 @@ const ANSI_ESCAPES = { a: "\x07", b: "\b", e: "\x1b", E: "\x1b", f: "\f", n: "\n
  * `let x=1<<2` can be taken for a here-document, so callers that must not miss an
  * install read the original text as well. Runs in linear time.
  */
-export function normalizeShell(input, readHeredocs = true) {
+export function normalizeShell(input, { readHeredocs = true, commentAfterParens } = {}) {
     if (!/\\\n|\$['"]|#|<</.test(input))
         return input;
     let out = "";
@@ -50,7 +50,7 @@ export function normalizeShell(input, readHeredocs = true) {
             const end = arithmeticEnd(input, char === "$" ? i + 1 : i);
             if (end > 0) {
                 // A comment can follow the command `((...))`, but not the value `$((...))` or `[[ x =~ ((x))# ]]`.
-                wordStart = char === "(" && !inTest;
+                wordStart = char === "(" && (commentAfterParens ?? (atWordStart && !inTest));
                 out += input.slice(i, end);
                 i = end - 1;
                 continue;
@@ -180,13 +180,21 @@ export function normalizeShell(input, readHeredocs = true) {
     return unclosed + out;
 }
 /**
- * `$[1<<x]`, `a[1<<x]=1`, `${a:1<<x}` and `$((` over several lines can hold a shift, not a here-document.
- * Returns the command read that way, or null when it has no such form.
+ * Other ways to read a command that this module cannot tell apart for certain:
+ * - `$[1<<x]`, `a[1<<x]=1`, `${a:1<<x}` and `$((` over several lines can hold a shift, not a here-document.
+ * - In `((x))#` the `#` starts a comment, but in `@((x))#` (a pattern) it does not.
  */
-export function shiftReading(input) {
+export function otherReadings(input) {
+    const readings = [];
     const shift = input.lastIndexOf("<<");
     const mayShift = [input.indexOf("(("), input.indexOf("["), input.indexOf("${")].some((at) => at >= 0 && at < shift);
-    return mayShift ? normalizeShell(input, false) : null;
+    if (mayShift)
+        readings.push(normalizeShell(input, { readHeredocs: false }));
+    if (/\)\)(?:\\\n)*#/.test(input)) {
+        for (const commentAfterParens of [true, false])
+            readings.push(normalizeShell(input, { commentAfterParens }));
+    }
+    return readings;
 }
 const MAX_ARITHMETIC = 1_000;
 /** Text after which a new command starts. */
