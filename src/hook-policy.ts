@@ -111,17 +111,21 @@ const DYNAMIC_TEXT = /\$[({A-Za-z_0-9@*#?!-]|`/;
 
 export function classifyCommand(command: string): CommandCoverage {
   const normalized = normalizeShell(command);
-  const coverage = classifyNormalized(normalized);
-  if (normalized === command || coverage.targets.length > 0 || coverage.uncovered.length > 0) return coverage;
-  // The rewrite only helps the scanners. If it is what made an install disappear, report the command.
-  const raw = classifyNormalized(command);
-  return raw.targets.length > 0 || raw.uncovered.length > 0 ? { targets: [], uncovered: [command] } : coverage;
+  const coverage = classifySegments(shellSegments(normalized));
+  if (normalized === command) return coverage;
+  // The rewrite can misread text, so nothing it makes disappear may pass in silence: an install
+  // that only the original text shows is reported as not screened.
+  const key = (text: string): string => text.replace(/[\s'"\\$]/g, "");
+  const known = new Set([...coverage.targets, ...coverage.uncovered].map(key));
+  const joined = command.replace(/(\\\\)|\\\n/g, (_, escaped: string | undefined) => escaped ?? "");
+  const raw = classifySegments(shellSegments(joined).flatMap((segment) => shellSegments(normalizeShell(segment))));
+  const missed = [...raw.targets, ...raw.uncovered].filter((text) => !known.has(key(text)));
+  return missed.length > 0 ? { targets: coverage.targets, uncovered: [...new Set([...coverage.uncovered, ...missed])] } : coverage;
 }
 
-function classifyNormalized(command: string): CommandCoverage {
+function classifySegments(segments: string[]): CommandCoverage {
   const targets: string[] = [];
   const uncovered: string[] = [];
-  const segments = shellSegments(command);
   // A target whose package or URL is filled in by the shell cannot be screened:
   // the hook would check the literal text "$P", not what npm receives.
   for (const segment of segments) {

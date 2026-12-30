@@ -56,6 +56,12 @@ describe("shell coverage regression matrix", () => {
     expect(Date.now() - started).toBeLessThan(2000);
   });
 
+  it("stays fast on thousands of comments inside unclosed substitutions", () => {
+    const started = Date.now();
+    classifyCommand(`${"$(".repeat(30_000)}\n${"#\n".repeat(30_000)}`);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
   it("stays fast on a long run of spaces inside a pipeline", () => {
     const started = Date.now();
     classifyCommand(`echo x | a${" ".repeat(100_000)}b`);

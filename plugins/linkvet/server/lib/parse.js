@@ -180,7 +180,8 @@ function pipedInstallerUrls(command) {
     if (!commandPipesToShell(command))
         return null;
     // Read the URL from the words the shell sees: `https://a.exa"mple.com/x"` is one URL, not `https://a.exa`.
-    return shellWords(command).flatMap((word) => /^https?:\/\//i.test(word) ? [word.replace(/[),.;]+$/, "")] : [...word.matchAll(/https?:\/\/[^\s'")]+/gi)].map((match) => match[0].replace(/[),.;]+$/, "")));
+    // A quote or `)` left in such a word is part of the URL, also after an option name (`--url=https://…`).
+    return shellWords(command).flatMap((word) => /^[^\s'"()]*?https?:\/\/\S+$/i.test(word) ? [word.slice(word.search(/https?:\/\//i)).replace(/[),.;]+$/, "")] : [...word.matchAll(/https?:\/\/[^\s'")]+/gi)].map((match) => match[0].replace(/[),.;]+$/, "")));
 }
 const PIPED_SHELLS = new Set(["sh", "bash", "zsh"]);
 /**

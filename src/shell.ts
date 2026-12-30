@@ -17,18 +17,20 @@ const ANSI_ESCAPES: Record<string, string> = { a: "\x07", b: "\b", e: "\x1b", E:
  *   here-document is dropped when it would otherwise look like an open quote and
  *   hide every later command.
  *
- * Runs in linear time.
+ * `let x=1<<2` can be taken for a here-document, so callers that must not miss an
+ * install read the original text as well. Runs in linear time.
  */
 export function normalizeShell(input: string): string {
   if (!/\\\n|\$['"]|#|<</.test(input)) return input;
   let out = "";
   // One frame per open `$(` or backtick, because quoting starts fresh inside it.
-  const frames: ShellFrame[] = [{ close: "", quoted: false, depth: 0, arithmetic: false }];
+  const frames: ShellFrame[] = [{ close: "", quoted: false, depth: 0 }];
   let heredocs: Heredoc[] = [];
   let lastLines: Map<string, number> | undefined;
   // A `#` starts a comment only at the start of a word. An escaped space or a joined line does not start one.
   let wordStart = true;
   let unclosed = "";
+  let inBackticks = false;
   for (let i = 0; i < input.length; i += 1) {
     const frame = frames[frames.length - 1]!;
     const char = input[i]!;
@@ -41,21 +43,28 @@ export function normalizeShell(input: string): string {
       i += 1;
       continue;
     }
+    if (next === "(" && (char === "$" || (char === "(" && !frame.quoted))) {
+      const end = arithmeticEnd(input, char === "$" ? i + 1 : i);
+      if (end > 0) {
+        out += input.slice(i, end);
+        i = end - 1;
+        continue;
+      }
+    }
     if (char === "$" && next === "(") {
-      const arithmetic = input[i + 2] === "(";
-      frames.push({ close: ")", quoted: false, depth: 1, arithmetic });
+      frames.push({ close: ")", quoted: false, depth: 1 });
       out += "$(";
       i += 1;
       wordStart = true;
       continue;
     }
     if (char === "`") {
-      const open = frames.findLastIndex(({ close }) => close === "`");
-      if (open >= 0) frames.length = open;
+      if (inBackticks) frames.length = frames.findLastIndex(({ close }) => close === "`");
       else {
-        frames.push({ close: "`", quoted: false, depth: 0, arithmetic: false });
+        frames.push({ close: "`", quoted: false, depth: 0 });
         wordStart = true;
       }
+      inBackticks = !inBackticks;
       out += char;
       continue;
     }
@@ -90,23 +99,20 @@ export function normalizeShell(input: string): string {
       continue;
     }
     if (char === "#" && atWordStart) {
-      const end = commentEnd(input, i, frames.some(({ close }) => close === "`"));
+      const end = commentEnd(input, i, inBackticks);
       out += closedText(input.slice(i, end));
       i = end - 1;
       continue;
     }
     wordStart = /[\s;&|()<>]/.test(char);
-    if (char === "(") {
-      if (next === "(" && frame.depth === (frame.close === ")" ? 1 : 0)) frame.arithmetic = true;
-      frame.depth += 1;
-    } else if (char === ")" && frame.depth > 0) {
+    if (char === "(") frame.depth += 1;
+    else if (char === ")" && frame.depth > 0) {
       frame.depth -= 1;
-      if (frame.depth === (frame.close === ")" ? 1 : 0)) frame.arithmetic = false;
       if (frame.depth === 0 && frame.close === ")") {
         frames.pop();
         wordStart = false;
       }
-    } else if (char === "<" && next === "<" && !frame.arithmetic) {
+    } else if (char === "<" && next === "<") {
       if (input[i + 2] === "<") {
         out += "<<<";
         i += 2;
@@ -155,8 +161,6 @@ interface ShellFrame {
   close: "" | ")" | "`";
   quoted: boolean;
   depth: number;
-  /** Inside `$((...))` or `((...))`, where `<<` is a shift and not a here-document. */
-  arithmetic: boolean;
 }
 
 interface Heredoc {
@@ -165,6 +169,27 @@ interface Heredoc {
   tabs: boolean;
   /** `<<'EOF'`: nothing in the body is expanded. */
   literal: boolean;
+}
+
+const MAX_ARITHMETIC = 1_000;
+
+/**
+ * Where `((...))` ends when it starts at `from`, or -1. Only a form that closes with `))` on the same line
+ * is arithmetic for certain. `((cat <<EOF` is two subshells, and its here-document needs a newline.
+ */
+function arithmeticEnd(input: string, from: number): number {
+  if (input[from] !== "(" || input[from + 1] !== "(") return -1;
+  let depth = 0;
+  for (let i = from; i < input.length && i < from + MAX_ARITHMETIC; i += 1) {
+    const char = input[i]!;
+    if (/['"`\\\n]/.test(char)) return -1;
+    if (char === "(") depth += 1;
+    else if (char === ")") {
+      depth -= 1;
+      if (depth === 1) return input[i + 1] === ")" ? i + 2 : -1;
+    }
+  }
+  return -1;
 }
 
 /** A comment ends at the newline or, inside backticks, at the closing backtick. */
@@ -198,6 +223,10 @@ function textWithSubstitutions(text: string): string {
         i = end;
         continue;
       }
+      // Its end cannot be found, so read what follows as commands.
+      out += "\n";
+      i += 1;
+      continue;
     }
     if (char === "`") {
       const end = closingBacktick(text, i + 1);
