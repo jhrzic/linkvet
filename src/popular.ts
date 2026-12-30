@@ -45,12 +45,16 @@ const GLUED_NAMES = new Set(["baileys"]);
 /** Malicious lookalikes are usually removed within days or months, so a name that is still up after this long is not one. */
 const LONG_ESTABLISHED_DAYS = 5 * 365;
 
-/** `takenDown`: the registry replaced the package with a security placeholder, so its age says nothing good. */
-export function typosquatWeight(distance: number, ageDays: number | undefined, versionCount: number, takenDown = false): number {
-  const base = distance === 1 ? 50 : 30;
-  const established = ageDays !== undefined && ((ageDays >= 180 && versionCount >= 8) || (ageDays >= LONG_ESTABLISHED_DAYS && !takenDown));
-  if (established) return distance === 1 ? 15 : 10;
-  return base;
+/**
+ * `takenDown`: the registry replaced the package with a security placeholder, so its age says nothing good.
+ * `fiveYearRule`: age alone is enough after five years. Only npm uses it, because only npm was measured.
+ */
+export function typosquatWeight(distance: number, ageDays: number | undefined, versionCount: number, options: { takenDown?: boolean; fiveYearRule?: boolean } = {}): number {
+  const close = distance === 1;
+  if (ageDays === undefined || options.takenDown) return close ? 50 : 30;
+  const established = (ageDays >= 180 && versionCount >= 8) || (options.fiveYearRule === true && ageDays >= LONG_ESTABLISHED_DAYS);
+  if (established) return close ? 15 : 10;
+  return close ? 50 : 30;
 }
 
 export function findImpersonation(name: string, popular: readonly string[]): { popular: string } | null {

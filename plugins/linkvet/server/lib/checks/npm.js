@@ -106,6 +106,8 @@ export async function inspectNpm(specName, version, deps) {
             source: "builtin",
         });
     }
+    // The newest version says whether npm took the name down, also when an older one was asked for.
+    const placeholder = [latest, asString(asRecord(json["dist-tags"])?.latest)].find((entry) => entry?.includes("-security"));
     if (typosquat) {
         evidence.push({
             id: "package.typosquat",
@@ -113,7 +115,7 @@ export async function inspectNpm(specName, version, deps) {
             title: "Package name is very close to a popular package",
             detail: `“${name}” is edit distance ${typosquat.distance} from “${typosquat.popular}”. Confirm the name before installing.`,
             url: page,
-            weight: typosquatWeight(typosquat.distance, age, versionCount, latest?.includes("-security")),
+            weight: typosquatWeight(typosquat.distance, age, versionCount, { takenDown: placeholder !== undefined, fiveYearRule: true }),
             source: "builtin",
         });
     }
@@ -130,12 +132,12 @@ export async function inspectNpm(specName, version, deps) {
             source: "builtin",
         });
     }
-    if (latest?.includes("-security")) {
+    if (placeholder) {
         evidence.push({
             id: "package.security-holding",
             level: "risk",
             title: "npm replaced this package with a security placeholder",
-            detail: `${name}@${latest} is a security holding version. npm uses that version when a name was taken down, usually after a malware report.`,
+            detail: `${name}@${placeholder} is a security holding version. npm uses that version when a name was taken down, usually after a malware report.`,
             url: page,
             weight: 25,
             source: "builtin",

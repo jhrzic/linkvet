@@ -1,7 +1,7 @@
-import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { errorMessage } from "./errors.js";
-import { binBase, pipeStages, pmInvocation, shellEvalBody, stripWrappers } from "./hook-policy.js";
+import { binBase, pipeStages, pipInstallArgs, pmInvocation, shellEvalBody, stripWrappers } from "./hook-policy.js";
 import { shellWords } from "./parse.js";
 import { damerauLevenshtein } from "./levenshtein.js";
 import { findTyposquat, POPULAR_NPM, POPULAR_PYPI } from "./popular.js";
@@ -19,8 +19,12 @@ export const MAX_MANIFEST_BYTES = 20_000_000;
 /** Names sent to the registry check for one command. */
 export const MAX_FLAGGED_NAMES = 25;
 const MAX_REQUIREMENT_FILES = 20;
+const MAX_WORKSPACES = 1_000;
 const MAX_SHELL_DEPTH = 5;
 const NPM_INSTALL_VERBS = new Set(["install", "i", "in", "ins", "inst", "insta", "instal", "isnt", "isnta", "isntal", "isntall", "add", "ci", "clean-install", "ic", "install-clean", "install-test", "it", "install-ci-test", "cit", "update", "up", "upgrade"]);
+const PIP_INDEX_OPTIONS = ["-i", "--index-url", "--extra-index-url", "--index", "--default-index"];
+const PUBLIC_NPM_HOSTS = new Set(["registry.npmjs.org", "registry.yarnpkg.com"]);
+const PUBLIC_PYPI_HOSTS = new Set(["pypi.org"]);
 const NPM_FOLDER_OPTIONS = ["--prefix", "-C", "--dir", "--cwd"];
 /** Installs in `command` that read a dependency file. `cwd` is the folder the command starts in. */
 export function manifestInstalls(command, cwd) {
@@ -73,38 +77,36 @@ function collectInstall(base, rest, cwd, found) {
         const bareYarn = base === "yarn" && sub === undefined && !rest.some((word) => ["-v", "--version", "-h", "--help"].includes(word));
         if (!bareYarn && !NPM_INSTALL_VERBS.has(sub ?? ""))
             return;
-        if (rest.some((word) => word === "-g" || word === "--global" || word === "--location=global"))
+        if (rest.some((word) => word === "-g" || word === "--global" || word === "--location=global")
+            || optionValues(rest, ["--location"]).includes("global"))
             return;
         const folder = optionValues(rest, NPM_FOLDER_OPTIONS).at(-1);
         const directory = folder === undefined ? cwd : resolveFolder(cwd, folder);
+        const host = otherHost(optionValues(rest, ["--registry"]), PUBLIC_NPM_HOSTS);
         if (directory !== undefined)
-            found.push({ kind: "npm", directory, walkUp: folder === undefined });
+            found.push({ kind: "npm", directory, walkUp: folder === undefined, host });
         return;
     }
     const args = pipInstallArgs(base, rest);
     if (!args)
         return;
-    for (const value of optionValues(args, ["-r", "--requirement"], true)) {
-        if (/^https?:\/\//i.test(value))
-            continue;
+    const files = [];
+    for (const value of requirementFiles(args)) {
         const file = resolveFolder(cwd, value);
         if (file !== undefined)
-            found.push({ kind: "pypi", file });
+            files.push(file);
     }
+    if (files.length > 0)
+        found.push({ kind: "pypi", files, host: otherHost(optionValues(args, PIP_INDEX_OPTIONS, true), PUBLIC_PYPI_HOSTS) });
 }
-/** Words after `pip install`, `python -m pip install` or `uv pip install`. */
-function pipInstallArgs(base, rest) {
-    let words;
-    if (/^pip[0-9.]*$/.test(base))
-        words = rest;
-    else if (/^python[0-9.]*$/.test(base) && rest[0] === "-m" && rest[1] === "pip")
-        words = rest.slice(2);
-    else if (base === "uv" && rest[0] === "pip")
-        words = rest.slice(1);
-    else
-        return null;
-    const at = words.findIndex((word) => !word.startsWith("-"));
-    return at >= 0 && words[at] === "install" ? words.slice(at + 1) : null;
+/** Local files named by `-r`, also when it is joined to flags as in `-qr`. */
+function requirementFiles(words) {
+    const separate = words.map((word) => word.replace(/^-[qvUI]+r/, "-r"));
+    return optionValues(separate, ["-r", "--requirement"], true).filter((value) => value && !/^https?:\/\//i.test(value));
+}
+/** The first of `urls` that is not a public registry. uv also writes an index as `name=url`. */
+function otherHost(urls, known) {
+    return urls.map((url) => hostOf(url.replace(/^[\w.-]+=/, "")) ?? "another registry").find((host) => !known.has(host));
 }
 /** Values of an option written as `--name value`, `--name=value` and, when `attached`, `-nvalue`. */
 function optionValues(words, names, attached = false) {
@@ -131,21 +133,93 @@ function optionValues(words, names, attached = false) {
 export function scanManifests(installs) {
     const scan = { targets: [], unscreened: [], failures: [] };
     const dependencies = [];
-    const read = new Set();
     for (const install of installs) {
-        if (install.kind === "npm") {
-            for (const folder of projectFolders(install.directory, install.walkUp)) {
-                for (const name of ["package.json", "package-lock.json", "npm-shrinkwrap.json"]) {
-                    readNpmFile(path.join(folder, name), read, dependencies, scan);
-                }
-            }
-        }
-        else {
-            readRequirements(install.file, read, dependencies, scan);
-        }
+        const found = [];
+        // Per install, because the same file can be installed from two registries.
+        const read = new Set();
+        let host = install.host;
+        if (install.kind === "npm")
+            readProject(install.directory, install.walkUp, read, found, scan);
+        else
+            host = readRequirements(install.files, read, found, scan) ?? host;
+        for (const dependency of found)
+            dependencies.push(host === undefined ? dependency : { ...dependency, host });
     }
     pickLookalikes(dependencies, scan);
     return scan;
+}
+function readProject(directory, walkUp, read, out, scan) {
+    const folders = projectFolders(directory, walkUp);
+    for (const folder of folders) {
+        for (const name of ["package.json", "package-lock.json", "npm-shrinkwrap.json"])
+            readNpmFile(path.join(folder, name), read, out, scan);
+    }
+    // An install at the workspace root installs every workspace, and `--workspace` picks one of them.
+    const [root] = folders;
+    if (root === undefined || folders.length > 1)
+        return;
+    const { workspaces, complete } = workspaceFolders(root);
+    if (!complete)
+        scan.failures.push({ file: "package.json", message: `it has more than ${MAX_WORKSPACES} workspace folders` });
+    if (workspaces.length === 0)
+        return;
+    const listed = [];
+    const local = new Set();
+    for (const folder of workspaces) {
+        const file = path.join(folder, "package.json");
+        const name = packageJson(file)?.name;
+        if (typeof name === "string")
+            local.add(name.toLowerCase());
+        readNpmFile(file, read, listed, scan);
+    }
+    // A workspace that depends on another one uses the local folder, not the registry.
+    out.push(...listed.filter((dependency) => !local.has(dependency.name)));
+}
+/** Folders that the `workspaces` patterns of `root` name: literal parts, `*` inside a part, and `**`. */
+function workspaceFolders(root) {
+    const field = packageJson(path.join(root, "package.json"))?.workspaces;
+    const list = Array.isArray(field) ? field : asRecord(field)?.packages;
+    const patterns = (Array.isArray(list) ? list : []).filter((entry) => typeof entry === "string");
+    const matches = (wanted) => {
+        const found = new Set();
+        for (const pattern of wanted) {
+            let folders = [root];
+            for (const part of pattern.split("/").filter((entry) => entry && entry !== ".")) {
+                // One extra folder is enough to know that the limit was passed.
+                folders = folders.flatMap((folder) => expandPart(folder, part)).slice(0, MAX_WORKSPACES + 1);
+            }
+            for (const folder of folders)
+                if (folder !== root)
+                    found.add(folder);
+        }
+        return found;
+    };
+    const excluded = matches(patterns.filter((entry) => entry.startsWith("!")).map((entry) => entry.slice(1)));
+    const workspaces = [...matches(patterns.filter((entry) => !entry.startsWith("!")))].filter((folder) => !excluded.has(folder));
+    return { workspaces: workspaces.slice(0, MAX_WORKSPACES), complete: workspaces.length <= MAX_WORKSPACES };
+}
+function expandPart(folder, part) {
+    if (part === "**") {
+        const all = [folder];
+        for (let i = 0; i < all.length && all.length <= MAX_WORKSPACES; i += 1)
+            all.push(...subfolders(all[i]));
+        return all;
+    }
+    if (!part.includes("*"))
+        return [path.join(folder, part)];
+    const parts = part.split("*").map((text) => text.replace(/[.+?^${}()|[\]\\]/g, "\\$&"));
+    const matcher = new RegExp(`^${parts.join("[^/]*")}$`);
+    return subfolders(folder).filter((child) => matcher.test(path.basename(child)));
+}
+function subfolders(folder) {
+    try {
+        return readdirSync(folder, { withFileTypes: true })
+            .filter((entry) => entry.isDirectory() && entry.name !== "node_modules" && !entry.name.startsWith("."))
+            .map((entry) => path.join(folder, entry.name));
+    }
+    catch {
+        return [];
+    }
 }
 /** The nearest folder with a package.json or npm lockfile, and the workspace root above it. */
 function projectFolders(start, walkUp) {
@@ -175,12 +249,15 @@ function exists(file) {
     }
 }
 function declaresWorkspaces(file) {
+    return packageJson(file)?.workspaces !== undefined;
+}
+function packageJson(file) {
     try {
         const text = readText(file);
-        return text !== null && asRecord(JSON.parse(text))?.workspaces !== undefined;
+        return text === null ? null : asRecord(JSON.parse(text));
     }
     catch {
-        return false;
+        return null;
     }
 }
 /** File text, or null when there is no such file. Throws a plain-English reason when it cannot be read. */
@@ -252,7 +329,6 @@ const NPM_NAME = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9_][a-z0-9._-]*$/i;
 const EXACT_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?$/;
 /** Local folders, git and URL dependencies: the name is not looked up in a registry. */
 const NON_REGISTRY_SPEC = /^(?:(?:file|link|portal|workspace|patch|https?|github|gitlab|bitbucket|gist|ssh|git(?:\+[a-z]+)?):|\.{1,2}\/|\/|~\/|[\w.-]+\/[\w.-]+(?:#.*)?$|git@)/i;
-const PUBLIC_NPM_HOSTS = new Set(["registry.npmjs.org", "registry.yarnpkg.com"]);
 function addNpm(out, rawName, version, file, host) {
     if (!NPM_NAME.test(rawName) || rawName.length > 214)
         return;
@@ -323,8 +399,14 @@ function hostOf(url) {
         return undefined;
     }
 }
-function readRequirements(first, read, out, scan) {
-    const queue = [first];
+/**
+ * Reads the files and those they include. Returns the host of another index when
+ * one is set: pip uses an index set in any of the files for every package, and
+ * the names may be private, so they are not sent to PyPI.
+ */
+function readRequirements(files, read, out, scan) {
+    const queue = [...files];
+    let host;
     let count = 0;
     while (queue.length > 0) {
         const file = queue.shift();
@@ -335,7 +417,7 @@ function readRequirements(first, read, out, scan) {
         count += 1;
         if (count > MAX_REQUIREMENT_FILES) {
             scan.failures.push({ file: shown, message: `more than ${MAX_REQUIREMENT_FILES} requirements files are linked together` });
-            return;
+            return host;
         }
         let text;
         try {
@@ -347,22 +429,15 @@ function readRequirements(first, read, out, scan) {
         }
         if (text === null)
             continue;
-        const names = [];
-        let host;
         for (const raw of text.replace(/\\\r?\n/g, " ").split(/\r?\n/)) {
             const line = raw.replace(/(?:^|\s)#.*$/, "").trim();
             if (!line)
                 continue;
             if (line.startsWith("-")) {
                 const words = line.split(/\s+/);
-                for (const nested of optionValues(words, ["-r", "--requirement"], true)) {
-                    if (nested && !/^https?:\/\//i.test(nested))
-                        queue.push(path.resolve(path.dirname(file), nested));
-                }
-                const index = optionValues(words, ["-i", "--index-url"]).at(-1);
-                // Names in a file with its own index may be private, so they are not sent to PyPI.
-                if (index !== undefined)
-                    host = hostOf(index) ?? "another index";
+                for (const nested of requirementFiles(words))
+                    queue.push(path.resolve(path.dirname(file), nested));
+                host ??= otherHost(optionValues(words, PIP_INDEX_OPTIONS, true), PUBLIC_PYPI_HOSTS);
                 continue;
             }
             const match = /^([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)\s*(?:\[[^\]]*\])?\s*(.*)$/.exec(line);
@@ -373,12 +448,10 @@ function readRequirements(first, read, out, scan) {
             if (!/^(?:$|[=<>!~;(]|--)/.test(rest))
                 continue;
             const version = /^={2,3}\s*([0-9][0-9A-Za-z.!+_-]*)\s*(?:$|;|\s--)/.exec(rest)?.[1];
-            names.push({ kind: "pypi", name: match[1].toLowerCase(), version, file: shown });
+            out.push({ kind: "pypi", name: match[1].toLowerCase(), version, file: shown });
         }
-        const other = host !== undefined && host !== "pypi.org" ? host : undefined;
-        for (const dependency of names)
-            out.push({ ...dependency, host: other });
     }
+    return host;
 }
 const POPULAR_SCOPED = POPULAR_NPM.filter((name) => name.includes("/"));
 /**

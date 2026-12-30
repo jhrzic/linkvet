@@ -1163,11 +1163,11 @@ function composeFetches(rest: string[]): boolean {
 }
 
 /**
- * Every subcommand a `docker`/`podman` argument list could mean. A global option this file does not know
- * may or may not take a value, so both readings are tried: `podman --new-opt /tmp pull nginx` must not
- * read `/tmp` as the subcommand and let the pull through.
+ * Every subcommand an argument list could mean. A global option this file does not know may or may not
+ * take a value, so both readings are tried: `podman --new-opt /tmp pull nginx` must not read `/tmp` as
+ * the subcommand and let the pull through. The first result reads unknown options as flags.
  */
-function containerInvocations(rest: string[], start = 0): { sub?: string; after: number }[] {
+function possibleInvocations(rest: string[], valueOptions: ReadonlySet<string>, flagOptions: ReadonlySet<string>, start = 0): { sub?: string; after: number }[] {
   // Every position a subcommand could start at, explored once each, so the work is linear in the
   // number of words and no reading is dropped however many unknown options come first.
   const results: { sub?: string; after: number }[] = [];
@@ -1191,12 +1191,49 @@ function containerInvocations(rest: string[], start = 0): { sub?: string; after:
       continue;
     }
     const name = word.split("=")[0] ?? word;
-    if (word.includes("=") || CONTAINER_FLAG_OPTIONS.has(name)) pending.push(index + 1);
-    else if (CONTAINER_VALUE_OPTIONS.has(name)) pending.push(index + 2);
+    if (word.includes("=") || flagOptions.has(name)) pending.push(index + 1);
+    else if (valueOptions.has(name)) pending.push(index + 2);
     // Unknown option: it may or may not take the next word as its value. Try both readings.
-    else pending.push(index + 1, index + 2);
+    else pending.push(index + 2, index + 1);
   }
   return results;
+}
+
+function containerInvocations(rest: string[], start = 0): { sub?: string; after: number }[] {
+  return possibleInvocations(rest, CONTAINER_VALUE_OPTIONS, CONTAINER_FLAG_OPTIONS, start);
+}
+
+/** pip global options that take the next word as their value, and those known to take none. */
+const PIP_VALUE_OPTIONS = new Set(["--python", "--log", "--keyring-provider", "--proxy", "--retries", "--timeout", "--exists-action", "--trusted-host", "--cert", "--client-cert", "--cache-dir", "--use-feature", "--use-deprecated", "--resume-retries"]);
+const PIP_FLAG_OPTIONS = new Set(["-h", "--help", "--debug", "--isolated", "--require-virtualenv", "-v", "-vv", "-vvv", "--verbose", "-V", "--version", "-q", "-qq", "-qqq", "--quiet", "--no-input", "--no-cache-dir", "--disable-pip-version-check", "--no-color"]);
+const UV_VALUE_OPTIONS = new Set(["--cache-dir", "--config-file", "--directory", "--project", "--python", "-p", "--color", "--allow-insecure-host"]);
+const UV_FLAG_OPTIONS = new Set(["-q", "-qq", "--quiet", "-v", "-vv", "--verbose", "-n", "--no-cache", "--offline", "--no-config", "--no-progress", "--native-tls", "--system-certs", "--managed-python", "--no-managed-python", "--no-python-downloads", "-h", "--help", "-V", "--version"]);
+
+/** Words after `install` in `pip install`, `python -m pip install` or `uv pip install`, with options allowed before each verb. Null for anything else. */
+export function pipInstallArgs(base: string, rest: string[]): string[] | null {
+  let words: string[] | null = null;
+  if (/^pip[0-9.]*$/.test(base)) words = rest;
+  else if (/^python[0-9.]*$/.test(base)) words = pythonPipWords(rest);
+  else if (base === "uv") {
+    const uv = possibleInvocations(rest, UV_VALUE_OPTIONS, UV_FLAG_OPTIONS).find(({ sub }) => sub === "pip");
+    words = uv ? rest.slice(uv.after) : null;
+  }
+  if (!words) return null;
+  const install = possibleInvocations(words, PIP_VALUE_OPTIONS, PIP_FLAG_OPTIONS).find(({ sub }) => sub === "install");
+  return install ? words.slice(install.after) : null;
+}
+
+/** Words after `-m pip`. Interpreter options can come first, also joined to `-m` as in `-Im`. */
+function pythonPipWords(rest: string[]): string[] | null {
+  for (let i = 0; i < rest.length; i += 1) {
+    const word = rest[i]!;
+    if (/^-[A-Za-z]*mpip$/.test(word)) return rest.slice(i + 1);
+    if (/^-[A-Za-z]*m$/.test(word)) return rest[i + 1] === "pip" ? rest.slice(i + 2) : null;
+    // A script, `-c code` or stdin: later words belong to that program.
+    if (!word.startsWith("-") || word === "-" || word === "--" || /^-[A-Za-z]*c/.test(word)) return null;
+    if (word === "-W" || word === "-X" || word === "--check-hash-based-pycs") i += 1;
+  }
+  return null;
 }
 
 /** Maven options that take the next word as their value. */
@@ -1226,20 +1263,17 @@ const PM_FETCH_VERBS = new Set(["install", "i", "add", "ci", "dlx", "exec", "x",
 
 /**
  * npm, pnpm, yarn, and bun accept options before `install` or `add`. An option
- * the hook does not know may take the next word as its value, so when the word
- * after it is not a fetching verb but the one after that is, the second reading wins.
+ * the hook does not know may take the next word as its value. When the plain
+ * reading is not a fetching verb but another reading is, that one wins.
  */
 export function pmInvocation(base: string, rest: string[]): { sub?: string; args: string[] } {
   const options = new Set([...PM_VALUE_OPTIONS, ...NPX_VALUE_OPTIONS]);
   // `-w` takes a workspace name in npm. In pnpm and yarn it is a flag.
   if (base !== "npm") options.delete("-w");
-  const found = invocationAfterOptions(rest, options);
-  const before = rest[found.after - 2];
-  const unknownOption = before !== undefined && before !== "--" && before.startsWith("-") && !before.includes("=")
-    && !NPX_FLAG_OPTIONS.has(before) && !options.has(before);
-  if (unknownOption && !PM_FETCH_VERBS.has(found.sub ?? "") && PM_FETCH_VERBS.has(rest[found.after] ?? "")) {
-    return { sub: rest[found.after], args: rest.slice(found.after + 1) };
-  }
+  const plain = invocationAfterOptions(rest, options);
+  const found = PM_FETCH_VERBS.has(plain.sub ?? "")
+    ? plain
+    : possibleInvocations(rest, options, NPX_FLAG_OPTIONS).find(({ sub }) => PM_FETCH_VERBS.has(sub ?? "")) ?? plain;
   return { sub: found.sub, args: rest.slice(found.after) };
 }
 
@@ -1277,20 +1311,14 @@ function directRemoteInstall(words: string[]): boolean {
     if ((base === "npx" || base === "pnpx") && npxUnscreened(rest)) return true;
     return remotePackages(rest).length > 0;
   }
-  if (base === "pip" || base === "pip3") {
-    return rest[0] === "install" && packageArgs(rest.slice(1)).length > 0;
-  }
-  if (base === "python" || base === "python3") {
-    if (rest[0] === "-m" && rest[1] === "pip" && rest[2] === "install") return packageArgs(rest.slice(3)).length > 0;
-    return false;
-  }
+  const pipArgs = pipInstallArgs(base, rest);
+  if (pipArgs) return packageArgs(pipArgs).length > 0;
   if (base === "pipx") {
     if (rest[0] === "install") return packageArgs(rest.slice(1)).length > 0;
     if (rest[0] === "run") return remotePackages(rest.slice(1)).length > 0;
     return false;
   }
   if (base === "uv") {
-    if (rest[0] === "pip" && rest[1] === "install") return packageArgs(rest.slice(2)).length > 0;
     if (rest[0] === "add") return packageArgs(rest.slice(1)).length > 0;
     return false;
   }

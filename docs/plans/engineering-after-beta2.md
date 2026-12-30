@@ -11,7 +11,7 @@ Order and state are in [LAUNCH-ROADMAP.md](../launch/LAUNCH-ROADMAP.md). This fi
 1. **Contract test**, `test/contract.test.ts`. Run every row of `test/coverage-matrix.test.ts` through `runHook()` in audit, advisory and enforce. Assert exit code, status line and JSON decision from one table. Move the rows to a shared module first.
 2. **Gap budget.** Fail when the number of `gap` rows goes up. Lower the number in the same PR that closes a gap.
 3. **Mutation test.** Take each `not_covered` and `screened` row and vary quotes, whitespace, wrappers (`env`, `sudo`, `timeout`), absolute paths and `bash -c` nesting. Property: the result never becomes `ignored`, and a screened target keeps its name. Use a fixed seed so CI is repeatable.
-4. **More files in `src/manifest.ts`:** `pnpm-lock.yaml` and `yarn.lock` (names only), `pyproject.toml` dependencies, `poetry.lock`, `uv.lock`. Use the `yaml` package already shipped, and add no dependency.
+4. **More files in `src/manifest.ts`:** `pnpm-lock.yaml` and `yarn.lock` (names only), `pyproject.toml` dependencies, `poetry.lock`, `uv.lock`. Use the `yaml` package already shipped for the YAML files (Yarn 1 `yarn.lock` is not YAML and needs a small line reader). The TOML files need a TOML parser: choose one in that PR and check its size in the plugin, since none ships today.
 5. **Lockfile source check.** Report a public package name whose `resolved` URL points to a host that no other entry uses. Private registries are common, so measure false warnings on real lockfiles first.
 6. **Files made by the same command.** Decide what `git clone … && cd repo && npm install` should say. Asking on every one would be noisy.
 
