@@ -213,9 +213,23 @@ function expandPart(folder, part, problems) {
     }
     if (!part.includes("*"))
         return [path.join(folder, part)];
-    const parts = part.split("*").map((text) => text.replace(/[.+?^${}()|[\]\\]/g, "\\$&"));
-    const matcher = new RegExp(`^${parts.join("[^/]*")}$`);
-    return subfolders(folder, problems).filter((child) => matcher.test(path.basename(child)));
+    return subfolders(folder, problems).filter((child) => matchesStars(path.basename(child), part));
+}
+/** `*` matches any text. Not a regular expression: many stars in one would backtrack for minutes. */
+function matchesStars(name, pattern) {
+    const parts = pattern.split("*");
+    const first = parts[0];
+    const last = parts.at(-1);
+    if (name.length < first.length + last.length || !name.startsWith(first) || !name.endsWith(last))
+        return false;
+    let at = first.length;
+    for (const middle of parts.slice(1, -1)) {
+        const found = name.indexOf(middle, at);
+        if (found < 0)
+            return false;
+        at = found + middle.length;
+    }
+    return at <= name.length - last.length;
 }
 function subfolders(folder, problems) {
     try {
