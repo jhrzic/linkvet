@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const brand = JSON.parse(readFileSync(path.join(here, "..", "brand.json"), "utf8"));
 // The version npm serves, which can be older than package.json on main. Update it after each publish.
-const npmVersion = "0.2.0-beta.1";
+const npmVersion = "0.2.0-beta.2";
 const base = process.env.BASE_PATH
   ? `${process.env.BASE_PATH.startsWith("/") ? "" : "/"}${process.env.BASE_PATH}`.replace(/\/?$/, "/")
   : "/";
