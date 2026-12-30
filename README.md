@@ -1,5 +1,7 @@
 # LinkVet
 
+![LinkVet blocks npm install crossenv with a risk score of 75 out of 100 before it runs](https://raw.githubusercontent.com/jhrzic/linkvet/main/docs/assets/linkvet-hero.png)
+
 **LinkVet checks any link (a GitHub repo, website, npm/PyPI package, install command or social video) and tells you in plain English whether it's legit, suspicious or BS, with the evidence.**
 
 It is for developers and AI coding agents before they clone or install, and for anyone checking a link promoted on TikTok, Instagram, or YouTube. The check is aimed at fake-star repositories, malware forks, typosquats, and scam sites. This is a v0.2 public beta. A low score is a heuristic, not a guarantee.
@@ -33,7 +35,7 @@ Node.js 20 or newer.
 
 ### npm CLI
 
-`linkvet@0.2.0-beta.1` is the version on npm. Both the `latest` and `beta` dist-tags point at it (`npm view linkvet dist-tags` on 11 December 2026), so `npx linkvet` and `npm install -g linkvet` install that beta. The copy on npm still lists its homepage as the GitHub Pages URL. This repository's `package.json` homepage is https://linkvet.xyz, which npm will show after the next publish.
+`npx linkvet` and `npm install -g linkvet` install the `latest` dist-tag. `npx linkvet@beta` runs the newest beta. `npm view linkvet dist-tags` shows which version each one is.
 
 ```bash
 # Run without installing
@@ -223,6 +225,8 @@ Cursor, using the published package:
 
 From a checkout, the same server is `node dist/cli.js mcp`. The tool is `check_link` and takes `{ "link": "..." }`. The same JSON report comes back. The server does not print a banner on stdout.
 
+![How the hook works: the agent sends a command, LinkVet checks metadata and rules, adds up a score, and allows or blocks](https://raw.githubusercontent.com/jhrzic/linkvet/main/docs/assets/linkvet-how-it-works.png)
+
 Claude Code, Cursor and VS Code can run `linkvet hook` before a shell command. The hook screens `git clone`, `npm` / `pnpm` / `yarn` / `npx` installs, `pip install`, `python -m pip install`, and `curl` or `wget` piped to `sh`, `bash`, or `zsh`, including `|&` and a path such as `/bin/sh`. `npm test`, `npm ci`, and a bare `npm install` of the current project are left alone. Exit 0 allows. Exit 2 blocks.
 
 A redirect is not a package name, so `npm install some-pkg > log 2>&1` checks `some-pkg` only, and `tee` in `npm install some-pkg | tee log` is not a package. A package after the redirect is still checked, so `npm install lodash 2>/dev/null express` checks both. Another install after `|` or `&` is still checked, so `npm install lodash & npm install other` checks both. Quoted names such as `"left|right"` stay intact. `curl | bash` stays one install-script target.
@@ -250,7 +254,7 @@ For Cursor, merge [`examples/cursor-hooks.json`](examples/cursor-hooks.json) int
 
 For VS Code, copy [`examples/vscode-hooks.json`](examples/vscode-hooks.json) to `.github/hooks/linkvet.json`. It is for sessions that use the Copilot harness, and agent hooks are still a preview feature there. Copilot skips the file until you trust the folder. The hook reads `toolName` and `toolArgs`. A deny is `{"permissionDecision":"deny","permissionDecisionReason":"..."}` and exit 2, and `{}` leaves the decision to VS Code. If you answer a LinkVet question with "Allow in this Session", VS Code skips LinkVet's later questions in that session too, but denies still apply. Install LinkVet on the PATH your login shell sets first: VS Code blocks the shell command when a hook cannot start. If you commit the file, that applies to everyone who uses the repository, and Copilot CLI and the Copilot cloud agent read it too. Use `~/.copilot/hooks/` to keep it to yourself. Keep `timeoutSec` at 90, because VS Code stops a hook after 30 seconds by default and then carries on as if it had not run. For enforce mode, change the command to `linkvet hook --mode enforce`.
 
-VS Code support is not on npm yet. `linkvet@0.2.0-beta.1` cannot read VS Code payloads: advisory mode checks nothing, and enforce mode blocks every shell command. Until the next release, install [from a checkout](#npm-cli).
+VS Code needs LinkVet 0.2.0-beta.2 or later, so check `linkvet --version`. Version 0.2.0-beta.1 cannot read VS Code payloads: advisory mode checks nothing, and enforce mode blocks every shell command. If `latest` is still 0.2.0-beta.1, use `npm install -g linkvet@beta`.
 
 Enforce mode is not a full shell parser. It fail-closes install and clone shapes it recognises but cannot screen, including a subshell (`(npm i foo)` or `$(npm i foo)`), package-manager flags before the subcommand (`npm --prefix x install foo`, `npm --workspace ws install foo`), `bash -c`, a path-prefixed package manager, and package managers this version does not query (`brew`, `cargo`, `go install`), plus container and Maven fetches (`docker pull`/`run`/`create`/`build`, `docker buildx build`/`bake`/`create`, `docker compose`/`docker-compose` `up`/`build`/`pull`/`run`/`create`, the same for `podman`, and `mvn dependency:get`/`copy`/`unpack`). `mvn install` and `mvn dependency:resolve` are not recognised yet. An install after `|` or `&` is screened when the extractor can read it. `git clone` counts when `clone` is the subcommand, including global flags such as `git -C dir clone`. Another git command that only mentions the word, such as `git log --grep clone`, is left alone. A sentence that merely mentions `npm install`, including one with a quoted `;`, is left alone. Advisory still allows unscreened commands and prints a warning.
 

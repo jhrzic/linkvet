@@ -431,12 +431,12 @@ function isCommandSeparator(word: string): boolean {
   return /^(?:&&|\|\||\|&|[|&;])$/.test(word);
 }
 
-function isRedirect(word: string): boolean {
+export function isRedirect(word: string): boolean {
   return /^(?:&>>?|[0-9]*>>?&[0-9-]+|[0-9]*>>?|[0-9]*<<<|[0-9]*<<|[0-9]*<>|[0-9]*<&[0-9-]+|[0-9]*<)$/.test(word);
 }
 
 /** `2>&1` and `<&0` already include the destination. `>` and `2>` take the next word. */
-function redirectIncludesTarget(word: string): boolean {
+export function redirectIncludesTarget(word: string): boolean {
   return /^(?:[0-9]*>>?&[0-9-]+|[0-9]*<&[0-9-]+)$/.test(word);
 }
 
