@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- LinkVet has a logo: a check mark made of two chain links. The SVG files are in `site/logo/`, and `site/icons.mjs` renders the PNG and ICO sizes. The project site uses it in the header, the browser tab icon and the social preview image. The home page's structured data now names the site, its publisher (Synthos, Inc.) and the logo for search engines, and the site serves an IndexNow key file.
+
 ## 0.2.0-beta.2
 
 - The README has new images taken from the project site.
