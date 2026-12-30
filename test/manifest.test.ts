@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -97,6 +97,18 @@ describe("which commands install from a dependency file", () => {
     }
     write("package.json", { workspaces: { packages: ["packages/**"] } });
     expect(targets("yarn")).toContain("npm install lodahs");
+  });
+
+  it("reports workspaces it could not list in full, also when the folders found are excluded", () => {
+    write("package.json", { workspaces: ["packages/*", "!packages/*"] });
+    for (let i = 0; i <= 1_000; i += 1) mkdirSync(path.join(root, "packages", `p${i}`), { recursive: true });
+    expect(scan("npm install").failures).toEqual([{ file: "package.json", message: "it has more than 1000 workspace folders" }]);
+  });
+
+  it("reports a workspace folder it cannot read, and ignores a missing one", () => {
+    symlinkSync("loop", path.join(root, "loop"));
+    write("package.json", { workspaces: ["loop/*", "missing/*"] });
+    expect(scan("npm install").failures).toEqual([{ file: "package.json", message: "its workspace folder loop could not be read (ELOOP)" }]);
   });
 
   it("does not look up a workspace of the same project", () => {

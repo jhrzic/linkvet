@@ -178,8 +178,8 @@ function readProject(directory: string, walkUp: boolean, read: Set<string>, out:
   // An install at the workspace root installs every workspace, and `--workspace` picks one of them.
   const [root] = folders;
   if (root === undefined || folders.length > 1) return;
-  const { workspaces, complete } = workspaceFolders(root);
-  if (!complete) scan.failures.push({ file: "package.json", message: `it has more than ${MAX_WORKSPACES} workspace folders` });
+  const { workspaces, problems } = workspaceFolders(root);
+  for (const message of problems) scan.failures.push({ file: "package.json", message });
   if (workspaces.length === 0) return;
   const listed: Dependency[] = [];
   const local = new Set<string>();
@@ -194,45 +194,53 @@ function readProject(directory: string, walkUp: boolean, read: Set<string>, out:
 }
 
 /** Folders that the `workspaces` patterns of `root` name: literal parts, `*` inside a part, and `**`. */
-function workspaceFolders(root: string): { workspaces: string[]; complete: boolean } {
+function workspaceFolders(root: string): { workspaces: string[]; problems: Set<string> } {
   const field = packageJson(path.join(root, "package.json"))?.workspaces;
   const list = Array.isArray(field) ? field : asRecord(field)?.packages;
   const patterns = (Array.isArray(list) ? list : []).filter((entry): entry is string => typeof entry === "string");
-  const matches = (wanted: string[]): Set<string> => {
+  const matches = (wanted: string[], problems: Set<string>): Set<string> => {
     const found = new Set<string>();
     for (const pattern of wanted) {
       let folders = [root];
       for (const part of pattern.split("/").filter((entry) => entry && entry !== ".")) {
-        // One extra folder is enough to know that the limit was passed.
-        folders = folders.flatMap((folder) => expandPart(folder, part)).slice(0, MAX_WORKSPACES + 1);
+        folders = limited(folders.flatMap((folder) => expandPart(folder, part, problems)), problems);
       }
       for (const folder of folders) if (folder !== root) found.add(folder);
     }
     return found;
   };
-  const excluded = matches(patterns.filter((entry) => entry.startsWith("!")).map((entry) => entry.slice(1)));
-  const workspaces = [...matches(patterns.filter((entry) => !entry.startsWith("!")))].filter((folder) => !excluded.has(folder));
-  return { workspaces: workspaces.slice(0, MAX_WORKSPACES), complete: workspaces.length <= MAX_WORKSPACES };
+  const problems = new Set<string>();
+  const included = matches(patterns.filter((entry) => !entry.startsWith("!")), problems);
+  // A problem here only leaves more folders to read, so it is not reported.
+  const excluded = matches(patterns.filter((entry) => entry.startsWith("!")).map((entry) => entry.slice(1)), new Set());
+  return { workspaces: limited([...included].filter((folder) => !excluded.has(folder)), problems), problems };
 }
 
-function expandPart(folder: string, part: string): string[] {
+function limited(folders: string[], problems: Set<string>): string[] {
+  if (folders.length > MAX_WORKSPACES) problems.add(`it has more than ${MAX_WORKSPACES} workspace folders`);
+  return folders.slice(0, MAX_WORKSPACES);
+}
+
+function expandPart(folder: string, part: string, problems: Set<string>): string[] {
   if (part === "**") {
     const all = [folder];
-    for (let i = 0; i < all.length && all.length <= MAX_WORKSPACES; i += 1) all.push(...subfolders(all[i]!));
+    for (let i = 0; i < all.length && all.length <= MAX_WORKSPACES; i += 1) all.push(...subfolders(all[i]!, problems));
     return all;
   }
   if (!part.includes("*")) return [path.join(folder, part)];
   const parts = part.split("*").map((text) => text.replace(/[.+?^${}()|[\]\\]/g, "\\$&"));
   const matcher = new RegExp(`^${parts.join("[^/]*")}$`);
-  return subfolders(folder).filter((child) => matcher.test(path.basename(child)));
+  return subfolders(folder, problems).filter((child) => matcher.test(path.basename(child)));
 }
 
-function subfolders(folder: string): string[] {
+function subfolders(folder: string, problems: Set<string>): string[] {
   try {
     return readdirSync(folder, { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && entry.name !== "node_modules" && !entry.name.startsWith("."))
       .map((entry) => path.join(folder, entry.name));
-  } catch {
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT" && code !== "ENOTDIR") problems.add(`its workspace folder ${shownName(folder)} could not be read (${code ?? errorMessage(error)})`);
     return [];
   }
 }
