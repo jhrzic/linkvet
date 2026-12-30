@@ -1367,17 +1367,17 @@ const PM_FETCH_VERBS = new Set(["install", "i", "add", "ci", "dlx", "exec", "x",
 /**
  * npm, pnpm, yarn, and bun accept options before `install` or `add`. An option
  * the hook does not know may take the next word as its value. When the plain
- * reading is not a fetching verb but another reading is, that one wins.
+ * reading is not one of `verbs` but another reading is, that one wins.
  */
-export function pmInvocation(base, rest) {
+export function pmInvocation(base, rest, verbs = PM_FETCH_VERBS) {
     const options = new Set([...PM_VALUE_OPTIONS, ...NPX_VALUE_OPTIONS]);
     // `-w` takes a workspace name in npm. In pnpm and yarn it is a flag.
     if (base !== "npm")
         options.delete("-w");
     const plain = invocationAfterOptions(rest, options);
-    const found = PM_FETCH_VERBS.has(plain.sub ?? "")
+    const found = verbs.has(plain.sub ?? "")
         ? plain
-        : possibleInvocations(rest, options, NPX_FLAG_OPTIONS).find(({ sub }) => PM_FETCH_VERBS.has(sub ?? "")) ?? plain;
+        : possibleInvocations(rest, options, NPX_FLAG_OPTIONS).find(({ sub }) => verbs.has(sub ?? "")) ?? plain;
     return { sub: found.sub, args: rest.slice(found.after) };
 }
 function invocationAfterOptions(rest, valueOptions) {
@@ -1580,13 +1580,18 @@ function envTakesValue(option) {
     const name = option.slice(2);
     return "unset".startsWith(name) || "chdir".startsWith(name);
 }
-function skipOptions(words, valueOptions) {
+/** `folders` collects the values of the options in `folderOptions`. */
+function skipOptions(words, valueOptions, folders = [], folderOptions = []) {
     while (words[0]?.startsWith("-")) {
         const option = words.shift();
         if (option === "--")
             return;
-        if (valueOptions?.has(option) && words.length > 0)
-            words.shift();
+        const long = folderOptions.find((name) => option.startsWith(`${name}=`));
+        if (long)
+            folders.push(option.slice(long.length + 1));
+        const value = valueOptions?.has(option) || folderOptions.includes(option) ? words.shift() : undefined;
+        if (value !== undefined && folderOptions.includes(option))
+            folders.push(value);
     }
 }
 /** Shell syntax that only groups or introduces the real command: `{ cmd; }`, `f() { cmd; }`, `if x; then cmd`. */
@@ -1595,7 +1600,8 @@ const TIMEOUT_VALUE_OPTIONS = new Set(["-k", "--kill-after", "-s", "--signal"]);
 const DOAS_VALUE_OPTIONS = new Set(["-u", "-C"]);
 const IONICE_VALUE_OPTIONS = new Set(["-c", "--class", "-n", "--classdata", "-p", "--pid", "-P", "--pgid", "-u", "--uid"]);
 const STDBUF_VALUE_OPTIONS = new Set(["-i", "-o", "-e"]);
-export function stripWrappers(words) {
+/** The command behind `sudo`, `env` and similar. `folders` collects the folders they run it in, in order. */
+export function stripWrappers(words, folders = []) {
     const out = [...words];
     for (let guard = 0; guard < 12 && out.length > 0; guard += 1) {
         const first = out[0] ?? "";
@@ -1635,7 +1641,7 @@ export function stripWrappers(words) {
         }
         if (base === "sudo" || base === "command" || base === "time" || base === "nohup" || base === "nice") {
             out.shift();
-            skipOptions(out, WRAPPER_VALUE_OPTIONS[base]);
+            skipOptions(out, WRAPPER_VALUE_OPTIONS[base], folders, base === "sudo" ? ["-D", "--chdir"] : []);
             continue;
         }
         if (base === "env") {
@@ -1654,8 +1660,12 @@ export function stripWrappers(words) {
                     out.unshift(...shellWords(split));
                     continue;
                 }
-                if (envTakesValue(option) && out.length > 0)
-                    out.shift();
+                const joined = /^(?:--chdir=|-C)(.+)$/.exec(option)?.[1];
+                if (joined !== undefined)
+                    folders.push(joined);
+                const value = envTakesValue(option) ? out.shift() : undefined;
+                if (value !== undefined && (option === "-C" || option === "--chdir"))
+                    folders.push(value);
             }
             continue;
         }
