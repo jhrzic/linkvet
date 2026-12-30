@@ -445,7 +445,7 @@ claude plugin install __NAME__@__NAME__</code></pre>
             <pre><code>git clone __REPO__.git
 cd __NAME__
 npm ci &amp;&amp; npm run build &amp;&amp; npm link</code></pre>
-            <p class="muted" style="font-size:14px">Then copy this to <code>.github/hooks/__NAME__.json</code> (or <code>~/.copilot/hooks/</code> to keep it to yourself) and trust the folder. Keep <code>timeoutSec</code> at 90, because VS Code stops a hook after 30 seconds by default and carries on. Add <code>--mode enforce</code> to the command for enforce mode.</p>
+            <p class="muted" style="font-size:14px">Then, in the project you want to screen, copy this to <code>.github/hooks/__NAME__.json</code> (or <code>~/.copilot/hooks/</code> to keep it to yourself) and trust the folder. Keep <code>timeoutSec</code> at 90, because VS Code stops a hook after 30 seconds by default and carries on. Add <code>--mode enforce</code> to the command for enforce mode.</p>
             <pre><code>{
   "version": 1,
   "hooks": {
