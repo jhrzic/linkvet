@@ -16,8 +16,14 @@ createServer((req, res) => {
   if (file.startsWith(root) && existsSync(file) && statSync(file).isDirectory()) file = path.join(file, "index.html");
   if (!file.startsWith(root) || !existsSync(file) || !statSync(file).isFile()) {
     // The same page the production host serves for a missing path.
+    const missing = path.join(root, "404.html");
+    if (!existsSync(missing)) {
+      res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+      res.end("Not found. Run node site/build.mjs first.");
+      return;
+    }
     res.writeHead(404, { "content-type": types[".html"] });
-    createReadStream(path.join(root, "404.html")).pipe(res);
+    createReadStream(missing).pipe(res);
     return;
   }
   res.writeHead(200, { "content-type": types[path.extname(file)] || "application/octet-stream" });
