@@ -7,6 +7,12 @@
 - The hook no longer misses a pip install with options before the verb (`pip -q install x`, `python3 -I -m pip install x`, `uv --quiet pip install x`), or an npm install behind more than one unfamiliar option. They are `NOT_COVERED`.
 - npm's security placeholder is now noticed when an older version of the package is asked for.
 - Fewer false alarms on package names. A package that has been on npm for five years or more gets the smaller `package.typosquat` weight even with few versions, unless npm replaced it with a security placeholder. The age of a similar name with a large registry document, such as `preact`, is now found, so it is no longer called suspicious.
+
+## 0.2.0-beta.3
+
+- A domain ending with no RDAP service (such as `.sh`) is reported as unknown age instead of "not registered".
+- Large npm packages (express, react) now show a publish date and maintainers.
+- Site: Directory removed from the nav, shorter mobile header and roadmap, custom 404 page, blocked-by-default count in place of the rule count.
 - The project site shows `0.2.0-beta.2` as the npm version and installs it from npm in the VS Code steps instead of building from source. The README and release docs say `latest` now points to that version.
 - Link previews (WhatsApp, Slack, X and others) now show a large LinkVet logo instead of a terminal picture. The image has a new address, `/social-image.png`, so apps do not reuse their saved copy of the old one.
 - LinkVet has a logo: a check mark made of two chain links. The SVG files are in `site/logo/`, and `site/icons.mjs` renders the PNG and ICO sizes. The project site uses it in the header, the browser tab icon and the social preview image. The home page's structured data now names the site, its publisher (Synthos, Inc.) and the logo for search engines, and the site serves an IndexNow key file.

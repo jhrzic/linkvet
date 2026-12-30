@@ -61,8 +61,7 @@ export async function inspectNpm(specName: string, version: string | undefined, 
   }
   const newest = [asString(asRecord(json["dist-tags"])?.latest)];
   if (!asString(asRecord(json.time)?.created)) {
-    // The age decides whether a similar name counts, so a large document is worth reading for one.
-    const full = await fetchNpmDocument(url, deps, findTyposquat(name, POPULAR_NPM) ? 6_000_000 : 512_000);
+    const full = await fetchNpmDocument(url, deps);
     // The short document can be an older cached copy, so a takedown may show only here.
     newest.push(asString(asRecord(full?.["dist-tags"])?.latest));
     const fullTime = asRecord(full?.time);
@@ -70,6 +69,12 @@ export async function inspectNpm(specName: string, version: string | undefined, 
     if (json.maintainers === undefined || (asArray(json.maintainers).length === 0 && asArray(full?.maintainers).length > 0)) {
       if (full && full.maintainers !== undefined) json.maintainers = asArray(full.maintainers);
     }
+  }
+  // Abbreviated metadata has no maintainer list, and very large packages exceed even the full-document cap.
+  if (asArray(json.maintainers).length === 0 && asArray(chosen?.maintainers).length > 0) json.maintainers = chosen?.maintainers;
+  if (asArray(json.maintainers).length === 0 && resolvedVersion && !asString(asRecord(json.time)?.created)) {
+    const versionDoc = await fetchNpmVersion(encoded, resolvedVersion, deps);
+    if (asArray(versionDoc?.maintainers).length > 0) json.maintainers = versionDoc?.maintainers;
   }
   const time = asRecord(json.time);
   const modified = asString(json.modified);
@@ -201,11 +206,11 @@ function tryParse(text: string): Record<string, unknown> | null {
   }
 }
 
-async function fetchNpmDocument(url: string, deps: Deps, maxBytes: number): Promise<Record<string, unknown> | null> {
+async function fetchNpmDocument(url: string, deps: Deps): Promise<Record<string, unknown> | null> {
   try {
     const response = await fetchCachedJson(url, deps, {
       headers: { accept: "application/json" },
-      maxBytes,
+      maxBytes: 10_000_000,
     });
     if (response.status !== 200) return null;
     return tryParse(response.text);
