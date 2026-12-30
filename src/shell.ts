@@ -24,7 +24,7 @@ export function normalizeShell(input: string, readHeredocs = true): string {
   if (!/\\\n|\$['"]|#|<</.test(input)) return input;
   let out = "";
   // One frame per open `$(` or backtick, because quoting starts fresh inside it.
-  const frames: ShellFrame[] = [{ close: "", quoted: false, depth: 0 }];
+  const frames: ShellFrame[] = [{ close: "", quoted: false, depth: 0, closers: [] }];
   let heredocs: Heredoc[] = [];
   let lastLines: Map<string, number> | undefined;
   // A `#` starts a comment only at the start of a word. An escaped space or a joined line does not start one.
@@ -32,6 +32,8 @@ export function normalizeShell(input: string, readHeredocs = true): string {
   let unclosed = "";
   const lastSubstitution = Math.max(input.lastIndexOf("`"), input.lastIndexOf("$("));
   let inBackticks = false;
+  // Inside `[[ ... ]]`, where `((x))#` can be part of a pattern.
+  let inTest = false;
   for (let i = 0; i < input.length; i += 1) {
     const frame = frames[frames.length - 1]!;
     const char = input[i]!;
@@ -48,14 +50,14 @@ export function normalizeShell(input: string, readHeredocs = true): string {
       const end = arithmeticEnd(input, char === "$" ? i + 1 : i);
       if (end > 0) {
         // A comment can follow the command `((...))`, but not the value `$((...))` or `[[ x =~ ((x))# ]]`.
-        wordStart = char === "(" && COMMAND_START.test(out.slice(-20));
+        wordStart = char === "(" && !inTest;
         out += input.slice(i, end);
         i = end - 1;
         continue;
       }
     }
     if (char === "$" && next === "(") {
-      frames.push({ close: ")", quoted: false, depth: 1 });
+      frames.push({ close: ")", quoted: false, depth: 1, closers: [] });
       out += "$(";
       i += 1;
       wordStart = true;
@@ -64,7 +66,7 @@ export function normalizeShell(input: string, readHeredocs = true): string {
     if (char === "`") {
       if (inBackticks) frames.length = frames.findLastIndex(({ close }) => close === "`");
       else {
-        frames.push({ close: "`", quoted: false, depth: 0 });
+        frames.push({ close: "`", quoted: false, depth: 0, closers: [] });
         wordStart = true;
       }
       inBackticks = !inBackticks;
@@ -85,6 +87,14 @@ export function normalizeShell(input: string, readHeredocs = true): string {
       i += 1;
       continue;
     }
+    if (char === "$" && (next === "{" || next === "[")) {
+      frame.closers.push(next === "{" ? "}" : "]");
+      out += char + next;
+      i += 1;
+      continue;
+    }
+    if (char === frame.closers.at(-1)) frame.closers.pop();
+    else if (char === "[" && frame.closers.at(-1) === "]") frame.closers.push("]");
     if (char === "$" && next === '"') continue;
     if (char === "$" && next === "'") {
       const string = ansiString(input, i + 2);
@@ -107,6 +117,8 @@ export function normalizeShell(input: string, readHeredocs = true): string {
       i = end - 1;
       continue;
     }
+    if (atWordStart && char === "[" && next === "[" && COMMAND_START.test(out.slice(-20))) inTest = true;
+    else if (atWordStart && char === "]" && next === "]") inTest = false;
     wordStart = /[\s;&|()<>]/.test(char);
     if (char === "(") frame.depth += 1;
     else if (char === ")" && frame.depth > 0) {
@@ -115,7 +127,7 @@ export function normalizeShell(input: string, readHeredocs = true): string {
         frames.pop();
         wordStart = false;
       }
-    } else if (readHeredocs && char === "<" && next === "<") {
+    } else if (readHeredocs && frame.closers.length === 0 && char === "<" && next === "<") {
       if (input[i + 2] === "<") {
         out += "<<<";
         i += 2;
@@ -173,6 +185,8 @@ interface ShellFrame {
   close: "" | ")" | "`";
   quoted: boolean;
   depth: number;
+  /** What ends each open `${...}` and `$[...]`. A `<<` inside them is a shift. */
+  closers: string[];
 }
 
 interface Heredoc {
@@ -186,7 +200,7 @@ interface Heredoc {
 const MAX_ARITHMETIC = 1_000;
 
 /** Text after which a new command starts. */
-const COMMAND_START = /(?:^|[;&|\n({!]|\b(?:if|then|elif|else|while|until|do|for|time))[ \t]*$/;
+const COMMAND_START = /(?:^|[;&|\n(){!]|\b(?:if|then|elif|else|while|until|do|time(?:[ \t]+-p)?))[ \t]*$/;
 
 /**
  * Where `((...))` ends when it starts at `from`, or -1. Only a form that closes with `))` on the same line

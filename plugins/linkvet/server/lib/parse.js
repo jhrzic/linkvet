@@ -191,7 +191,8 @@ function pipedInstallerUrls(command) {
         // `echo "URL1 URL2" | xargs curl` holds several URLs in one word. With other text between them,
         // wget may read the word as one URL with another host, so check that reading too.
         const parts = (word.match(/https?:\/\/\S+/gi) ?? []).map(trim);
-        return parts.length === word.trim().split(/\s+/).length ? parts : [...parts, whole];
+        const onlyUrls = word.trim().split(/\s+/).every((part) => /^https?:\/\//i.test(part));
+        return onlyUrls || !URL.canParse(whole) ? parts : [whole, ...parts];
     });
 }
 const PIPED_SHELLS = new Set(["sh", "bash", "zsh"]);

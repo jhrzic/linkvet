@@ -634,14 +634,18 @@ const SHELL_BINS = new Set(["bash", "sh", "zsh", "dash", "ash", "ksh"]);
  */
 function hidesInstall(text: string, depth: number, tryShift = true): boolean {
   if (depth > 3) return true;
+  // Once per depth, so the two readings cannot call each other forever.
   const shift = tryShift ? shiftReading(text) : null;
   if (shift !== null && hidesInstall(shift, depth, false)) return true;
   // A nested script can hold several commands: `bash -c 'ls && brew install x'`. Look at each one.
   const segments = shellSegments(normalizeShell(text));
-  if (segments.length > 1) return segments.some((part) => hidesInstall(part, depth, tryShift)) || downloadThenRun(segments).length > 0;
+  // Reading a here-document that never closes can make the text longer. Only a shorter part stays at this
+  // depth, so this always ends.
+  const inside = (part: string): boolean => hidesInstall(part, part.length < text.length ? depth : depth + 1, tryShift);
+  if (segments.length > 1) return segments.some(inside) || downloadThenRun(segments).length > 0;
   const segment = segments[0] ?? "";
   const stages = pipeStages(segment);
-  if (stages.length > 1 && stages.some((stage) => hidesInstall(stage, depth))) return true;
+  if (stages.length > 1 && stages.some(inside)) return true;
   if (extractTargetsFromShell(segment).length > 0) return true;
   if (pipedInstallerMissed(segment, depth)) return true;
   const words = stripWrappers(shellWords(segment));
