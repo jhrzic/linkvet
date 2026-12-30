@@ -1,6 +1,8 @@
-# Release v0.2.0-beta.2 (candidate, not tagged or published)
+# Release v0.2.0-beta.2 (published 30 December 2026)
 
-Prepared on 11 December 2026 on branch `claude/project-thread-nhf26o`. Nothing here has been tagged, released or published. Each step below needs the owner's approval.
+**Outcome:** tagged at `34e04f5`, published to npm through Trusted Publishing, and released on GitHub on 30 December 2026. The steps used are in [releasing.md](../releasing.md). Preconditions 4 and 5 below (the portal's Validate and the focused live run) have no recorded result for `34e04f5`. The rest of this page is the plan as written before the release.
+
+Prepared on 11 December 2026 on branch `claude/project-thread-nhf26o`. At that point nothing had been tagged, released or published. Each step below needed the owner's approval.
 
 ## Preconditions
 
