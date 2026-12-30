@@ -181,8 +181,18 @@ function pipedInstallerUrls(command) {
         return null;
     // Read the URL from the words the shell sees: `https://a.exa"mple.com/x"` is one URL, not `https://a.exa`.
     // A quote, `)` or space left in such a word is part of the URL, also after an option name (`--url=https://…`).
-    // `echo "URL1 URL2" | xargs curl` holds several URLs in one word.
-    return shellWords(command).flatMap((word) => /\shttps?:\/\//i.test(word) && /^[^\s'"()]*?https?:\/\//i.test(word) ? word.match(/https?:\/\/\S+/gi) ?? [] : /^[^\s'"()]*?https?:\/\/\S/i.test(word) ? [word.slice(word.search(/https?:\/\//i)).replace(/[),.;]+$/, "")] : [...word.matchAll(/https?:\/\/[^\s'")]+/gi)].map((match) => match[0].replace(/[),.;]+$/, "")));
+    return shellWords(command).flatMap((word) => {
+        const trim = (url) => url.replace(/[),.;]+$/, "");
+        if (!/^[^\s'"()]*?https?:\/\/\S/i.test(word))
+            return [...word.matchAll(/https?:\/\/[^\s'")]+/gi)].map((match) => trim(match[0]));
+        const whole = trim(word.slice(word.search(/https?:\/\//i)));
+        if (!/\shttps?:\/\//i.test(word))
+            return [whole];
+        // `echo "URL1 URL2" | xargs curl` holds several URLs in one word. With other text between them,
+        // wget may read the word as one URL with another host, so check that reading too.
+        const parts = (word.match(/https?:\/\/\S+/gi) ?? []).map(trim);
+        return parts.length === word.trim().split(/\s+/).length ? parts : [...parts, whole];
+    });
 }
 const PIPED_SHELLS = new Set(["sh", "bash", "zsh"]);
 /**
