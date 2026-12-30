@@ -1,7 +1,7 @@
 import { envVar, PRODUCT_NAME } from "./brand.js";
 import { packageArgs, shellWords, substitutionMatcher } from "./parse.js";
-import { NPX_FLAG_OPTIONS, NPX_VALUE_OPTIONS, npxUnscreened } from "./npx.js";
-import { extractTargetsFromShell, shellSegments } from "./shell.js";
+import { NPX_FLAG_OPTIONS, NPX_VALUE_OPTIONS, npxOptions, npxUnscreened } from "./npx.js";
+import { extractTargetsFromShell, normalizeShell, shellSegments } from "./shell.js";
 /**
  * Dispositions the hook uses when deciding to allow or deny.
  *
@@ -59,7 +59,7 @@ const DYNAMIC_TEXT = /\$[({A-Za-z_0-9@*#?!-]|`/;
 export function classifyCommand(command) {
     const targets = [];
     const uncovered = [];
-    const segments = shellSegments(command);
+    const segments = shellSegments(normalizeShell(command));
     // A target whose package or URL is filled in by the shell cannot be screened:
     // the hook would check the literal text "$P", not what npm receives.
     for (const segment of segments) {
@@ -162,6 +162,7 @@ function expandingWords(stage) {
  * `curl -o i.sh URL && sh i.sh`: a later command runs a file an earlier one
  * downloaded. Returns the segments that run it. Only file names the download
  * names (`-o`, `-O`, `--output`, wget's default, `> file`) are matched.
+ * Commands inside `bash -c '...'` count, on either side.
  */
 function downloadThenRun(segments) {
     const downloaded = new Set();
@@ -175,8 +176,8 @@ function downloadThenRun(segments) {
         return cwd === undefined ? undefined : normalizePath(cwd === "" ? path : `${cwd}/${path}`);
     };
     const baseName = (path) => path.replace(/\\/g, "/").split("/").pop() ?? path;
-    const found = [];
-    for (const segment of segments) {
+    /** True when `segment` runs a downloaded file. Records what it downloads and where it changes folder. */
+    const visit = (segment, depth) => {
         let pipeDownloaded = false;
         for (const stage of pipeStages(segment)) {
             const words = stripWrappers(shellWords(stage));
@@ -187,16 +188,24 @@ function downloadThenRun(segments) {
                 cwd = base !== "popd" && dir && !/[$`~*?]/.test(dir) ? resolve(dir) : undefined;
                 continue;
             }
-            const ran = runsFile(words);
-            if (ran) {
+            const body = depth > 3 ? null : shellEvalBody(words);
+            if (body !== null) {
+                // The inner shell starts in this folder, and its own `cd` ends with it. `eval` runs in this shell.
+                const outer = cwd;
+                const hit = shellSegments(normalizeShell(body)).filter((inner) => visit(inner, depth + 1)).length > 0;
+                if (base !== "eval")
+                    cwd = outer;
+                if (hit)
+                    return true;
+                continue;
+            }
+            for (const ran of runsFiles(words)) {
                 const path = resolve(ran);
                 const hit = path === undefined
                     ? [...downloaded].some((file) => baseName(file) === baseName(ran)) || unknownNames.has(baseName(ran))
                     : downloaded.has(path) || unknownNames.has(baseName(ran)) || [...downloaded].some((file) => samePathMaybe(file, path));
-                if (hit) {
-                    found.push(segment);
-                    break;
-                }
+                if (hit)
+                    return true;
             }
             if (base === "curl" || base === "wget") {
                 pipeDownloaded = true;
@@ -218,8 +227,9 @@ function downloadThenRun(segments) {
                 }
             }
         }
-    }
-    return found;
+        return false;
+    };
+    return segments.filter((segment) => visit(segment, 0));
 }
 /**
  * The starting folder is not known, so a relative path and an absolute one may
@@ -236,12 +246,14 @@ function samePathMaybe(a, b) {
     return abs.endsWith(`/${rel}`);
 }
 const SCRIPT_RUNNERS = new Set([...["bash", "sh", "zsh", "dash", "ash", "ksh"], "source", ".", "python", "python3", "node", "perl", "ruby", "pwsh", "powershell"]);
-function runsFile(words) {
+/** Files this command may run: itself when it is a path, and the script given to a shell (`/bin/sh i.sh`). */
+function runsFiles(words) {
     const first = words[0] ?? "";
-    if (/^\.{0,2}\//.test(first) && !first.endsWith("/"))
-        return first;
-    if (!SCRIPT_RUNNERS.has(binBase(first)))
-        return undefined;
+    const files = /^\.{0,2}\//.test(first) && !first.endsWith("/") ? [first] : [];
+    const script = SCRIPT_RUNNERS.has(binBase(first)) ? scriptArgument(words) : undefined;
+    return script === undefined ? files : [...files, script];
+}
+function scriptArgument(words) {
     // `bash < a.sh` and `bash 0< a.sh` read the script from a redirect.
     const args = words.slice(1);
     for (let i = 0; i < args.length; i += 1) {
@@ -597,12 +609,20 @@ function parseDisposition(value) {
 }
 const SHELL_BINS = new Set(["bash", "sh", "zsh", "dash", "ash", "ksh"]);
 /**
- * True when `segment` runs an install or clone the extractor did not return.
+ * True when `text` runs an install or clone the extractor did not return.
  * Local project installs with no package argument (`npm install`, `npm ci`)
  * are not included. Past the depth limit the wrapper is treated as unscreened.
  */
-function hidesInstall(segment, depth) {
+function hidesInstall(text, depth) {
     if (depth > 3)
+        return true;
+    // A nested script can hold several commands: `bash -c 'ls && brew install x'`. Look at each one.
+    const segments = shellSegments(normalizeShell(text));
+    if (segments.length > 1)
+        return segments.some((part) => hidesInstall(part, depth)) || downloadThenRun(segments).length > 0;
+    const segment = segments[0] ?? "";
+    const stages = pipeStages(segment);
+    if (stages.length > 1 && stages.some((stage) => hidesInstall(stage, depth)))
         return true;
     if (extractTargetsFromShell(segment).length > 0)
         return true;
@@ -719,9 +739,11 @@ function pipedInstallerMissed(segment, depth) {
         return false;
     const stages = pipeStages(segment);
     for (let i = 1; i < stages.length; i += 1) {
-        if (!PIPE_SHELLS.has(commandBase(stages[i])))
+        // `| (bash)`: a group reads the same stdin.
+        const receiver = stages[i].replace(/^[(\s]+|[)\s]+$/g, "");
+        if (!PIPE_SHELLS.has(commandBase(receiver)))
             continue;
-        if (!runsStdin(stages[i]))
+        if (!runsStdin(receiver))
             continue;
         if (stages.slice(0, i).some((stage) => stageDownloads(stage, depth) || feedsScript(stage, depth) || producesOpaqueScript(stage)))
             return true;
@@ -1301,8 +1323,14 @@ function directRemoteInstall(words) {
     }
     if (base === "npx" || base === "pnpx" || base === "bunx" || base === "uvx") {
         // `npx -c '<command>'` / `--call` runs a shell command the hook does not screen.
-        if ((base === "npx" || base === "pnpx") && npxUnscreened(rest))
-            return true;
+        if (base === "npx" || base === "pnpx") {
+            if (npxUnscreened(rest))
+                return true;
+            const options = npxOptions(rest);
+            if (options.packages.some((spec) => spec !== PRODUCT_NAME))
+                return true;
+            return options.commandAt !== undefined && remotePackages(rest.slice(options.commandAt)).length > 0;
+        }
         return remotePackages(rest).length > 0;
     }
     if (base === "pip" || base === "pip3") {

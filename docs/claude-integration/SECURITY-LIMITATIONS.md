@@ -86,7 +86,7 @@ Every hook message ends with `linkvet status: <STATUS>`.
 
 ## Coverage
 
-`test/coverage-matrix.test.ts` is the regression matrix. Each row is a harmless command and the class the hook must give it: screened, `NOT_COVERED`, or ignored.
+`test/coverage-matrix.test.ts` is the regression matrix, with its rows in `test/coverage-rows.ts`. Each row is a harmless command and the class the hook must give it: screened, `NOT_COVERED`, or ignored. `test/contract.test.ts` checks the exit code, status line and decision for every row in every mode. `test/mutation.test.ts` rewrites each reported row (quotes, line continuations, wrappers, absolute paths, nested shells) and fails when a rewrite passes in silence. It covers the rewrites it knows, not every way to write a command.
 
 Now reported as `NOT_COVERED` (they passed silently before this change; `test/coverage-matrix.test.ts` has `not_covered` rows for a sample of them, not for every form listed):
 
@@ -94,6 +94,7 @@ Now reported as `NOT_COVERED` (they passed silently before this change; `test/co
 - a downloaded file run by a later command: `curl -o i.sh URL && sh i.sh`, `curl -O …; bash install.sh`, `wget URL && ./install.sh`
 - decoded or generated script piped to a shell or interpreter: `base64 -d | sh`, `printf '\x..' | sh`, `rev | sh`, `python3 gen.py | sh`
 - installs inside inline code strings: `python -c "os.system('pip install …')"`, `node -e "execSync('npm i …')"`
+- the same commands as one of several in a nested shell, a group or a substitution: `bash -c 'ls && brew install x'`, `(ls && brew install x)`, and a download on one side of `bash -c` that runs on the other
 - `xargs npm install` and similar, where packages come from stdin
 - package names or commands filled in at run time: `npm install $P`, `npm install $(cat list)`, `$(echo npm) install …`, and a command substitution in a leading assignment (`FOO="$(…)" npm install …`)
 - `npm exec`, `npm x`, `npm create`, `npm init <pkg>`, `yarn global add`, `bun x`, `deno run npm:`, `npx -c`/`--call` (a shell command run by npx, including `-yc`), and `npx` with an option LinkVet does not know (other than `--name=value`), an unknown short-option group such as `-xc`, or an attached `-pX` (the first two positional words, not counting values of known npx options, and any later `--package`/`-p` value are still screened, since an unknown option may take the first word as its value)

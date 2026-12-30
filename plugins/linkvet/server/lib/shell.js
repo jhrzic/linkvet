@@ -2,6 +2,198 @@ import { PRODUCT_NAME } from "./brand.js";
 import { commandPipesToShell, packageArgs, shellWords, substitutionEnd, substitutionMatcher } from "./parse.js";
 import { npxOptions } from "./npx.js";
 export { substitutionEnd };
+const ANSI_ESCAPES = { a: "\x07", b: "\b", e: "\x1b", E: "\x1b", f: "\f", n: "\n", r: "\r", t: "\t", v: "\v" };
+/**
+ * Rewrites shell text that the scanners in this product would misread, without
+ * changing what the shell runs:
+ *
+ * - a backslash before a newline joins two lines, so both characters go;
+ * - `$'...'` becomes a plain single-quoted string with its escapes decoded, and
+ *   `$"..."` a plain double-quoted one;
+ * - an apostrophe, quote or parenthesis that is only text in a comment or a
+ *   here-document is dropped when it would otherwise look like an open quote and
+ *   hide every later command.
+ *
+ * Runs in linear time, and running it twice gives the same text.
+ */
+export function normalizeShell(input) {
+    if (!/\\\n|\$['"]|#|<</.test(input))
+        return input;
+    let out = "";
+    // One frame per open `$(`, because quoting starts fresh inside it.
+    const frames = [{ quoted: false, depth: 0 }];
+    let heredocs = [];
+    let lastLines;
+    for (let i = 0; i < input.length; i += 1) {
+        const frame = frames[frames.length - 1];
+        const char = input[i];
+        const next = input[i + 1];
+        if (char === "\\" && next !== undefined) {
+            if (next !== "\n")
+                out += char + next;
+            i += 1;
+            continue;
+        }
+        if (char === "$" && next === "(") {
+            frames.push({ quoted: false, depth: 1 });
+            out += "$(";
+            i += 1;
+            continue;
+        }
+        if (char === '"') {
+            frame.quoted = !frame.quoted;
+            out += char;
+            continue;
+        }
+        if (frame.quoted) {
+            out += char;
+            continue;
+        }
+        if (char === "$" && next === "$") {
+            out += "$$";
+            i += 1;
+            continue;
+        }
+        if (char === "$" && next === '"')
+            continue;
+        if (char === "$" && next === "'") {
+            const string = ansiString(input, i + 2);
+            if (string) {
+                out += `'${string.text.replaceAll("'", `'\\''`)}'`;
+                i = string.end;
+                continue;
+            }
+        }
+        if (char === "'") {
+            const end = input.indexOf("'", i + 1);
+            const stop = end < 0 ? input.length : end + 1;
+            out += input.slice(i, stop);
+            i = stop - 1;
+            continue;
+        }
+        if (char === "(")
+            frame.depth += 1;
+        else if (char === ")" && frame.depth > 0) {
+            frame.depth -= 1;
+            if (frame.depth === 0 && frames.length > 1)
+                frames.pop();
+        }
+        else if (char === "#" && (i === 0 || /[\s;&|(]/.test(input[i - 1]))) {
+            const newline = input.indexOf("\n", i);
+            const end = newline < 0 ? input.length : newline;
+            out += closedText(input.slice(i, end));
+            i = end - 1;
+            continue;
+        }
+        else if (char === "<" && next === "<") {
+            if (input[i + 2] === "<") {
+                out += "<<<";
+                i += 2;
+                continue;
+            }
+            const open = /^<<(-?)[ \t]*((?:'[^'\n]*'|"[^"\n]*"|\\.|[^\s;&|<>()'"\\])+)/.exec(input.slice(i, i + 200));
+            if (open) {
+                heredocs.push({ delimiter: open[2].replace(/['"\\]/g, ""), tabs: open[1] === "-" });
+                out += open[0];
+                i += open[0].length - 1;
+                continue;
+            }
+        }
+        else if (char === "\n" && heredocs.length > 0) {
+            out += char;
+            lastLines ??= lastLineStarts(input);
+            for (const { delimiter, tabs } of heredocs) {
+                // Skips the search when no such line is left, so many unclosed here-documents stay cheap.
+                const closes = (lastLines.get(tabs ? `\t${delimiter}` : delimiter) ?? -1) > i;
+                const body = closes ? heredocBody(input, i + 1, delimiter, tabs) : null;
+                // No closing line: this was not a here-document (`$((1<<2))`), so read on as usual.
+                if (!body)
+                    break;
+                out += closedText(normalizeShell(input.slice(i + 1, body.end))) + input.slice(body.end, body.after);
+                i = body.after - 1;
+            }
+            heredocs = [];
+            continue;
+        }
+        out += char;
+    }
+    return out;
+}
+/** Decodes the body of a `$'...'` string that starts at `from`. `end` is its closing quote. */
+function ansiString(input, from) {
+    let text = "";
+    for (let i = from; i < input.length; i += 1) {
+        const char = input[i];
+        if (char === "'")
+            return { text, end: i };
+        if (char !== "\\" || i + 1 >= input.length) {
+            text += char;
+            continue;
+        }
+        const code = /^(?:x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|([0-7]{1,3}))/.exec(input.slice(i + 1, i + 10));
+        if (code) {
+            const value = code[4] !== undefined ? parseInt(code[4], 8) & 0xff : parseInt((code[1] ?? code[2] ?? code[3]), 16);
+            text += value <= 0x10ffff ? String.fromCodePoint(value) : "";
+            i += code[0].length;
+            continue;
+        }
+        const next = input[i + 1];
+        text += Object.hasOwn(ANSI_ESCAPES, next) ? ANSI_ESCAPES[next] : /['"\\?]/.test(next) ? next : char + next;
+        i += 1;
+    }
+    return null;
+}
+/** Start of the last line with each text. A second key, `\t` plus the text, ignores leading tabs (`<<-`). */
+function lastLineStarts(input) {
+    const starts = new Map();
+    let start = 0;
+    for (const line of input.split("\n")) {
+        starts.set(line, start);
+        starts.set(`\t${line.replace(/^\t+/, "")}`, start);
+        start += line.length + 1;
+    }
+    return starts;
+}
+/** Where a here-document body that starts at `from` ends, and where the text after its closing line starts. */
+function heredocBody(input, from, delimiter, tabs) {
+    for (let start = from; start <= input.length;) {
+        const newline = input.indexOf("\n", start);
+        const stop = newline < 0 ? input.length : newline;
+        const line = input.slice(start, stop);
+        if ((tabs ? line.replace(/^\t+/, "") : line) === delimiter)
+            return { end: start, after: stop };
+        if (newline < 0)
+            return null;
+        start = newline + 1;
+    }
+    return null;
+}
+/** `text`, without its quotes and parentheses when they would leave something open after it. */
+function closedText(text) {
+    let quote = "";
+    let depth = 0;
+    let open = false;
+    for (let i = 0; i < text.length && !open; i += 1) {
+        const char = text[i];
+        if (char === "\\" && quote !== "'") {
+            i += 1;
+            open = i >= text.length;
+        }
+        else if (quote) {
+            if (char === quote)
+                quote = "";
+        }
+        else if (char === "'" || char === '"' || char === "`")
+            quote = char;
+        else if (char === "(")
+            depth += 1;
+        else if (char === ")") {
+            depth -= 1;
+            open = depth < 0;
+        }
+    }
+    return open || quote || depth > 0 ? text.replace(/['"`\\()]/g, "") : text;
+}
 /**
  * Split a command on unquoted `&&`, `||`, `&`, `;`, and newlines.
  * Quotes, backticks, `$(...)`, and parentheses stay intact, so a separator
@@ -13,7 +205,7 @@ export function shellSegments(command) {
 /** Pull clone, install, and piped-shell targets out of a shell command. Returns strings `parseTarget` understands. */
 export function extractTargetsFromShell(command) {
     const targets = [];
-    for (const listItem of splitShell(command, "list")) {
+    for (const listItem of splitShell(normalizeShell(command), "list")) {
         const trimmed = listItem.trim();
         if (!trimmed)
             continue;

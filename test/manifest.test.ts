@@ -31,7 +31,7 @@ describe("which commands install from a dependency file", () => {
   const flagged = [
     "npm install", "npm i", "npm ci", "npm clean-install", "npm update", "npm install --omit=dev",
     "npm --loglevel silent install", "pnpm install", "pnpm i --frozen-lockfile", "yarn", "yarn install", "yarn --frozen-lockfile", "bun install",
-    "sudo npm ci", "CI=1 npm ci", "/usr/bin/npm ci", "npm ci && npm test", "npm ci 2>&1 | tail -5", "(npm ci)", "bash -c 'npm ci'",
+    "sudo npm ci", "CI=1 npm ci", "/usr/bin/npm ci", "npm ci && npm test", "npm ci 2>&1 | tail -5", "(npm ci)", "bash -c 'npm ci'", "npm \\\n  ci", "# don't wait\nnpm ci",
     // npm installs the rest of the project too when it adds one package.
     "npm install express",
   ];

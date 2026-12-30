@@ -36,7 +36,7 @@ CI (`.github/workflows/ci.yml`) runs lint, test, build, `--help`, `rules`, and t
 ## Current work
 
 - Next steps and their tasks: `docs/plans/engineering-after-beta2.md`. Order and state: `docs/launch/LAUNCH-ROADMAP.md`.
-- A silent pass is the worst hook bug. New command shapes go in `test/coverage-matrix.test.ts` first, and a shape the hook ignores needs a `gap` reason there and a line in `docs/claude-integration/SECURITY-LIMITATIONS.md`.
+- A silent pass is the worst hook bug. New command shapes go in `test/coverage-rows.ts` first, and a shape the hook ignores needs a `gap` reason there (`GAP_BUDGET` stops the number of gaps from growing) and a line in `docs/claude-integration/SECURITY-LIMITATIONS.md`.
 - A new name or lockfile signal must be tried on real public projects before merging. Unit tests did not show the false warnings on `preact`, `commondir` and `@pinojs/redact`; real lockfiles did.
 - Never tag, publish to npm, or submit to a directory or registry without John's approval.
 
