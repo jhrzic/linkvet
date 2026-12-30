@@ -181,7 +181,8 @@ function pipedInstallerUrls(command) {
         return null;
     // Read the URL from the words the shell sees: `https://a.exa"mple.com/x"` is one URL, not `https://a.exa`.
     // A quote, `)` or space left in such a word is part of the URL, also after an option name (`--url=https://…`).
-    return shellWords(command).flatMap((word) => /^[^\s'"()]*?https?:\/\/\S/i.test(word) ? [word.slice(word.search(/https?:\/\//i)).replace(/[),.;]+$/, "")] : [...word.matchAll(/https?:\/\/[^\s'")]+/gi)].map((match) => match[0].replace(/[),.;]+$/, "")));
+    // `echo "URL1 URL2" | xargs curl` holds several URLs in one word.
+    return shellWords(command).flatMap((word) => /\shttps?:\/\//i.test(word) && /^[^\s'"()]*?https?:\/\//i.test(word) ? word.match(/https?:\/\/\S+/gi) ?? [] : /^[^\s'"()]*?https?:\/\/\S/i.test(word) ? [word.slice(word.search(/https?:\/\//i)).replace(/[),.;]+$/, "")] : [...word.matchAll(/https?:\/\/[^\s'")]+/gi)].map((match) => match[0].replace(/[),.;]+$/, "")));
 }
 const PIPED_SHELLS = new Set(["sh", "bash", "zsh"]);
 /**

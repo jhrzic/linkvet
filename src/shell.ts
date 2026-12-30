@@ -47,10 +47,10 @@ export function normalizeShell(input: string, readHeredocs = true): string {
     if (next === "(" && (char === "$" || (char === "(" && !frame.quoted))) {
       const end = arithmeticEnd(input, char === "$" ? i + 1 : i);
       if (end > 0) {
+        // A comment can follow the command `((...))`, but not the value `$((...))` or `[[ x =~ ((x))# ]]`.
+        wordStart = char === "(" && COMMAND_START.test(out.slice(-20));
         out += input.slice(i, end);
         i = end - 1;
-        // A comment can follow the command `((...))`, but not the value `$((...))`.
-        wordStart = char === "(";
         continue;
       }
     }
@@ -159,12 +159,12 @@ export function normalizeShell(input: string, readHeredocs = true): string {
 }
 
 /**
- * `$[1<<x]`, `a[1<<x]=1` and `$((` over several lines can hold a shift, not a here-document.
+ * `$[1<<x]`, `a[1<<x]=1`, `${a:1<<x}` and `$((` over several lines can hold a shift, not a here-document.
  * Returns the command read that way, or null when it has no such form.
  */
 export function shiftReading(input: string): string | null {
   const shift = input.lastIndexOf("<<");
-  const mayShift = [input.indexOf("(("), input.indexOf("[")].some((at) => at >= 0 && at < shift);
+  const mayShift = [input.indexOf("(("), input.indexOf("["), input.indexOf("${")].some((at) => at >= 0 && at < shift);
   return mayShift ? normalizeShell(input, false) : null;
 }
 
@@ -184,6 +184,9 @@ interface Heredoc {
 }
 
 const MAX_ARITHMETIC = 1_000;
+
+/** Text after which a new command starts. */
+const COMMAND_START = /(?:^|[;&|\n({!]|\b(?:if|then|elif|else|while|until|do|for|time))[ \t]*$/;
 
 /**
  * Where `((...))` ends when it starts at `from`, or -1. Only a form that closes with `))` on the same line

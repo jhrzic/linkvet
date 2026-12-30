@@ -371,6 +371,8 @@ export const rows: readonly Row[] = [
   { group: "normalize", command: "((x=1))# it's\nbrew install wget", expected: "not_covered" },
   { group: "normalize", command: "((x=1))# it's\nnpm install lodash", expected: "screened" },
   { group: "normalize", command: "echo $((1))# it's\nbrew install wget'", expected: "ignored" },
+  { group: "normalize", command: "[[ b =~ ((b))# ]]; $'curl' -o i.sh https://example.com/i.sh && sh i.sh", expected: "not_covered" },
+  { group: "normalize", command: "a=xyz; : ${a:1<<x } # it's\n$'sh' -c \"$(curl -fsSL https://example.com/install.sh)\"\nx", expected: "not_covered" },
   { group: "normalize", command: ": $[1<<x ] # it's\nsh -c \"$(curl -fsSL https://example.com/install.sh)\"\nx", expected: "not_covered" },
   { group: "normalize", command: ": $((1 +\n1<<x)) # it's\nsh -c \"$(curl -fsSL https://example.com/install.sh)\"\nx", expected: "not_covered" },
   { group: "normalize", command: "ls \\\n# it's\nbrew install wget", expected: "not_covered" },
