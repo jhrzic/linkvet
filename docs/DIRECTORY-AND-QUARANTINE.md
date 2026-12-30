@@ -19,7 +19,7 @@ Safe listings ship a static SVG badge wrapper (sample: `site/badges/linkvet-safe
 3. Exact scan timestamp in UTC (`YYYY-MM-DD HH:MM UTC`)
 4. Immutable pinned reference: a commit SHA for a repository or skill, and a registry version plus integrity digest for a package. A version tag or package version alone is not enough, because those names can be moved or republished.
 
-**Why pinning is mandatory:** A repository or package that scored `0/100` today can push a malicious `postinstall` script or compromised skill instruction tomorrow. Pinning the badge to an immutable timestamp and snapshot identifier ensures readers always know *which* snapshot was screened and when it was checked. The sample badge in `site/badges/linkvet-safe-sample.svg` uses the placeholder `sha:sample`; it is not a live listing.
+**Why pinning is mandatory:** A repository or package that scored `0/100` today can push a malicious `postinstall` script or compromised skill instruction tomorrow. Pinning the badge to an immutable timestamp and snapshot identifier ensures readers always know *which* snapshot was screened and when it was checked. The sample badge in `site/badges/linkvet-safe-sample.svg` is marked `SAMPLE` with placeholder fields; it is not a live listing.
 
 ## 3. Quarantine & Owner Notification Policy
 

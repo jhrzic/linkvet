@@ -30,7 +30,7 @@
         "name": "__DISPLAY__",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "macOS, Linux, Windows (Node.js 20+)",
-        "softwareVersion": "__VERSION__",
+        "softwareVersion": "__NPM_VERSION__",
         "license": "https://opensource.org/licenses/MIT",
         "url": "__SITE__/",
         "codeRepository": "__REPO__",
@@ -147,6 +147,7 @@
       .ok { color: var(--ok); } .bad { color: var(--bad); } .warn { color: var(--warn); } .dim { color: var(--dim); } .acc { color: var(--accent); }
       figcaption { font-size: 12.5px; margin: 6px 0 0; color: var(--dim); }
       .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 28px; }
+      .stats-note { margin: 10px 0 0; }
       .stat { background: rgba(20, 25, 20, 0.65); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
       .stat strong { display: block; font-family: var(--mono); font-size: 24px; line-height: 1.1; }
       .stat span { font-size: 12.5px; color: var(--muted); }
@@ -197,6 +198,7 @@
       #tab-cursor:checked ~ .panel-cursor,
       #tab-vscode:checked ~ .panel-vscode,
       #tab-mcp:checked ~ .panel-mcp { display: block; }
+      .callout { border-left: 3px solid var(--warn); padding: 4px 0 4px 16px; margin: 0 0 16px; font-size: 14px; }
       .roadmap {
         border: 1px solid var(--line-hi);
         background: linear-gradient(135deg, #12180e 0%, #0f130f 55%, #0c100f 100%);
@@ -258,7 +260,7 @@
         <div>
           <div class="badge">
             <i></i>
-            <span class="ver">v__VERSION__</span>
+            <span class="ver">v__NPM_VERSION__ on npm</span>
             <span>· MIT open source</span>
             <span>·</span>
             <span class="ok">Zero execution</span>
@@ -301,11 +303,12 @@
       </div>
 
       <div class="stats">
-        <div class="stat"><strong>93.7%</strong><span>Precision on held-out test set</span></div>
-        <div class="stat"><strong class="ok">3.1%</strong><span>Overall false-positive rate on the held-out test set</span></div>
-        <div class="stat"><strong class="acc">17</strong><span>Community YAML detection rules</span></div>
-        <div class="stat"><strong>0</strong><span>Targets cloned or executed</span></div>
+        <div class="stat"><strong>93.7%</strong><span>Precision: flagged targets that were known-bad</span></div>
+        <div class="stat"><strong class="warn">43.8%</strong><span>Recall: known-bad targets that were flagged</span></div>
+        <div class="stat"><strong class="ok">3.1%</strong><span>False positives: known-good targets that were flagged</span></div>
+        <div class="stat"><strong class="acc">17</strong><span>YAML detection rules you can read and extend</span></div>
       </div>
+      <p class="fine stats-note">Accuracy is from the held-out test set, measured with the v0.1 beta on 3 December 2026. Flagged means a score of 25 or more. The hook blocks at 60 by default. <a href="__REPO__/blob/main/docs/ACCURACY.md">Method and full results</a>.</p>
 
       <section id="how-it-works">
         <p class="eyebrow">How it works</p>
@@ -355,7 +358,7 @@
 
       <section id="harnesses">
         <p class="eyebrow">Agent Harnesses</p>
-        <h2>One hook binary across every major coding agent</h2>
+        <h2>One hook for Claude Code, Cursor and VS Code</h2>
         <div class="grid-4">
           <div class="card">
             <div class="card-head"><h3>Claude Code</h3><span class="chip ok">Plugin + Hook</span></div>
@@ -367,7 +370,7 @@
           </div>
           <div class="card">
             <div class="card-head"><h3>VS Code</h3><span class="chip acc">Copilot</span></div>
-            <p>Supports agent hooks via <code>.github/hooks/__NAME__.json</code>. Keep <code>timeoutSec: 90</code> so VS Code waits.</p>
+            <p>Reads <code>preToolUse</code> payloads from the Copilot harness, where agent hooks are a preview feature. Needs a build from source until the next npm release.</p>
           </div>
           <div class="card">
             <div class="card-head"><h3>Any MCP client</h3><span class="chip">stdio</span></div>
@@ -378,8 +381,8 @@
           <table>
             <thead><tr><th>Hook mode</th><th>When to use it</th><th>What it blocks</th></tr></thead>
             <tbody>
-              <tr><td><code>advisory</code> (default)</td><td>Interactive sessions where an upstream outage should not freeze work</td><td>Screened targets at or above threshold (<code>high</code> or <code>suspicious</code>).</td></tr>
-              <tr><td><code class="acc">enforce</code></td><td>Agents installing untrusted packages where a missed check is worse than a block</td><td>Threshold hits, failed/timed-out checks, malformed payloads, and unscreenable shapes (<code>brew</code>, <code>cargo</code>, <code>docker pull</code>).</td></tr>
+              <tr><td><code>advisory</code> (default)</td><td>Interactive sessions where an upstream outage should not freeze work</td><td>Screened targets at or above the threshold (<code>high</code> by default, or <code>suspicious</code>). Asks you about recognised installs, clones and remote scripts it cannot screen.</td></tr>
+              <tr><td><code class="acc">enforce</code></td><td>Agents installing untrusted packages where a missed check is worse than a block</td><td>Threshold hits, failed/timed-out checks, malformed payloads, and recognised installs, clones and remote scripts it cannot screen (such as <code>brew</code> or <code>cargo</code>).</td></tr>
               <tr><td><code>audit</code></td><td>Observability and rule tuning without blocking commands</td><td>Nothing for valid policy; logs risk findings to stderr and hook messages.</td></tr>
             </tbody>
           </table>
@@ -388,7 +391,7 @@
 
       <section id="install">
         <p class="eyebrow">Quick Start</p>
-        <h2>Install in under 60 seconds</h2>
+        <h2>Pick your setup</h2>
         <div class="install-tabs" role="radiogroup" aria-label="Install methods">
           <input type="radio" name="install-tab" id="tab-cli" checked />
           <input type="radio" name="install-tab" id="tab-claude" />
@@ -438,7 +441,11 @@ claude plugin install __NAME__@__NAME__</code></pre>
           </div>
           <div class="tab-panel panel-vscode">
             <h3>VS Code Copilot agent hook</h3>
-            <p class="muted" style="font-size:14px">Copy to <code>.github/hooks/__NAME__.json</code> (or <code>~/.copilot/hooks/</code>). Keep <code>timeoutSec</code> at 90 so VS Code does not abort early.</p>
+            <p class="callout"><strong>Not on npm yet.</strong> <code>__NAME__@__NPM_VERSION__</code> cannot read VS Code payloads: advisory mode checks nothing, and enforce mode blocks every shell command. Build from source until the next release.</p>
+            <pre><code>git clone __REPO__.git
+cd __NAME__
+npm ci &amp;&amp; npm run build &amp;&amp; npm link</code></pre>
+            <p class="muted" style="font-size:14px">Then copy this to <code>.github/hooks/__NAME__.json</code> (or <code>~/.copilot/hooks/</code> to keep it to yourself) and trust the folder. Keep <code>timeoutSec</code> at 90, because VS Code stops a hook after 30 seconds by default and carries on. Add <code>--mode enforce</code> to the command for enforce mode.</p>
             <pre><code>{
   "version": 1,
   "hooks": {
@@ -446,7 +453,7 @@ claude plugin install __NAME__@__NAME__</code></pre>
       {
         "type": "command",
         "matcher": "bash|powershell",
-        "command": "__NAME__ hook --mode enforce",
+        "command": "__NAME__ hook",
         "timeoutSec": 90
       }
     ]
@@ -470,7 +477,7 @@ claude plugin install __NAME__@__NAME__</code></pre>
 
       <section id="roadmap">
         <div class="roadmap">
-          <div class="badge" style="margin-bottom:12px"><i></i><span class="acc">UPCOMING · ROADMAP</span><span>· Not yet shipped in v__VERSION__</span></div>
+          <div class="badge" style="margin-bottom:12px"><i></i><span class="acc">UPCOMING · ROADMAP</span><span>· Not in a release yet</span></div>
           <h2>Planned compatibility with NVIDIA SkillSpector &amp; SkillEvaluator</h2>
           <p class="muted" style="max-width:680px;margin:0 0 18px;font-size:15px">Next on the roadmap is pairing LinkVet's supply-chain and install-command checks with agent-skill verification pipelines before a skill enters your harness.</p>
           <div class="two">
@@ -514,7 +521,7 @@ claude plugin install __NAME__@__NAME__</code></pre>
                 </tbody>
               </table>
             </div>
-            <p class="fine" style="margin-top:8px">Transcripts: <a href="__REPO__/tree/main/docs/examples/v0.2">docs/examples/v0.2</a> · Measured accuracy: <a href="__REPO__/blob/main/docs/ACCURACY.md">ACCURACY.md</a>.</p>
+            <p class="fine" style="margin-top:8px">Transcripts: <a href="__REPO__/tree/main/docs/examples/v0.2">9 December</a>, <a href="__REPO__/tree/main/docs/examples">3 December</a> · Measured accuracy: <a href="__REPO__/blob/main/docs/ACCURACY.md">ACCURACY.md</a>.</p>
           </div>
         </div>
       </section>
@@ -527,6 +534,7 @@ claude plugin install __NAME__@__NAME__</code></pre>
             <li><strong>Hooks can fail open.</strong> If Node.js is missing, or the hook times out, Claude Code runs the command. Strict mode blocks Bash when Node is missing, but a hook killed mid-check still lets the command run.</li>
             <li><strong>It is not a full shell parser.</strong> Wrappers, subshells, encoded scripts and package managers it does not query (such as <code>brew</code> or <code>cargo</code>) are not assessed. Advisory mode asks you; strict mode blocks them as not assessed.</li>
             <li><strong>It reads metadata, not code.</strong> A new malicious package with a clean name and history can score low. Held-out recall is 0.438. Substantive recall, excluding “not in the registry” and security placeholders, is 0.254 overall and 0.298 for packages.</li>
+            <li><strong>The default threshold blocks little.</strong> The hook blocks at 60 or more. On the same test set, 4 of 169 known-bad targets scored that high, and 74 scored 25 or more. Use <code>--block suspicious</code> to block from 25. It also blocks more good targets: 5 of 160, against 3.</li>
             <li><strong>Upstream outages matter.</strong> GitHub and registry rate limits or failures produce <code>SCAN_FAILED</code>. Advisory mode warns; strict mode blocks.</li>
           </ul>
           <p class="fine" style="margin-top:12px">Full list: <a href="__REPO__/blob/main/docs/claude-integration/SECURITY-LIMITATIONS.md">SECURITY-LIMITATIONS.md</a>.</p>
@@ -543,7 +551,7 @@ claude plugin install __NAME__@__NAME__</code></pre>
           <a href="__REPO__/issues"><strong>Issues</strong><span>Bugs, false positives, questions.</span></a>
           <a href="__REPO__/security/advisories/new"><strong>Report a vulnerability</strong><span>Private disclosure. See SECURITY.md.</span></a>
           <a href="__REPO__/blob/main/CHANGELOG.md"><strong>Changelog</strong><span>What changed in each release.</span></a>
-          <a href="https://www.npmjs.com/package/__NAME__"><strong>npm package</strong><span><code>__NAME__@__VERSION__</code></span></a>
+          <a href="https://www.npmjs.com/package/__NAME__"><strong>npm package</strong><span><code>__NAME__@__NPM_VERSION__</code></span></a>
         </div>
       </section>
     </main>
