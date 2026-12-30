@@ -1,6 +1,6 @@
 # Launch status
 
-Last updated: 11 December 2026. Domain and website were rechecked then. The other rows are the 9 December 2026 snapshot unless a row says otherwise. Each line says how it was checked. Update this file whenever one of these facts changes.
+Last updated: 30 December 2026, when the npm package, GitHub release and Trusted Publishing rows were rechecked. Domain and website were rechecked on 11 December 2026. The other rows are the 9 December 2026 snapshot unless a row says otherwise. Each line says how it was checked. Update this file whenever one of these facts changes.
 
 ## Where things stand
 
