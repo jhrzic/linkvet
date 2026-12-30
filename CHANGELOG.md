@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The project site shows `0.2.0-beta.2` as the npm version and installs it from npm in the VS Code steps instead of building from source.
+
 ## 0.2.0-beta.2
 
 - The README has new images taken from the project site.

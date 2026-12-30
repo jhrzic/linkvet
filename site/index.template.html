@@ -370,7 +370,7 @@
           </div>
           <div class="card">
             <div class="card-head"><h3>VS Code</h3><span class="chip acc">Copilot</span></div>
-            <p>Reads <code>preToolUse</code> payloads from the Copilot harness, where agent hooks are a preview feature. Needs a build from source until the next npm release.</p>
+            <p>Reads <code>preToolUse</code> payloads from the Copilot harness, where agent hooks are a preview feature. Needs 0.2.0-beta.2 or later.</p>
           </div>
           <div class="card">
             <div class="card-head"><h3>Any MCP client</h3><span class="chip">stdio</span></div>
@@ -441,10 +441,9 @@ claude plugin install __NAME__@__NAME__</code></pre>
           </div>
           <div class="tab-panel panel-vscode">
             <h3>VS Code Copilot agent hook</h3>
-            <p class="callout"><strong>Not on npm yet.</strong> <code>__NAME__@__NPM_VERSION__</code> cannot read VS Code payloads: advisory mode checks nothing, and enforce mode blocks every shell command. Build from source until the next release.</p>
-            <pre><code>git clone __REPO__.git
-cd __NAME__
-npm ci &amp;&amp; npm run build &amp;&amp; npm link</code></pre>
+            <p class="muted" style="font-size:14px">Install 0.2.0-beta.2 or later. Version 0.2.0-beta.1 cannot read VS Code payloads: advisory mode checks nothing, and enforce mode blocks every shell command.</p>
+            <pre><code>npm install -g __NAME__@beta
+__NAME__ --version</code></pre>
             <p class="muted" style="font-size:14px">Then, in the project you want to screen, copy this to <code>.github/hooks/__NAME__.json</code> (or <code>~/.copilot/hooks/</code> to keep it to yourself) and trust the folder. Keep <code>timeoutSec</code> at 90, because VS Code stops a hook after 30 seconds by default and carries on. Add <code>--mode enforce</code> to the command for enforce mode.</p>
             <pre><code>{
   "version": 1,
