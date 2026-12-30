@@ -8,7 +8,10 @@
     <title>__DISPLAY__ — supply-chain checks for developers and AI coding agents</title>
     <meta name="description" content="__DISPLAY__ checks a GitHub repo, npm or PyPI package, install command or URL before you or your coding agent clone or install it. Plain-English verdict with evidence. Open source, MIT." />
     <link rel="canonical" href="__SITE__/" />
-    <link rel="icon" href="__BASE__favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="__BASE__favicon.ico" sizes="48x48" />
+    <link rel="icon" href="__BASE__favicon-192.png" type="image/png" sizes="192x192" />
+    <link rel="icon" href="__BASE__favicon.svg" type="image/svg+xml" sizes="any" />
+    <link rel="apple-touch-icon" href="__BASE__apple-touch-icon.png" />
     <meta name="theme-color" content="#090b09" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="__DISPLAY__" />
@@ -26,15 +29,39 @@
     <script type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "SoftwareApplication",
-        "name": "__DISPLAY__",
-        "applicationCategory": "DeveloperApplication",
-        "operatingSystem": "macOS, Linux, Windows (Node.js 20+)",
-        "softwareVersion": "__NPM_VERSION__",
-        "license": "https://opensource.org/licenses/MIT",
-        "url": "__SITE__/",
-        "codeRepository": "__REPO__",
-        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "__SITE__/#website",
+            "name": "__DISPLAY__",
+            "alternateName": "__NAME__",
+            "url": "__SITE__/",
+            "publisher": { "@id": "__SITE__/#organization" }
+          },
+          {
+            "@type": "Organization",
+            "@id": "__SITE__/#organization",
+            "name": "__DISPLAY__",
+            "legalName": "Synthos, Inc.",
+            "url": "__SITE__/",
+            "logo": { "@type": "ImageObject", "url": "__SITE__/logo.png", "width": 512, "height": 512 },
+            "sameAs": ["__REPO__", "https://www.npmjs.com/package/__NAME__"]
+          },
+          {
+            "@type": "SoftwareApplication",
+            "@id": "__SITE__/#software",
+            "name": "__DISPLAY__",
+            "applicationCategory": "DeveloperApplication",
+            "operatingSystem": "macOS, Linux, Windows (Node.js 20+)",
+            "softwareVersion": "__NPM_VERSION__",
+            "license": "https://opensource.org/licenses/MIT",
+            "url": "__SITE__/",
+            "image": "__SITE__/logo.png",
+            "codeRepository": "__REPO__",
+            "publisher": { "@id": "__SITE__/#organization" },
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+          }
+        ]
       }
     </script>
     <style>
@@ -240,7 +267,7 @@
     <header>
       <a class="mark" href="__BASE__">
         <span class="mark-icon" aria-hidden="true">
-          <svg width="15" height="15" viewBox="0 0 64 64" fill="none"><path d="M16 33l10 10 22-24" stroke="#dfff4f" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <svg width="20" height="20" viewBox="0 0 64 64" fill="none" stroke="#dfff4f" stroke-width="6"><rect x="-6.5" y="-23" width="13" height="29" rx="6.5" transform="translate(26 44) rotate(-45)"/><rect x="-6.5" y="-41" width="13" height="47" rx="6.5" transform="translate(26 44) rotate(41)"/></svg>
         </span>
         <span>__DISPLAY__<span class="dot">.</span></span>
       </a>
