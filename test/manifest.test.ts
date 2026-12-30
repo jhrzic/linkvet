@@ -123,13 +123,15 @@ describe("which commands install from a dependency file", () => {
 
   it("reads workspaces named with braces, a question mark or a class", () => {
     write("packages/a/package.json", TYPO);
-    for (const pattern of ["packages/{a,b}", "{packages/a,apps/b}", "packages/?", "packages/[ab]", "{packages,apps}/{a,{b,c}}"]) {
+    for (const pattern of ["packages/{a,b}", "{packages/a,apps/b}", "packages/?", "packages/[ab]", "{packages,apps}/{a,{b,c}}", "packages/{a..c}", "packages/{x,{a..c}}"]) {
       write("package.json", { workspaces: [pattern] });
       expect(scan("npm install"), pattern).toEqual({ targets: [{ target: "npm install lodahs", file: "package.json" }], unscreened: [], failures: [] });
     }
     // An exclusion that is not understood must not hide a folder.
-    write("package.json", { workspaces: ["packages/*", "!packages/[bc]"] });
-    expect(targets("npm install")).toEqual(["npm install lodahs"]);
+    for (const pattern of ["!packages/[bc]", "!packages/{b..c}"]) {
+      write("package.json", { workspaces: ["packages/*", pattern] });
+      expect(targets("npm install"), pattern).toEqual(["npm install lodahs"]);
+    }
     write("package.json", { workspaces: ["packages/@(a|b)"] });
     expect(scan("npm install").failures).toEqual([{ file: "package.json", message: "it has a workspace pattern LinkVet does not read" }]);
   });
@@ -140,6 +142,27 @@ describe("which commands install from a dependency file", () => {
     const started = Date.now();
     const result = scanManifests(manifestInstalls("npm install", root), 100);
     expect(result.failures).toEqual([{ file: "the project's dependency files", message: "they took too long to read, so some were not checked" }]);
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it("does not read a very long workspace pattern, and says so", () => {
+    write("packages/a/package.json", TYPO);
+    for (const long of ["[".repeat(50_000), `{${",".repeat(50_000)}`]) {
+      write("package.json", { workspaces: ["packages/*", `packages/${long}`] });
+      const started = Date.now();
+      expect(scan("npm install")).toEqual({
+        targets: [{ target: "npm install lodahs", file: "package.json" }],
+        unscreened: [],
+        failures: [{ file: "package.json", message: "it has a workspace pattern LinkVet does not read" }],
+      });
+      expect(Date.now() - started).toBeLessThan(1_000);
+    }
+  });
+
+  it("keeps to the time limit on many slow workspace patterns", () => {
+    write("package.json", { workspaces: Array.from({ length: 2_000 }, () => `${"{a,b}".repeat(9)}${"[".repeat(900)}`) });
+    const started = Date.now();
+    expect(scanManifests(manifestInstalls("npm install", root), 100).failures).toEqual([{ file: "the project's dependency files", message: "they took too long to read, so some were not checked" }]);
     expect(Date.now() - started).toBeLessThan(2_000);
   });
 
