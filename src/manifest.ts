@@ -6,7 +6,7 @@ import { binBase, pipeStages, pipInstallArgs, pmInvocation, shellEvalBody, strip
 import { shellWords } from "./parse.js";
 import { damerauLevenshtein } from "./levenshtein.js";
 import { findTyposquat, POPULAR_NPM, POPULAR_PYPI } from "./popular.js";
-import { shellSegments } from "./shell.js";
+import { normalizeShell, shellSegments } from "./shell.js";
 
 /**
  * Screens the packages a project already lists. `npm ci` and
@@ -80,7 +80,7 @@ export function manifestInstalls(command: string, cwd: string | undefined): Mani
 function collect(command: string, start: string | undefined, depth: number, found: ManifestInstall[]): string | undefined {
   if (depth > MAX_SHELL_DEPTH) return undefined;
   let cwd = start;
-  for (const segment of shellSegments(command)) {
+  for (const segment of shellSegments(normalizeShell(command))) {
     if (segment.startsWith("(") && segment.endsWith(")")) {
       // A subshell: its `cd` does not change the folder of later commands.
       collect(segment.slice(1, -1), cwd, depth + 1, found);

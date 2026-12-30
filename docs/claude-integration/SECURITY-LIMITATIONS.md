@@ -60,6 +60,8 @@ Behaviour under `claude -p` and `--permission-mode bypassPermissions`. Every hoo
 All targets in one Bash command share one budget: 60 s by default, `LINKVET_HOOK_DEADLINE_MS` from 1 to 80000. An invalid value blocks every command.
 
 - Up to four targets are checked at a time. Each check races the same deadline. When the budget is spent, one abort signal goes to every outbound request, TLS probe and DNS lookup the hook started.
+- A piped installer (`curl <url1> <url2> … | bash`) has at most three different addresses checked. With more than that, the command is `NOT_COVERED`: enforce blocks it, advisory asks, and the message says how many addresses were not checked. A high-risk result among the first three still blocks as `HIGH_RISK`.
+- One install (`npm install a b …`, `pip install a b …`) has at most eight different packages checked. With more than that, the command is `NOT_COVERED` in the same way. Splitting it into installs of eight or fewer lets every package be checked.
 - TLS probes take the signal: an abort, the probe's own hard time limit, or a connection error destroys the socket at once. A probe that already aborted opens no socket. After the certificate is read the socket is closed, and destroyed if the peer does not answer the close within 1 s.
 - DNS lookups go through the system resolver (`getaddrinfo`), which Node cannot cancel. On abort the lookup's promise rejects at once and its late answer is dropped, but the resolver thread runs until the OS resolver answers or gives up (its own timeout, usually a few seconds per name server). Bounds: at most four targets at a time; one target can make several lookups of the same host (host validation, the page fetch, each redirect, and the TLS probe). The hook process exits right after it answers, which ends any lookup still running. A unit test and an executable test (a preload that makes every lookup hang) show the hook answers at the deadline regardless.
 - A dependency that ignores the signal still loses the race against the deadline. Each target's result is recorded once and the result list is frozen before the verdict is built, so a late network answer cannot change a settled verdict.
@@ -86,7 +88,7 @@ Every hook message ends with `linkvet status: <STATUS>`.
 
 ## Coverage
 
-`test/coverage-matrix.test.ts` is the regression matrix. Each row is a harmless command and the class the hook must give it: screened, `NOT_COVERED`, or ignored.
+`test/coverage-matrix.test.ts` is the regression matrix, with its rows in `test/coverage-rows.ts`. Each row is a harmless command and the class the hook must give it: screened, `NOT_COVERED`, or ignored. `test/contract.test.ts` checks the exit code, status line and decision for every row in every mode. `test/mutation.test.ts` rewrites each reported row (quotes, line continuations, wrappers, absolute paths, nested shells) and fails when a rewrite passes in silence. It covers the rewrites it knows, not every way to write a command.
 
 Now reported as `NOT_COVERED` (they passed silently before this change; `test/coverage-matrix.test.ts` has `not_covered` rows for a sample of them, not for every form listed):
 
@@ -94,6 +96,7 @@ Now reported as `NOT_COVERED` (they passed silently before this change; `test/co
 - a downloaded file run by a later command: `curl -o i.sh URL && sh i.sh`, `curl -O …; bash install.sh`, `wget URL && ./install.sh`
 - decoded or generated script piped to a shell or interpreter: `base64 -d | sh`, `printf '\x..' | sh`, `rev | sh`, `python3 gen.py | sh`
 - installs inside inline code strings: `python -c "os.system('pip install …')"`, `node -e "execSync('npm i …')"`
+- the same commands as one of several in a nested shell, a group or a substitution: `bash -c 'ls && brew install x'`, `(ls && brew install x)`, and a download on one side of `bash -c` that runs on the other
 - `xargs npm install` and similar, where packages come from stdin
 - package names or commands filled in at run time: `npm install $P`, `npm install $(cat list)`, `$(echo npm) install …`, and a command substitution in a leading assignment (`FOO="$(…)" npm install …`)
 - `npm exec`, `npm x`, `npm create`, `npm init <pkg>`, `yarn global add`, `bun x`, `deno run npm:`, `npx -c`/`--call` (a shell command run by npx, including `-yc`), and `npx` with an option LinkVet does not know (other than `--name=value`), an unknown short-option group such as `-xc`, or an attached `-pX` (the first two positional words, not counting values of known npx options, and any later `--package`/`-p` value are still screened, since an unknown option may take the first word as its value)
@@ -138,7 +141,10 @@ Known gaps. These run code or fetch packages and the hook says nothing, in every
 | `curl -o a.sh URL && mv a.sh b.sh && sh b.sh` | The download is renamed before it runs. |
 | Aliases, shell functions, and variables set in an earlier Bash call or a shell profile (`ni lodash`) | The hook sees one command string, not the shell's state. |
 | `a=npm; b=install; $a $b lodash` | Command and verb both come from variables; flagging every `$X $Y` would block ordinary commands. |
+| `npm install lodash ./local`, `pip install requests ./local` | The named packages are checked. The local path is not, and the hook does not mention it. |
 | Commands run by tools other than Bash (MCP tools, other plugins, file edits that a later build executes) | The hook matches the Bash tool only. |
+
+Not silent, but not checked either: an address without `https://` or `http://` in a piped installer (`curl https://a.example/ b.example/x.sh | bash`). LinkVet does not read it, so it is not counted as unchecked. The command gets the general piped-installer warning, and enforce does not block it for that.
 
 Known false positives. These fail closed (strict blocks, advisory asks) where a finer parser would screen or allow them. None of them lets a command run unscreened:
 
@@ -150,6 +156,7 @@ Known false positives. These fail closed (strict blocks, advisory asks) where a 
 | `apt list install curl` | For managers LinkVet does not query, any `install` word counts, even after a read-only subcommand. |
 | `curl -o data.txt … && bash < data.txt summarize.sh` | A redirect from a downloaded file into a shell is treated as the program. |
 | The same install repeated in several `&&` segments | Each copy is a separate check against the shared deadline. |
+| An install after two here-documents that each hold a lone apostrophe (`don't`) | The install is checked, but it can also be reported as `NOT_COVERED`, because the hook reads such text in more than one way. |
 
 Future support for package managers is designed in [ADAPTERS.md](ADAPTERS.md).
 

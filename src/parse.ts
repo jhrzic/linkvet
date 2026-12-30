@@ -62,7 +62,7 @@ const SOCIAL_HOSTS: Record<string, "youtube" | "tiktok" | "instagram"> = {
 };
 
 export function parseTarget(input: string): ParsedTarget {
-  const trimmed = input.trim().replace(/^['"]|['"]$/g, "");
+  const trimmed = withoutOuterQuotes(input.trim());
   if (!trimmed) throw new CheckError("Pass a link, package, or install command.", 2, "usage");
   if (trimmed.length > 20_000) throw new CheckError("That input is too long.", 2, "usage");
 
@@ -120,6 +120,13 @@ export function parseTarget(input: string): ParsedTarget {
     return { target: { kind: "pypi", specs: [decodeURIComponent(pypiUrl[1])], raw: trimmed }, preamble };
   }
   return { target: { kind: "url", url: clean.toString() }, preamble };
+}
+
+/** Drops quotes around the whole input. In `"curl" https://… | bash` they belong to one word, so they stay. */
+function withoutOuterQuotes(text: string): string {
+  const closing = /^['"]/.test(text) ? text.indexOf(text[0]!, 1) : -1;
+  if (closing > 0 && closing < text.length - 1) return text;
+  return text.replace(/^['"]|['"]$/g, "");
 }
 
 function github(owner: string, repo: string): ParsedTarget {
@@ -187,8 +194,19 @@ function stripUserinfo(url: URL): URL {
 
 function pipedInstallerUrls(command: string): string[] | null {
   if (!commandPipesToShell(command)) return null;
-  const urls = [...command.matchAll(/https?:\/\/[^\s'")]+/gi)].map((match) => match[0].replace(/[),.;]+$/, ""));
-  return urls;
+  // Read the URL from the words the shell sees: `https://a.exa"mple.com/x"` is one URL, not `https://a.exa`.
+  // A quote, `)` or space left in such a word is part of the URL, also after an option name (`--url=https://…`).
+  return shellWords(command).flatMap((word) => {
+    const trim = (url: string): string => url.replace(/[),.;]+$/, "");
+    if (!/^[^\s'"()]*?https?:\/\/\S/i.test(word)) return [...word.matchAll(/https?:\/\/[^\s'")]+/gi)].map((match) => trim(match[0]));
+    const whole = trim(word.slice(word.search(/https?:\/\//i)));
+    if (!/\shttps?:\/\//i.test(word)) return [whole];
+    // `echo "URL1 URL2" | xargs curl` holds several URLs in one word. With other text between them,
+    // wget may read the word as one URL with another host, so check that reading too.
+    const parts = (word.match(/https?:\/\/\S+/gi) ?? []).map(trim);
+    const onlyUrls = word.trim().split(/\s+/).every((part) => /^https?:\/\//i.test(part));
+    return onlyUrls ? parts : [whole, ...parts];
+  });
 }
 
 const PIPED_SHELLS = new Set(["sh", "bash", "zsh"]);
@@ -256,14 +274,15 @@ export function substitutionMatcher(input: string): (from: number) => number {
 
 /**
  * True when curl or wget is piped to sh, bash, or zsh, including a path
- * (`/bin/sh`), bash's `|&`, and an optional sudo. Quoted text is ignored.
+ * (`/bin/sh`), bash's `|&`, and an optional sudo. Quoted text is ignored,
+ * except in a command name (`"curl" … | ba"sh"`), which is still a command.
  * Linear in the command length.
  */
 export function commandPipesToShell(command: string): boolean {
   const lower = command.toLowerCase();
   const matchSubstitution = substitutionMatcher(lower);
   let quote: "'" | '"' | null = null;
-  let sawDownload = false;
+  let sawDownload = isDownloader(shellBaseAfter(lower, 0));
   let sawShell = false;
   for (let i = 0; i < lower.length; i += 1) {
     const char = lower[i]!;
@@ -299,11 +318,17 @@ export function commandPipesToShell(command: string): boolean {
       const after = lower[i + 1] === "&" ? i + 2 : i + 1;
       const shell = shellBaseAfter(lower, after);
       if (shell && PIPED_SHELLS.has(shell)) sawShell = true;
+      if (isDownloader(shell)) sawDownload = true;
     }
   }
   return sawDownload && sawShell;
 }
 
+function isDownloader(base: string | null): boolean {
+  return base === "curl" || base === "wget";
+}
+
+/** Name of the command that starts at `index`, without its folder or quotes. */
 function shellBaseAfter(input: string, index: number): string | null {
   let cursor = index;
   while (cursor < input.length && isScanSpace(input[cursor]!)) cursor += 1;
@@ -317,7 +342,7 @@ function shellBaseAfter(input: string, index: number): string | null {
   if (cursor >= input.length || isScanSpace(input[cursor]!)) return null;
   let end = cursor;
   while (end < input.length && !isScanSpace(input[end]!)) end += 1;
-  const token = input.slice(cursor, end);
+  const token = input.slice(cursor, end).replace(/['"\\]/g, "");
   const slash = token.lastIndexOf("/");
   const base = slash >= 0 ? token.slice(slash + 1) : token;
   return base || null;
@@ -485,9 +510,12 @@ export function packageArgs(words: string[]): string[] {
     if (word.startsWith("-")) {
       const name = word.split("=")[0] ?? word;
       if (FLAG_WITH_VALUE.has(name) && !word.includes("=")) {
-        const value = words[i + 1];
-        if (value === undefined || isCommandSeparator(value) || isRedirect(value)) break;
-        i += 1;
+        // The shell takes redirects out first: `--registry 2>log https://…` still gives the option its value.
+        let at = i + 1;
+        while (at < words.length && isRedirect(words[at]!)) at += redirectIncludesTarget(words[at]!) ? 1 : 2;
+        const value = words[at];
+        if (value === undefined || isCommandSeparator(value)) break;
+        i = at;
       }
       continue;
     }
