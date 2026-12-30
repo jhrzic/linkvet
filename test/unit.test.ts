@@ -139,6 +139,44 @@ describe("shell extraction", () => {
     expect(extractTargetsFromShell("npm test\nnpm install lodash")).toEqual(["npm install lodash"]);
   });
 
+  it("screens the package npx installs, not the command it runs", () => {
+    expect(extractTargetsFromShell("npx --package=evilpkg cowsay")).toEqual(["npx evilpkg"]);
+    expect(extractTargetsFromShell("npx --package evilpkg cowsay")).toEqual(["npx evilpkg"]);
+    expect(extractTargetsFromShell("npx -p evilpkg cowsay")).toEqual(["npx evilpkg"]);
+    // npm does not read an attached `-pX` as a package: the positional word is screened (and the
+    // policy reports the command as not screened).
+    expect(extractTargetsFromShell("npx -pcowsay evilpkg")).toEqual(["npx evilpkg"]);
+    expect(extractTargetsFromShell("npx -y -p a --package=b cmd")).toEqual(["npx a", "npx b"]);
+    expect(extractTargetsFromShell("npx --package=@scope/evil@1.2.3 cmd --package=notthis")).toEqual(["npx @scope/evil@1.2.3"]);
+    expect(extractTargetsFromShell("npx cowsay --package=notthis")).toEqual(["npx cowsay"]);
+    expect(extractTargetsFromShell("pnpx --package=evilpkg cowsay")).toEqual(["npx evilpkg"]);
+    expect(extractTargetsFromShell("npx -c 'npm i evilpkg'")).toEqual([]);
+    // A -p package is still screened when -c is present (the policy reports the -c separately).
+    expect(extractTargetsFromShell("npx -p evilpkg -c 'true'")).toEqual(["npx evilpkg"]);
+    // npm options that take a value do not hide -p or the command name.
+    expect(extractTargetsFromShell("npx --loglevel silent -p evilpkg cowsay")).toEqual(["npx evilpkg"]);
+    expect(extractTargetsFromShell("npx --cache /tmp/x cowsay")).toEqual(["npx cowsay"]);
+    expect(extractTargetsFromShell("npx --registry https://r.example -y evilpkg")).toEqual(["npx evilpkg"]);
+    // A given -p never falls back to screening the bin name.
+    expect(extractTargetsFromShell("npx -p linkvet cowsay")).toEqual([]);
+    // Redirects do not end option parsing.
+    expect(extractTargetsFromShell("npx --package=cowsay > /tmp/log --package=evilpkg evilpkg")).toEqual(["npx cowsay", "npx evilpkg"]);
+    expect(extractTargetsFromShell("npx --package=cowsay --cache > /tmp/log /tmp/cache --package=evilpkg evilpkg")).toEqual(["npx cowsay", "npx evilpkg"]);
+    expect(extractTargetsFromShell("npx -p > /tmp/log evilpkg cowsay")).toEqual(["npx evilpkg"]);
+    // After an unknown option, npx may still read later options: their packages are screened too.
+    expect(extractTargetsFromShell("npx --fund evilpkg --package=lodash")).toEqual(["npx lodash", "npx evilpkg"]);
+    // An unknown option may take a value: the first two positional words are screened.
+    expect(extractTargetsFromShell("npx --foo value evilpkg")).toEqual(["npx value", "npx evilpkg"]);
+    // Values of known npx options are not counted as positional words.
+    expect(extractTargetsFromShell("npx --loglevel silent --foo value evilpkg")).toEqual(["npx value", "npx evilpkg"]);
+    expect(extractTargetsFromShell("npx --foo value -p evil cowsay")).toEqual(["npx evil", "npx value", "npx cowsay"]);
+    // An option right after -c is read as an option, so its package is screened.
+    expect(extractTargetsFromShell("npx -c --package=evil cowsay")).toEqual(["npx evil"]);
+    expect(extractTargetsFromShell("npx -p --package=evil cowsay")).toEqual(["npx evil", "npx cowsay"]);
+    // A short group with an unknown letter is ambiguous, not a call: the positional word is screened.
+    expect(extractTargetsFromShell("npx -xc evilpkg")).toEqual(["npx evilpkg"]);
+  });
+
   it("checks python -m pip and ignores text after a pipe or redirect", () => {
     expect(extractTargetsFromShell("python -m pip install evil")).toEqual(["python -m pip install evil"]);
     expect(extractTargetsFromShell("python3 -m pip install evil")).toEqual(["python3 -m pip install evil"]);
