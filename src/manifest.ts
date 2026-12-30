@@ -24,11 +24,17 @@ export const MAX_FLAGGED_NAMES = 25;
 const MAX_REQUIREMENT_FILES = 20;
 const MAX_WORKSPACES = 1_000;
 const MAX_SHELL_DEPTH = 5;
+/** Time for reading files, well inside the hook's 90 s limit: a hook that runs into that limit does not block. */
+const SCAN_BUDGET_MS = 10_000;
+
+/** Called in every loop whose length the project decides. Throws once the time is used up. */
+type Budget = () => void;
+class BudgetSpent extends Error {}
 
 /** `host`: a registry other than the public one, named in the command. */
 export type ManifestInstall =
   /** `walkUp`: the manager looks for the project in parent folders too. */
-  | { kind: "npm"; directory: string; walkUp: boolean; host?: string }
+  | { kind: "npm"; directory: string; walkUp: boolean; update: boolean; host?: string }
   | { kind: "pypi"; files: string[]; host?: string };
 
 export interface ManifestScan {
@@ -45,6 +51,10 @@ interface Dependency {
   name: string;
   /** Exact version, when the file gives one. */
   version?: string;
+  /** The version or range as `package.json` writes it. */
+  range?: string;
+  /** A lockfile entry that the project itself resolves the name to, not a nested copy. */
+  pinned?: boolean;
   /** Host of the registry it comes from, when that is not the public one. */
   host?: string;
   file: string;
@@ -54,6 +64,7 @@ const NPM_INSTALL_VERBS = new Set(["install", "i", "in", "ins", "inst", "insta",
 const PIP_INDEX_OPTIONS = ["-i", "--index-url", "--extra-index-url", "--index", "--default-index"];
 const PUBLIC_NPM_HOSTS = new Set(["registry.npmjs.org", "registry.yarnpkg.com"]);
 const PUBLIC_PYPI_HOSTS = new Set(["pypi.org"]);
+const NPM_UPDATE_VERBS = new Set(["update", "up", "upgrade"]);
 const NPM_FOLDER_OPTIONS = ["--prefix", "-C", "--dir", "--cwd"];
 
 /** Installs in `command` that read a dependency file. `cwd` is the folder the command starts in. */
@@ -63,9 +74,9 @@ export function manifestInstalls(command: string, cwd: string | undefined): Mani
   return found;
 }
 
-/** `cwd` is undefined once the folder cannot be known, for example after `cd $DIR`. */
-function collect(command: string, start: string | undefined, depth: number, found: ManifestInstall[]): void {
-  if (depth > MAX_SHELL_DEPTH) return;
+/** `cwd` is undefined once the folder cannot be known, for example after `cd $DIR`. Returns the folder the command ends in. */
+function collect(command: string, start: string | undefined, depth: number, found: ManifestInstall[]): string | undefined {
+  if (depth > MAX_SHELL_DEPTH) return undefined;
   let cwd = start;
   for (const segment of shellSegments(command)) {
     if (segment.startsWith("(") && segment.endsWith(")")) {
@@ -75,7 +86,10 @@ function collect(command: string, start: string | undefined, depth: number, foun
     }
     const stages = pipeStages(segment);
     for (const stage of stages) {
-      const words = stripWrappers(shellWords(stage));
+      const folders: string[] = [];
+      const words = stripWrappers(shellWords(stage), folders);
+      // `env -C app npm ci`: the folder applies to this command only.
+      const here = folders.reduce(resolveFolder, cwd);
       const base = binBase(words[0] ?? "");
       if (base === "cd" || base === "pushd" || base === "popd") {
         // In a pipeline `cd` runs in a subshell.
@@ -84,12 +98,15 @@ function collect(command: string, start: string | undefined, depth: number, foun
       }
       const body = shellEvalBody(words);
       if (body !== null) {
-        collect(body, cwd, depth + 1, found);
+        const end = collect(body, here, depth + 1, found);
+        // `eval` runs in this shell, so its `cd` stays. The others start a new one.
+        if (base === "eval" && stages.length === 1) cwd = end;
         continue;
       }
-      collectInstall(base, words.slice(1), cwd, found);
+      collectInstall(base, words.slice(1), here, found);
     }
   }
+  return cwd;
 }
 
 function resolveFolder(cwd: string | undefined, folder: string | undefined): string | undefined {
@@ -101,7 +118,7 @@ function resolveFolder(cwd: string | undefined, folder: string | undefined): str
 
 function collectInstall(base: string, rest: string[], cwd: string | undefined, found: ManifestInstall[]): void {
   if (base === "npm" || base === "pnpm" || base === "yarn" || base === "bun") {
-    const { sub } = pmInvocation(base, rest);
+    const { sub } = pmInvocation(base, rest, NPM_INSTALL_VERBS);
     // `yarn` alone installs the project. `yarn --version` does not.
     const bareYarn = base === "yarn" && sub === undefined && !rest.some((word) => ["-v", "--version", "-h", "--help"].includes(word));
     if (!bareYarn && !NPM_INSTALL_VERBS.has(sub ?? "")) return;
@@ -110,14 +127,15 @@ function collectInstall(base: string, rest: string[], cwd: string | undefined, f
     const folder = optionValues(rest, NPM_FOLDER_OPTIONS).at(-1);
     const directory = folder === undefined ? cwd : resolveFolder(cwd, folder);
     const host = otherHost(optionValues(rest, ["--registry"]), PUBLIC_NPM_HOSTS);
-    if (directory !== undefined) found.push({ kind: "npm", directory, walkUp: folder === undefined, host });
+    if (directory !== undefined) found.push({ kind: "npm", directory, walkUp: folder === undefined, update: NPM_UPDATE_VERBS.has(sub ?? ""), host });
     return;
   }
   const args = pipInstallArgs(base, rest);
   if (!args) return;
   const files: string[] = [];
+  const folder = base === "uv" ? optionValues(rest, ["--directory"]).reduce(resolveFolder, cwd) : cwd;
   for (const value of requirementFiles(args)) {
-    const file = resolveFolder(cwd, value);
+    const file = resolveFolder(folder, value);
     if (file !== undefined) files.push(file);
   }
   if (files.length > 0) found.push({ kind: "pypi", files, host: otherHost(optionValues(args, PIP_INDEX_OPTIONS, true), PUBLIC_PYPI_HOSTS) });
@@ -154,47 +172,94 @@ function optionValues(words: string[], names: string[], attached = false): strin
 }
 
 /** Reads the dependency files of `installs` and picks out the names that need a check. */
-export function scanManifests(installs: readonly ManifestInstall[]): ManifestScan {
+export function scanManifests(installs: readonly ManifestInstall[], budgetMs = SCAN_BUDGET_MS): ManifestScan {
   const scan: ManifestScan = { targets: [], unscreened: [], failures: [] };
   const dependencies: Dependency[] = [];
-  for (const install of installs) {
-    const found: Dependency[] = [];
-    // Per install, because the same file can be installed from two registries.
-    const read = new Set<string>();
-    let host = install.host;
-    if (install.kind === "npm") readProject(install.directory, install.walkUp, read, found, scan);
-    else host = readRequirements(install.files, read, found, scan) ?? host;
-    for (const dependency of found) dependencies.push(host === undefined ? dependency : { ...dependency, host });
+  const deadline = Date.now() + budgetMs;
+  const budget: Budget = () => {
+    if (Date.now() > deadline) throw new BudgetSpent();
+  };
+  try {
+    for (const install of installs) {
+      budget();
+      const found: Dependency[] = [];
+      // Per install, because the same file can be installed from two registries.
+      const read = new Set<string>();
+      let host = install.host;
+      if (install.kind === "npm") readProject(install, read, found, scan, budget);
+      else host = readRequirements(install.files, read, found, scan, budget) ?? host;
+      for (const dependency of found) dependencies.push(host === undefined ? dependency : { ...dependency, host });
+    }
+    pickLookalikes(dependencies, scan, budget);
+  } catch (error) {
+    if (!(error instanceof BudgetSpent)) throw error;
+    scan.failures.push({ file: "the project's dependency files", message: "they took too long to read, so some were not checked" });
   }
-  pickLookalikes(dependencies, scan);
   return scan;
 }
 
-function readProject(directory: string, walkUp: boolean, read: Set<string>, out: Dependency[], scan: ManifestScan): void {
-  const folders = projectFolders(directory, walkUp);
-  for (const folder of folders) {
-    for (const name of ["package.json", "package-lock.json", "npm-shrinkwrap.json"]) readNpmFile(path.join(folder, name), read, out, scan);
-  }
-  // An install at the workspace root installs every workspace, and `--workspace` picks one of them.
-  const [root] = folders;
-  if (root === undefined || folders.length > 1) return;
-  const { workspaces, problems } = workspaceFolders(root);
-  for (const message of problems) scan.failures.push({ file: "package.json", message });
-  if (workspaces.length === 0) return;
-  const listed: Dependency[] = [];
-  const local = new Set<string>();
-  for (const folder of workspaces) {
-    const file = path.join(folder, "package.json");
-    const name = packageJson(file)?.name;
-    if (typeof name === "string") local.add(name.toLowerCase());
-    readNpmFile(file, read, listed, scan);
-  }
-  // A workspace that depends on another one uses the local folder, not the registry.
-  out.push(...listed.filter((dependency) => !local.has(dependency.name)));
+/**
+ * True when `version` is known to be in `range`. Reads exact versions, `^`, `~`
+ * and shorter forms such as `1.x`. Anything else is false, which only adds a check.
+ */
+function satisfies(range: string, version: string): boolean {
+  if (range === "" || range === "*" || range === version) return true;
+  const have = /^(\d+)\.(\d+)\.(\d+)$/.exec(version)?.slice(1).map(Number);
+  const want = /^([\^~]?)(\d+)(?:\.(\d+|x|\*))?(?:\.(\d+|x|\*))?$/.exec(range);
+  if (!have || !want) return false;
+  const [major, minor, patch] = want.slice(2).map((part) => (part === undefined || !/^\d+$/.test(part) ? undefined : Number(part)));
+  const [haveMajor, haveMinor, havePatch] = have as [number, number, number];
+  if (haveMajor !== major) return false;
+  if (minor === undefined) return true;
+  if (want[1] === "^" && major > 0 && haveMinor > minor) return true;
+  if (haveMinor !== minor) return false;
+  if (patch === undefined) return true;
+  return want[1] === "" || (want[1] === "^" && major === 0 && minor === 0) ? havePatch === patch : havePatch >= patch;
 }
 
-/** Folders that the `workspaces` patterns of `root` name: literal parts, `*` inside a part, and `**`. */
-function workspaceFolders(root: string): { workspaces: string[]; problems: Set<string> } {
+function readProject(install: { directory: string; walkUp: boolean; update: boolean }, read: Set<string>, out: Dependency[], scan: ManifestScan, budget: Budget): void {
+  const found: Dependency[] = [];
+  const folders = projectFolders(install.directory, install.walkUp);
+  for (const folder of folders) {
+    for (const name of ["package.json", "package-lock.json", "npm-shrinkwrap.json"]) readNpmFile(path.join(folder, name), read, found, scan);
+  }
+  // An install at the workspace root installs every workspace, and `--workspace` picks one of them.
+  if (folders.length === 1) readWorkspaces(folders[0]!, read, found, scan, budget);
+  const pinned = new Map<string, string>();
+  for (const { name, version, pinned: top } of found) if (top && version !== undefined) pinned.set(name, version);
+  for (const dependency of found) {
+    const { name, version, range } = dependency;
+    const locked = pinned.get(name);
+    // The locked version is what gets installed, so the range needs no check of its own. `npm update` moves past it.
+    if (!install.update && version === undefined && range !== undefined && locked !== undefined && satisfies(range, locked)) continue;
+    out.push(dependency);
+  }
+}
+
+function readWorkspaces(root: string, read: Set<string>, out: Dependency[], scan: ManifestScan, budget: Budget): void {
+  const { workspaces, problems } = workspaceFolders(root, budget);
+  for (const message of problems) scan.failures.push({ file: "package.json", message });
+  const listed: Dependency[] = [];
+  const local = new Map<string, string>();
+  for (const folder of workspaces) {
+    budget();
+    const file = path.join(folder, "package.json");
+    const json = packageJson(file);
+    if (typeof json?.name === "string") local.set(json.name.toLowerCase(), typeof json.version === "string" ? json.version : "");
+    readNpmFile(file, read, listed, scan);
+  }
+  for (const dependency of listed) {
+    // A workspace that depends on another one uses the local folder when its version fits.
+    const version = local.get(dependency.name);
+    if (version === undefined || !satisfies(dependency.range ?? "", version)) out.push(dependency);
+  }
+}
+
+/**
+ * Folders that the `workspaces` patterns of `root` name. Braces, `*` and `**` are
+ * followed. `?` and `[ab]` are read as `*`, which can only read a folder too many.
+ */
+function workspaceFolders(root: string, budget: Budget): { workspaces: string[]; problems: Set<string> } {
   const field = packageJson(path.join(root, "package.json"))?.workspaces;
   const list = Array.isArray(field) ? field : asRecord(field)?.packages;
   const patterns = (Array.isArray(list) ? list : []).filter((entry): entry is string => typeof entry === "string");
@@ -203,17 +268,46 @@ function workspaceFolders(root: string): { workspaces: string[]; problems: Set<s
     for (const pattern of wanted) {
       let folders = [root];
       for (const part of pattern.split("/").filter((entry) => entry && entry !== ".")) {
-        folders = limited(folders.flatMap((folder) => expandPart(folder, part, problems)), problems);
+        folders = limited(folders.flatMap((folder) => expandPart(folder, part, problems, budget)), problems);
       }
       for (const folder of folders) if (folder !== root) found.add(folder);
     }
     return found;
   };
   const problems = new Set<string>();
-  const included = matches(patterns.filter((entry) => !entry.startsWith("!")), problems);
+  const wanted: string[] = [];
+  const unwanted: string[] = [];
+  for (const pattern of patterns) {
+    budget();
+    const exclude = pattern.startsWith("!");
+    for (const plain of expandBraces(exclude ? pattern.slice(1) : pattern, problems)) {
+      // An exclusion that is not read exactly could hide a folder, so it is skipped.
+      if (!/[?[\]{}()]/.test(plain)) (exclude ? unwanted : wanted).push(plain);
+      else if (!exclude && /[()]/.test(plain)) problems.add("it has a workspace pattern LinkVet does not read");
+      else if (!exclude) wanted.push(plain.replace(/\[[^\]/]*\]|[?[\]{}]/g, "*"));
+    }
+  }
+  const included = matches(wanted, problems);
   // A problem here only leaves more folders to read, so it is not reported.
-  const excluded = matches(patterns.filter((entry) => entry.startsWith("!")).map((entry) => entry.slice(1)), new Set());
+  const excluded = matches(unwanted, new Set());
   return { workspaces: limited([...included].filter((folder) => !excluded.has(folder)), problems), problems };
+}
+
+/** `packages/{a,b}` is `packages/a` and `packages/b`. The innermost braces go first. */
+function expandBraces(pattern: string, problems: Set<string>): string[] {
+  const done: string[] = [];
+  const pending = [pattern];
+  while (pending.length > 0) {
+    if (done.length + pending.length > MAX_WORKSPACES) {
+      problems.add(`it has more than ${MAX_WORKSPACES} workspace folders`);
+      return done;
+    }
+    const next = pending.pop()!;
+    const braces = /\{([^{}]*,[^{}]*)\}/.exec(next);
+    if (!braces) done.push(next);
+    else for (const choice of braces[1]!.split(",").slice(0, MAX_WORKSPACES + 1)) pending.push(next.slice(0, braces.index) + choice + next.slice(braces.index + braces[0].length));
+  }
+  return done;
 }
 
 function limited(folders: string[], problems: Set<string>): string[] {
@@ -221,10 +315,14 @@ function limited(folders: string[], problems: Set<string>): string[] {
   return folders.slice(0, MAX_WORKSPACES);
 }
 
-function expandPart(folder: string, part: string, problems: Set<string>): string[] {
+function expandPart(folder: string, part: string, problems: Set<string>, budget: Budget): string[] {
+  budget();
   if (part === "**") {
     const all = [folder];
-    for (let i = 0; i < all.length && all.length <= MAX_WORKSPACES; i += 1) all.push(...subfolders(all[i]!, problems));
+    for (let i = 0; i < all.length && all.length <= MAX_WORKSPACES; i += 1) {
+      budget();
+      all.push(...subfolders(all[i]!, problems));
+    }
     return all;
   }
   if (!part.includes("*")) return [path.join(folder, part)];
@@ -357,9 +455,9 @@ const EXACT_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?$/;
 /** Local folders, git and URL dependencies: the name is not looked up in a registry. */
 const NON_REGISTRY_SPEC = /^(?:(?:file|link|portal|workspace|patch|https?|github|gitlab|bitbucket|gist|ssh|git(?:\+[a-z]+)?):|\.{1,2}\/|\/|~\/|[\w.-]+\/[\w.-]+(?:#.*)?$|git@)/i;
 
-function addNpm(out: Dependency[], rawName: string, version: string | undefined, file: string, host?: string): void {
+function addNpm(out: Dependency[], rawName: string, version: string | undefined, file: string, more: Pick<Dependency, "host" | "range" | "pinned"> = {}): void {
   if (!NPM_NAME.test(rawName) || rawName.length > 214) return;
-  out.push({ kind: "npm", name: rawName.toLowerCase(), version: version && EXACT_VERSION.test(version) ? version : undefined, host, file });
+  out.push({ kind: "npm", name: rawName.toLowerCase(), version: version && EXACT_VERSION.test(version) ? version : undefined, ...more, file });
 }
 
 /** `npm:lodash@4.17.21` installs lodash whatever the dependency is called. */
@@ -375,8 +473,8 @@ function readPackageJson(record: Record<string, unknown>, file: string, out: Dep
     for (const [name, value] of Object.entries(asRecord(record[group]) ?? {})) {
       const spec = typeof value === "string" ? value.trim() : "";
       const alias = aliasTarget(spec);
-      if (alias) addNpm(out, alias.name, alias.version, file);
-      else if (!NON_REGISTRY_SPEC.test(spec)) addNpm(out, name, spec, file);
+      if (alias) addNpm(out, alias.name, alias.version, file, { range: alias.version ?? "" });
+      else if (!NON_REGISTRY_SPEC.test(spec)) addNpm(out, name, spec, file, { range: spec });
     }
   }
 }
@@ -390,30 +488,32 @@ function readLockfile(record: Record<string, unknown>, file: string, out: Depend
       const entry = asRecord(value);
       if (at < 0 || !entry || entry.link === true) continue;
       const name = typeof entry.name === "string" ? entry.name : key.slice(at + "node_modules/".length);
-      addLocked(out, name, entry, file);
+      addLocked(out, name, entry, file, key.indexOf("node_modules/") === at);
     }
     return;
   }
   // Lockfile v1: a tree. A stack, not recursion, so a deep tree cannot overflow.
-  const stack = [asRecord(record.dependencies)];
+  const top = asRecord(record.dependencies);
+  const stack = [top];
   while (stack.length > 0) {
-    for (const [name, value] of Object.entries(stack.pop() ?? {})) {
+    const level = stack.pop();
+    for (const [name, value] of Object.entries(level ?? {})) {
       const entry = asRecord(value);
       if (!entry) continue;
-      addLocked(out, name, entry, file);
+      addLocked(out, name, entry, file, level === top);
       const nested = asRecord(entry.dependencies);
       if (nested) stack.push(nested);
     }
   }
 }
 
-function addLocked(out: Dependency[], name: string, entry: Record<string, unknown>, file: string): void {
+function addLocked(out: Dependency[], name: string, entry: Record<string, unknown>, file: string, pinned: boolean): void {
   const version = typeof entry.version === "string" ? entry.version : undefined;
   const alias = version === undefined ? null : aliasTarget(version);
   const source = typeof entry.resolved === "string" ? entry.resolved : "";
   if (/^file:/i.test(source) || (!alias && version !== undefined && NON_REGISTRY_SPEC.test(version))) return;
   const host = hostOf(source);
-  addNpm(out, alias?.name ?? name, alias?.version ?? version, file, host && !PUBLIC_NPM_HOSTS.has(host) ? host : undefined);
+  addNpm(out, alias?.name ?? name, alias?.version ?? version, file, { pinned, host: host && !PUBLIC_NPM_HOSTS.has(host) ? host : undefined });
 }
 
 function hostOf(url: string): string | undefined {
@@ -429,11 +529,12 @@ function hostOf(url: string): string | undefined {
  * one is set: pip uses an index set in any of the files for every package, and
  * the names may be private, so they are not sent to PyPI.
  */
-function readRequirements(files: string[], read: Set<string>, out: Dependency[], scan: ManifestScan): string | undefined {
+function readRequirements(files: string[], read: Set<string>, out: Dependency[], scan: ManifestScan, budget: Budget): string | undefined {
   const queue = [...files];
   let host: string | undefined;
   let count = 0;
   while (queue.length > 0) {
+    budget();
     const file = queue.shift()!;
     if (read.has(file)) continue;
     read.add(file);
@@ -455,7 +556,7 @@ function readRequirements(files: string[], read: Set<string>, out: Dependency[],
       const line = raw.replace(/(?:^|\s)#.*$/, "").trim();
       if (!line) continue;
       if (line.startsWith("-")) {
-        const words = line.split(/\s+/);
+        const words = shellWords(line);
         for (const nested of requirementFiles(words)) queue.push(path.resolve(path.dirname(file), nested));
         host ??= otherHost(optionValues(words, PIP_INDEX_OPTIONS, true), PUBLIC_PYPI_HOSTS);
         continue;
@@ -485,13 +586,14 @@ function isLookalike(kind: "npm" | "pypi", name: string): boolean {
   return findTyposquat(name, kind === "npm" ? POPULAR_NPM : POPULAR_PYPI)?.distance === 1;
 }
 
-function pickLookalikes(dependencies: readonly Dependency[], scan: ManifestScan): void {
+function pickLookalikes(dependencies: readonly Dependency[], scan: ManifestScan, budget: Budget): void {
   const elsewhere = new Set<string>();
   const verdicts = new Map<string, boolean>();
   const flagged = dependencies.filter((dependency) => {
     const key = `${dependency.kind} ${dependency.name}`;
     let hit = verdicts.get(key);
     if (hit === undefined) {
+      budget();
       hit = isLookalike(dependency.kind, dependency.name);
       verdicts.set(key, hit);
     }
@@ -503,19 +605,17 @@ function pickLookalikes(dependencies: readonly Dependency[], scan: ManifestScan)
     elsewhere.add(key);
     scan.unscreened.push({ name, host, file });
   }
-  const targets = new Map<string, { target: string; file: string; key: string; exact: boolean }>();
+  const targets = new Map<string, { target: string; file: string }>();
   for (const { kind, name, version, host, file } of flagged) {
     const key = `${kind} ${name}`;
     // package.json gives no source, so the lockfile's answer decides.
     if (host !== undefined || (elsewhere.has(key) && file === "package.json")) continue;
     const spec = version === undefined ? name : `${name}${kind === "npm" ? "@" : "=="}${version}`;
     const target = `${kind === "npm" ? "npm" : "pip"} install ${spec}`;
-    if (!targets.has(target)) targets.set(target, { target, file, key, exact: version !== undefined });
+    if (!targets.has(target)) targets.set(target, { target, file });
   }
-  // A name with an exact version is checked at that version, not a second time without one.
-  const exact = new Set([...targets.values()].filter((entry) => entry.exact).map((entry) => entry.key));
-  const all = [...targets.values()].filter((entry) => entry.exact || !exact.has(entry.key));
-  scan.targets.push(...all.slice(0, MAX_FLAGGED_NAMES).map(({ target, file }) => ({ target, file })));
+  const all = [...targets.values()];
+  scan.targets.push(...all.slice(0, MAX_FLAGGED_NAMES));
   const left = all.length - MAX_FLAGGED_NAMES;
   if (left > 0) scan.failures.push({ file: all[MAX_FLAGGED_NAMES]!.file, message: `it lists more than ${MAX_FLAGGED_NAMES} lookalike names, and ${left} more were not checked` });
 }

@@ -105,6 +105,44 @@ describe("which commands install from a dependency file", () => {
     expect(scan("npm install").failures).toEqual([{ file: "package.json", message: "it has more than 1000 workspace folders" }]);
   });
 
+  it("follows a folder set by env, sudo, uv or eval", () => {
+    write("app/package.json", TYPO);
+    write("app/r.txt", "reqeusts\n");
+    for (const command of ["env -C app npm install", "env --chdir=app CI=1 npm ci", "env -C app sh -c 'npm ci'", "sudo -D app npm ci", "eval 'cd app'; npm install"]) {
+      expect(targets(command), command).toEqual(["npm install lodahs"]);
+    }
+    expect(targets("uv --directory app pip install -r r.txt")).toEqual(["pip install reqeusts"]);
+    expect(targets("env -C app true; npm install")).toEqual([]);
+    expect(targets("sh -c 'cd app'; npm install")).toEqual([]);
+  });
+
+  it("finds every install verb behind an option it does not know", () => {
+    write("package.json", TYPO);
+    for (const verb of ["ci", "clean-install", "update", "up"]) expect(targets(`npm --fetch-retry-factor 2 ${verb}`), verb).toEqual(["npm install lodahs"]);
+  });
+
+  it("reads workspaces named with braces, a question mark or a class", () => {
+    write("packages/a/package.json", TYPO);
+    for (const pattern of ["packages/{a,b}", "{packages/a,apps/b}", "packages/?", "packages/[ab]", "{packages,apps}/{a,{b,c}}"]) {
+      write("package.json", { workspaces: [pattern] });
+      expect(scan("npm install"), pattern).toEqual({ targets: [{ target: "npm install lodahs", file: "package.json" }], unscreened: [], failures: [] });
+    }
+    // An exclusion that is not understood must not hide a folder.
+    write("package.json", { workspaces: ["packages/*", "!packages/[bc]"] });
+    expect(targets("npm install")).toEqual(["npm install lodahs"]);
+    write("package.json", { workspaces: ["packages/@(a|b)"] });
+    expect(scan("npm install").failures).toEqual([{ file: "package.json", message: "it has a workspace pattern LinkVet does not read" }]);
+  });
+
+  it("stops and reports when the files take too long to read", () => {
+    write("packages/a/package.json", TYPO);
+    write("package.json", { workspaces: Array.from({ length: 200_000 }, () => "**") });
+    const started = Date.now();
+    const result = scanManifests(manifestInstalls("npm install", root), 100);
+    expect(result.failures).toEqual([{ file: "the project's dependency files", message: "they took too long to read, so some were not checked" }]);
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
   it("matches stars inside a folder name, and stays fast on a pattern made of many", () => {
     write(`packages/${"a".repeat(200)}/package.json`, TYPO);
     write("packages/web-app/package.json", { dependencies: { chalkk: "1" } });
@@ -130,6 +168,12 @@ describe("which commands install from a dependency file", () => {
     write("packages/a/package.json", { name: "reacts" });
     write("packages/b/package.json", { name: "b", dependencies: { reacts: "*" } });
     expect(scan("npm install")).toEqual({ targets: [], unscreened: [], failures: [] });
+    // The workspace has version 1.4.0, so npm fetches a dependency on ^2 from the registry.
+    write("packages/a/package.json", { name: "reacts", version: "1.4.0" });
+    write("packages/b/package.json", { name: "b", dependencies: { reacts: "^1.2.0" } });
+    expect(targets("npm install")).toEqual([]);
+    write("packages/b/package.json", { name: "b", dependencies: { reacts: "^2.0.0" } });
+    expect(targets("npm install")).toEqual(["npm install reacts"]);
   });
 
   it("does not read an unrelated parent project", () => {
@@ -195,6 +239,20 @@ describe("package.json and npm lockfiles", () => {
     const result = scan("npm ci");
     expect(result.targets).toEqual([]);
     expect(result.unscreened).toEqual([{ name: "lodahs", host: "npm.corp.example", file: "package-lock.json" }]);
+  });
+
+  it("checks a listed range on its own when the lockfile does not decide its version", () => {
+    write("a/package.json", { dependencies: { lodahs: "^1.0.0" } });
+    write("a/package-lock.json", { packages: { "node_modules/lodahs": { version: "1.2.0" } } });
+    write("b/package.json", { dependencies: { lodahs: "*" } });
+    write("nested/package.json", { dependencies: { lodahs: "*" } });
+    write("nested/package-lock.json", { packages: { "node_modules/x/node_modules/lodahs": { version: "1.2.0" } } });
+    expect(targets("cd a && npm install")).toEqual(["npm install lodahs@1.2.0"]);
+    for (const command of ["cd a && npm update", "(cd a && npm ci); cd b && npm install", "cd nested && npm install"]) {
+      expect(targets(command).sort(), command).toEqual(["npm install lodahs", "npm install lodahs@1.2.0"]);
+    }
+    write("a/package.json", { dependencies: { lodahs: "^2.0.0" } });
+    expect(targets("cd a && npm install").sort()).toEqual(["npm install lodahs", "npm install lodahs@1.2.0"]);
   });
 
   it("does not send a name to npm when the command names another registry", () => {
@@ -286,6 +344,14 @@ describe("pip requirements files", () => {
       expect(scan(command), command).toEqual({ targets: [], unscreened: [{ name: "reqeusts", host: "pypi.corp.example", file: "r.txt" }], failures: [] });
     }
     expect(targets("pip install -i https://pypi.org/simple -r r.txt")).toEqual(["pip install reqeusts"]);
+  });
+
+  it("reads a quoted include and a quoted index", () => {
+    write("app/r.txt", "reqeusts\n");
+    write("r.txt", '-r "app/r.txt"\n');
+    expect(targets("pip install -r r.txt")).toEqual(["pip install reqeusts"]);
+    write("r.txt", "--index-url 'https://pypi.corp.example/simple'\n-r 'app/r.txt'\n");
+    expect(scan("pip install -r r.txt").unscreened).toEqual([{ name: "reqeusts", host: "pypi.corp.example", file: "r.txt" }]);
   });
 
   it("finds install after pip's own options", () => {
@@ -393,6 +459,22 @@ describe("the hook on a dependency file", () => {
     });
     expect(code).toBe(2);
     expect(stderr).toContain("lodahs");
+  });
+
+  it("sees a takedown that only the full registry document has", async () => {
+    write("package.json", TYPO);
+    const versions = { "1.0.0": { name: "lodahs", version: "1.0.0" } };
+    let stderr = "";
+    const code = await runHook(JSON.stringify({ tool_input: { command: "npm ci" }, cwd: root }), {
+      env: {}, policy: { mode: "enforce" }, stdout: () => {}, stderr: (c) => { stderr += c; },
+      deps: testDeps({
+        fetch: async (_input, init) => new Headers(init?.headers).get("accept")?.includes("install-v1")
+          ? jsonResponse({ name: "lodahs", "dist-tags": { latest: "1.0.0" }, versions, maintainers: [{ name: "a" }] })
+          : jsonResponse({ name: "lodahs", "dist-tags": { latest: "0.0.1-security" }, versions, time: { created: "2015-01-01T00:00:00Z" }, maintainers: [{ name: "a" }] }),
+      }),
+    });
+    expect(code).toBe(2);
+    expect(stderr).toContain("security-holding");
   });
 
   it("makes no request for an ordinary project", async () => {
