@@ -49,8 +49,17 @@ writeFileSync(path.join(dist, "privacy", "index.html"), privacy);
 mkdirSync(path.join(dist, "directory"), { recursive: true });
 writeFileSync(path.join(dist, "directory", "index.html"), directory);
 cpSync(path.join(here, "badges"), path.join(dist, "badges"), { recursive: true });
-copyFileSync(path.join(here, "og.png"), path.join(dist, "og.png"));
-copyFileSync(path.join(here, "favicon.svg"), path.join(dist, "favicon.svg"));
+cpSync(path.join(here, "logo"), path.join(dist, "logo"), { recursive: true });
+for (const file of ["social-image.png", "logo.png", "favicon.svg", "favicon.ico", "favicon-192.png", "apple-touch-icon.png"]) {
+  copyFileSync(path.join(here, file), path.join(dist, file));
+}
+// Apps cache a preview image by its URL, so rename social-image.png when it changes. Links
+// shared before the rename still point at og.png, so it serves the same picture.
+copyFileSync(path.join(here, "social-image.png"), path.join(dist, "og.png"));
+// IndexNow (Bing, Yandex and others) checks this file at the host root before it accepts
+// a submission. The key is public by design; it only shows that we control the host.
+const indexNowKey = "2d38ea528523464b8221ccab0147fbd9";
+if (base === "/") writeFileSync(path.join(dist, `${indexNowKey}.txt`), indexNowKey);
 // robots.txt only counts at a host root, so skip it on a project path such as /linkvet/.
 if (base === "/") writeFileSync(path.join(dist, "robots.txt"), `User-agent: *\nAllow: /\nSitemap: ${site}/sitemap.xml\n`);
 writeFileSync(
