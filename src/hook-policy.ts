@@ -1,7 +1,7 @@
 import { envVar, PRODUCT_NAME } from "./brand.js";
 import { packageArgs, shellWords, substitutionMatcher } from "./parse.js";
 import { NPX_FLAG_OPTIONS, NPX_VALUE_OPTIONS, npxOptions, npxUnscreened } from "./npx.js";
-import { extractTargetsFromShell, normalizeShell, shellSegments } from "./shell.js";
+import { extractTargetsFromShell, normalizeShell, shellSegments, shiftReading } from "./shell.js";
 import type { Verdict } from "./types.js";
 
 /**
@@ -115,11 +115,13 @@ export function classifyCommand(command: string): CommandCoverage {
   if (normalized === command) return coverage;
   // The rewrite can misread text, so nothing it makes disappear may pass in silence: an install
   // that only the original text shows is reported as not screened.
-  const key = (text: string): string => text.replace(/[\s'"\\$]/g, "");
+  const key = (text: string): string => JSON.stringify(shellWords(text));
   const known = new Set([...coverage.targets, ...coverage.uncovered].map(key));
   const joined = command.replace(/(\\\\)|\\\n/g, (_, escaped: string | undefined) => escaped ?? "");
   const raw = classifySegments(shellSegments(joined).flatMap((segment) => shellSegments(normalizeShell(segment))));
-  const missed = [...raw.targets, ...raw.uncovered].filter((text) => !known.has(key(text)));
+  const shift = shiftReading(command);
+  const shifted = shift === null ? { targets: [], uncovered: [] } : classifySegments(shellSegments(shift));
+  const missed = [...raw.targets, ...raw.uncovered, ...shifted.targets, ...shifted.uncovered].filter((text) => !known.has(key(text)));
   return missed.length > 0 ? { targets: coverage.targets, uncovered: [...new Set([...coverage.uncovered, ...missed])] } : coverage;
 }
 
@@ -630,11 +632,13 @@ const SHELL_BINS = new Set(["bash", "sh", "zsh", "dash", "ash", "ksh"]);
  * Local project installs with no package argument (`npm install`, `npm ci`)
  * are not included. Past the depth limit the wrapper is treated as unscreened.
  */
-function hidesInstall(text: string, depth: number): boolean {
+function hidesInstall(text: string, depth: number, tryShift = true): boolean {
   if (depth > 3) return true;
+  const shift = tryShift ? shiftReading(text) : null;
+  if (shift !== null && hidesInstall(shift, depth, false)) return true;
   // A nested script can hold several commands: `bash -c 'ls && brew install x'`. Look at each one.
   const segments = shellSegments(normalizeShell(text));
-  if (segments.length > 1) return segments.some((part) => hidesInstall(part, depth)) || downloadThenRun(segments).length > 0;
+  if (segments.length > 1) return segments.some((part) => hidesInstall(part, depth, tryShift)) || downloadThenRun(segments).length > 0;
   const segment = segments[0] ?? "";
   const stages = pipeStages(segment);
   if (stages.length > 1 && stages.some((stage) => hidesInstall(stage, depth))) return true;
@@ -642,7 +646,11 @@ function hidesInstall(text: string, depth: number): boolean {
   if (pipedInstallerMissed(segment, depth)) return true;
   const words = stripWrappers(shellWords(segment));
   const body = shellEvalBody(words);
-  if (body !== null) return hidesInstall(body, depth + 1) || substitutionDownloads(body, depth);
+  if (body !== null) {
+    if (hidesInstall(body, depth + 1) || substitutionDownloads(body, depth)) return true;
+    // Without quotes, `sh -c $(curl URL)` is split at the spaces, so look for its end in the whole command.
+    return /`|\$\(/.test(body) && substitutionDownloads(segment, depth);
+  }
   if (runsDownloadedProcessSubstitution(words, segment, depth)) return true;
   if (dynamicInstallCommand(words)) return true;
   if (inlineCodeInstalls(words, depth)) return true;

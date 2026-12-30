@@ -59,7 +59,9 @@ async function answer(command: string, mode: HookMode): Promise<Answer> {
     stdout: (chunk) => { stdout += chunk; },
     stderr: (chunk) => { stderr += chunk; },
   });
-  const statuses = [...stderr.matchAll(new RegExp(`^${PRODUCT_NAME} status: (\\w+)$`, "gm"))].map((match) => match[1]);
+  // The user sees stdout when the command may run, and stderr when it is blocked.
+  const shown = exit === 2 || stdout === "" ? stderr : (JSON.parse(stdout) as { systemMessage?: string }).systemMessage ?? "";
+  const statuses = [...shown.matchAll(new RegExp(`^${PRODUCT_NAME} status: (\\w+)$`, "gm"))].map((match) => match[1]);
   // A command can have a screened and an unscreened part. The unscreened part decides.
   const status = statuses.includes("NOT_COVERED") ? "NOT_COVERED" : statuses[0] ?? null;
   return { exit, status, decision: decisionOf(exit, stdout, stderr) } as Answer;

@@ -40,21 +40,26 @@ interface Word {
   command: boolean;
 }
 
-/** Words outside quotes, parentheses and backticks. A word with any of those in it is kept whole. */
+/**
+ * Words outside quotes, parentheses and backticks. A word with any of those in it is kept whole.
+ * Comments, here-document bodies and the words that name their end are left out.
+ */
 function topLevelWords(input: string): Word[] {
-  // Text in a comment or a here-document is not made of shell words.
-  if (/(?:^|\s)#|<</.test(input)) return [];
   const words: Word[] = [];
   let start = -1;
   let command = true;
   let redirect = false;
   let quote = "";
   let depth = 0;
+  let heredoc = false;
+  let delimiters: string[] = [];
   const flush = (end: number): void => {
     if (start < 0) return;
-    words.push({ start, end, text: input.slice(start, end), command: command && !redirect });
+    if (heredoc) delimiters.push(input.slice(start, end).replace(/['"\\]/g, ""));
+    else words.push({ start, end, text: input.slice(start, end), command: command && !redirect });
     if (!redirect) command = false;
     redirect = false;
+    heredoc = false;
     start = -1;
   };
   for (let i = 0; i < input.length; i += 1) {
@@ -62,6 +67,23 @@ function topLevelWords(input: string): Word[] {
     if (quote) {
       if (char === "\\" && quote !== "'") i += 1;
       else if (char === quote.at(-1)) quote = "";
+      continue;
+    }
+    // A line continuation between words is not a word, and a comment can follow it.
+    if (start < 0 && input.startsWith("\\\n", i)) {
+      i += 1;
+      continue;
+    }
+    if (depth === 0 && start < 0 && char === "#") {
+      const newline = input.indexOf("\n", i);
+      i = (newline < 0 ? input.length : newline) - 1;
+      continue;
+    }
+    if (depth === 0 && input.startsWith("<<", i)) {
+      flush(i);
+      heredoc = true;
+      redirect = true;
+      i += input[i + 2] === "-" ? 2 : 1;
       continue;
     }
     if (depth === 0 && /[\s|;&<>]/.test(char)) {
@@ -77,6 +99,15 @@ function topLevelWords(input: string): Word[] {
         command = true;
         redirect = false;
       }
+      if (char === "\n") {
+        for (const delimiter of delimiters) {
+          const lines = input.slice(i + 1).split("\n");
+          const closing = lines.findIndex((line) => line.replace(/^\t+/, "") === delimiter);
+          i = closing < 0 ? input.length : i + lines.slice(0, closing + 1).join("\n").length + (closing === lines.length - 1 ? 1 : 0);
+          if (closing >= 0 && closing < lines.length - 1) i += 1;
+        }
+        delimiters = [];
+      }
       continue;
     }
     if (start < 0) start = i;
@@ -85,7 +116,11 @@ function topLevelWords(input: string): Word[] {
     else if (char === "'" && input[i - 1] === "$") quote = "$'";
     else if (char === "'" || char === '"' || char === "`") quote = char;
     else if (char === "(") depth += 1;
-    else if (char === ")") depth -= 1;
+    else if (char === ")") {
+      depth -= 1;
+      // A comment can follow `(...)` and `((...))` directly, but not `$(...)`.
+      if (depth === 0 && input[start] === "(") flush(i + 1);
+    }
   }
   flush(input.length);
   return words;

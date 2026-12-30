@@ -70,7 +70,7 @@ describe("rewritten installs never pass in silence", () => {
         for (let i = 0; i < TRIES_PER_ROW; i += 1) {
           const mutant = mutator.apply(row.command, random);
           if (mutant === null) break;
-          tried += 1;
+          if (mutant !== row.command) tried += 1;
           const why = problem(row, mutant, mutator.kind);
           if (why) misses.set(mutant, why);
         }
@@ -88,10 +88,12 @@ describe("rewritten installs never pass in silence", () => {
         let mutant = row.command;
         let kind: Mutator["kind"] = "spelling";
         const count = random() < 0.5 ? 2 : 3;
-        for (let step = 0; step < count; step += 1) {
+        for (let applied = 0; applied < count;) {
           const mutator = pick(mutators, random);
           const next = mutator.apply(mutant, random);
-          if (next === null) continue;
+          // Some rewrites do not fit this command. Others always do, so this ends.
+          if (next === null || next === mutant) continue;
+          applied += 1;
           mutant = next;
           if (mutator.kind === "wrapping") kind = "wrapping";
         }
@@ -100,7 +102,7 @@ describe("rewritten installs never pass in silence", () => {
       }
     }
     expect(misses.size, report(misses)).toBe(0);
-  });
+  }, 30_000);
 
   it("gives the same commands on every run", () => {
     const run = (): (string | null)[] => {

@@ -20,7 +20,7 @@ const ANSI_ESCAPES: Record<string, string> = { a: "\x07", b: "\b", e: "\x1b", E:
  * `let x=1<<2` can be taken for a here-document, so callers that must not miss an
  * install read the original text as well. Runs in linear time.
  */
-export function normalizeShell(input: string): string {
+export function normalizeShell(input: string, readHeredocs = true): string {
   if (!/\\\n|\$['"]|#|<</.test(input)) return input;
   let out = "";
   // One frame per open `$(` or backtick, because quoting starts fresh inside it.
@@ -30,6 +30,7 @@ export function normalizeShell(input: string): string {
   // A `#` starts a comment only at the start of a word. An escaped space or a joined line does not start one.
   let wordStart = true;
   let unclosed = "";
+  const lastSubstitution = Math.max(input.lastIndexOf("`"), input.lastIndexOf("$("));
   let inBackticks = false;
   for (let i = 0; i < input.length; i += 1) {
     const frame = frames[frames.length - 1]!;
@@ -48,6 +49,8 @@ export function normalizeShell(input: string): string {
       if (end > 0) {
         out += input.slice(i, end);
         i = end - 1;
+        // A comment can follow the command `((...))`, but not the value `$((...))`.
+        wordStart = char === "(";
         continue;
       }
     }
@@ -112,7 +115,7 @@ export function normalizeShell(input: string): string {
         frames.pop();
         wordStart = false;
       }
-    } else if (char === "<" && next === "<") {
+    } else if (readHeredocs && char === "<" && next === "<") {
       if (input[i + 2] === "<") {
         out += "<<<";
         i += 2;
@@ -137,8 +140,7 @@ export function normalizeShell(input: string): string {
         if (!body) {
           // No closing line. Bash still expands the rest as the body, but this may be no here-document
           // at all (`let x=1<<2`). Read on as usual, and add what an expanded body would run.
-          const rest = input.slice(i + 1);
-          if (!literal && !unclosed && /`|\$\(/.test(rest)) unclosed = `${textWithSubstitutions(rest)}\n`;
+          if (!literal && !unclosed && lastSubstitution > i) unclosed = `${textWithSubstitutions(input.slice(i + 1))}\n`;
           break;
         }
         const text = input.slice(i + 1, body.end);
@@ -154,6 +156,16 @@ export function normalizeShell(input: string): string {
   }
   // In front, because a quote that is still open in `out` would hide it.
   return unclosed + out;
+}
+
+/**
+ * `$[1<<x]`, `a[1<<x]=1` and `$((` over several lines can hold a shift, not a here-document.
+ * Returns the command read that way, or null when it has no such form.
+ */
+export function shiftReading(input: string): string | null {
+  const shift = input.lastIndexOf("<<");
+  const mayShift = [input.indexOf("(("), input.indexOf("[")].some((at) => at >= 0 && at < shift);
+  return mayShift ? normalizeShell(input, false) : null;
 }
 
 interface ShellFrame {
