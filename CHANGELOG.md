@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The project site and release docs show `0.2.0-beta.3`, which is now the version `latest` points to.
+
 ## 0.2.0-beta.3
 
 - A domain ending with no RDAP service (such as `.sh`) is reported as unknown age instead of "not registered".
