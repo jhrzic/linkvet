@@ -8,5 +8,5 @@
   <text x="66" y="32" text-anchor="middle" fill="#fbbf24" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="8.5" font-weight="700">SAMPLE</text>
   <line x1="104" y1="8" x2="104" y2="32" stroke="#232a22" />
   <text x="116" y="18" fill="#a8afa4" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10">Checked: YYYY-MM-DD HH:MM UTC</text>
-  <text x="116" y="31" fill="#737b6f" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5">Pinned: version · commit SHA</text>
+  <text x="116" y="31" fill="#737b6f" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.5">Pinned: commit, or version + digest</text>
 </svg>

@@ -381,8 +381,8 @@
           <table>
             <thead><tr><th>Hook mode</th><th>When to use it</th><th>What it blocks</th></tr></thead>
             <tbody>
-              <tr><td><code>advisory</code> (default)</td><td>Interactive sessions where an upstream outage should not freeze work</td><td>Screened targets at or above the threshold (<code>high</code> by default, or <code>suspicious</code>). Asks you about installs it cannot screen.</td></tr>
-              <tr><td><code class="acc">enforce</code></td><td>Agents installing untrusted packages where a missed check is worse than a block</td><td>Threshold hits, failed/timed-out checks, malformed payloads, and recognised installs it cannot screen (<code>brew</code>, <code>cargo</code>).</td></tr>
+              <tr><td><code>advisory</code> (default)</td><td>Interactive sessions where an upstream outage should not freeze work</td><td>Screened targets at or above the threshold (<code>high</code> by default, or <code>suspicious</code>). Asks you about recognised installs, clones and remote scripts it cannot screen.</td></tr>
+              <tr><td><code class="acc">enforce</code></td><td>Agents installing untrusted packages where a missed check is worse than a block</td><td>Threshold hits, failed/timed-out checks, malformed payloads, and recognised installs, clones and remote scripts it cannot screen (such as <code>brew</code> or <code>cargo</code>).</td></tr>
               <tr><td><code>audit</code></td><td>Observability and rule tuning without blocking commands</td><td>Nothing for valid policy; logs risk findings to stderr and hook messages.</td></tr>
             </tbody>
           </table>
