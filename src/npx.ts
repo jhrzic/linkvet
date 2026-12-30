@@ -3,7 +3,7 @@
 import { isRedirect, redirectIncludesTarget } from "./parse.js";
 
 /** npm options that take a separate value (`--cache /tmp/x`), so the value is not the command name. */
-const NPX_VALUE_OPTIONS = new Set([
+export const NPX_VALUE_OPTIONS = new Set([
   "--cache",
   "--loglevel",
   "--registry",
@@ -30,7 +30,7 @@ const NPX_VALUE_OPTIONS = new Set([
 ]);
 
 /** npm options known to take no value. Any other option without `=` may take one. */
-const NPX_FLAG_OPTIONS = new Set([
+export const NPX_FLAG_OPTIONS = new Set([
   "-y",
   "--yes",
   "--no",

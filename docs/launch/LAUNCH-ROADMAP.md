@@ -23,6 +23,18 @@ Success criteria:
 - A real Claude Code session run of `docs/claude-integration/validate-live.sh` passes at the release commit.
 - The beta.2 publish is recorded by the OIDC workflow, with provenance visible on npm.
 
+## Engineering track after 0.2.0-beta.2
+
+Set on 30 December 2026. It runs beside the listing and launch work below. Tasks for each step are in [the engineering plan](../plans/engineering-after-beta2.md).
+
+| Step | What ships | State |
+|---|---|---|
+| E1 | Dependency-file screening in the hook | Built; see `CHANGELOG.md` under Unreleased |
+| E2 | Contract test, fuzzing, more lockfiles, lockfile source check | Next |
+| E3 | Keyless phishing signals (#83), offline accuracy scoring in CI (#87), inconclusive results (PRs #62, #77) | Planned |
+| E4 | SARIF, config file with reasoned ignores (#86), GitHub Action | Planned |
+| E5 | Hosted scanner (#80), in the private `linkvet-hosted` repository | Planned |
+
 ## Phase 2. Verified and listed (0.3.0)
 
 Milestone: LinkVet's full plugin (hooks and MCP) is accepted into the Claude plugin directory.

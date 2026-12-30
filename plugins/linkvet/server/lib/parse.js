@@ -394,6 +394,9 @@ export function shellWords(input) {
     return words;
 }
 function readShellOperator(input, index, current, quoted) {
+    // Most characters are not operators. Copying the rest of the text for each one is slow on long commands.
+    if (!"&|;<>".includes(input[index]))
+        return null;
     const rest = input.slice(index);
     const fd = !quoted && /^[0-9]+$/.test(current) ? current : "";
     if (rest.startsWith("&>")) {

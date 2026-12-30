@@ -59,8 +59,11 @@ export async function inspectNpm(specName: string, version: string | undefined, 
       if (!asString(json.description) && asString(versionDoc.description)) json.description = versionDoc.description;
     }
   }
+  const newest = [asString(asRecord(json["dist-tags"])?.latest)];
   if (!asString(asRecord(json.time)?.created)) {
     const full = await fetchNpmDocument(url, deps);
+    // The short document can be an older cached copy, so a takedown may show only here.
+    newest.push(asString(asRecord(full?.["dist-tags"])?.latest));
     const fullTime = asRecord(full?.time);
     if (asString(fullTime?.created)) json.time = fullTime;
     if (json.maintainers === undefined || (asArray(json.maintainers).length === 0 && asArray(full?.maintainers).length > 0)) {
@@ -107,6 +110,8 @@ export async function inspectNpm(specName: string, version: string | undefined, 
       source: "builtin",
     });
   }
+  // The newest version says whether npm took the name down, also when an older one was asked for.
+  const placeholder = [latest, ...newest].find((entry) => entry?.includes("-security"));
   if (typosquat) {
     evidence.push({
       id: "package.typosquat",
@@ -114,7 +119,7 @@ export async function inspectNpm(specName: string, version: string | undefined, 
       title: "Package name is very close to a popular package",
       detail: `“${name}” is edit distance ${typosquat.distance} from “${typosquat.popular}”. Confirm the name before installing.`,
       url: page,
-      weight: typosquatWeight(typosquat.distance, age, versionCount),
+      weight: typosquatWeight(typosquat.distance, age, versionCount, { takenDown: placeholder !== undefined, fiveYearRule: true }),
       source: "builtin",
     });
   }
@@ -131,12 +136,12 @@ export async function inspectNpm(specName: string, version: string | undefined, 
       source: "builtin",
     });
   }
-  if (latest?.includes("-security")) {
+  if (placeholder) {
     evidence.push({
       id: "package.security-holding",
       level: "risk",
       title: "npm replaced this package with a security placeholder",
-      detail: `${name}@${latest} is a security holding version. npm uses that version when a name was taken down, usually after a malware report.`,
+      detail: `${name}@${placeholder} is a security holding version. npm uses that version when a name was taken down, usually after a malware report.`,
       url: page,
       weight: 25,
       source: "builtin",
