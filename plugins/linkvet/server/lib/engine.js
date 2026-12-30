@@ -16,6 +16,8 @@ import { SCHEMA_VERSION } from "./types.js";
 import { VERSION } from "./version.js";
 const MAX_SPECS = 8;
 const MAX_LINKS = 3;
+/** Addresses that were not checked and are named in the report. */
+const MAX_SHOWN_SKIPPED = 5;
 export async function checkLink(input, overrides = {}, options = {}) {
     const deps = defaultDeps(overrides);
     const rules = options.rules ?? loadRules(deps.rulesDir);
@@ -119,12 +121,20 @@ async function inspectInstall(input, command, urls, deps, rules, depth) {
         };
         return finalize(input, partial, rules, deps, false);
     }
+    const all = unique(urls);
+    const skipped = all.slice(MAX_LINKS);
     const reports = [];
-    for (const url of urls.slice(0, MAX_LINKS))
+    for (const url of all.slice(0, MAX_LINKS))
         reports.push(await inspect(url, deps, rules, depth + 1));
-    return mergeReports(input, reports, { kind: "install", label: "piped installer", url: urls[0] }, [pipe], [], [
+    const shown = skipped.slice(0, MAX_SHOWN_SKIPPED).map((url) => url.slice(0, 200)).join(", ");
+    const more = skipped.length > MAX_SHOWN_SKIPPED ? ` and ${skipped.length - MAX_SHOWN_SKIPPED} more` : "";
+    const notes = skipped.length > 0
+        ? [`${skipped.length} of ${all.length} addresses ${skipped.length === 1 ? "was" : "were"} not checked, because one check reads at most ${MAX_LINKS}: ${shown}${more}`]
+        : [];
+    const merged = mergeReports(input, reports, { kind: "install", label: "piped installer", url: urls[0] }, [pipe], notes, [
         "The script was downloaded as text for static checks. It was not passed to a shell.",
     ]);
+    return skipped.length > 0 ? { ...merged, notChecked: skipped.length } : merged;
 }
 async function inspectSocial(input, url, network, deps, rules, depth) {
     const metadata = await lookupSocial(url, deps);
@@ -200,7 +210,7 @@ function rescore(report, evidence, notes, limitations) {
     const rebuilt = buildReport(report.input, report.target, evidence, report.facts, notes, limitations, {
         now: () => new Date(report.checkedAt),
     });
-    return { ...rebuilt, components: report.components };
+    return { ...rebuilt, components: report.components, ...(report.notChecked ? { notChecked: report.notChecked } : {}) };
 }
 function buildReport(input, target, evidence, facts, notes, limitations, clock) {
     const sorted = sortEvidence(dedupe(evidence));
