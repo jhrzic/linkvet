@@ -227,9 +227,9 @@ From a checkout, the same server is `node dist/cli.js mcp`. The tool is `check_l
 
 ![How the hook works: the agent sends a command, LinkVet checks metadata and rules, adds up a score, and allows or blocks](https://raw.githubusercontent.com/jhrzic/linkvet/main/docs/assets/linkvet-how-it-works.png)
 
-Claude Code, Cursor and VS Code can run `linkvet hook` before a shell command. The hook screens `git clone`, `npm` / `pnpm` / `yarn` / `npx` installs, `pip install`, `python -m pip install`, and `curl` or `wget` piped to `sh`, `bash`, or `zsh`, including `|&` and a path such as `/bin/sh`. For `npm ci`, a bare `npm install` and `pip install -r`, it reads the project's `package.json`, npm lockfile or requirements file and checks any name that is one edit from a popular package. Other names in those files are not checked. `npm test` is left alone. Exit 0 allows. Exit 2 blocks.
+Claude Code, Cursor and VS Code can run `linkvet hook` before a shell command. The hook screens `git clone`, `npm` / `pnpm` / `yarn` / `npx` installs, `pip install`, `python -m pip install`, and `curl` or `wget` piped to `sh`, `bash`, or `zsh`, including `|&` and a path such as `/bin/sh`. For an install in a project (`npm install` with or without a package name, `npm ci`, the same in `pnpm`, `yarn` and `bun`, and `pip install -r`), it also reads the project's `package.json`, npm lockfile or requirements file and checks any name that is one edit from a popular package. Other names in those files are not checked. `npm test` is left alone. Exit 0 allows. Exit 2 blocks.
 
-A redirect is not a package name, so `npm install some-pkg > log 2>&1` checks `some-pkg` only, and `tee` in `npm install some-pkg | tee log` is not a package. A package after the redirect is still checked, so `npm install lodash 2>/dev/null express` checks both. Another install after `|` or `&` is still checked, so `npm install lodash & npm install other` checks both. Quoted names such as `"left|right"` stay intact. `curl | bash` stays one install-script target.
+A redirect is not a package name, so `npm install some-pkg > log 2>&1` takes `some-pkg` as the only package in the command, and `tee` in `npm install some-pkg | tee log` is not a package. A package after the redirect is still checked, so `npm install lodash 2>/dev/null express` checks both. Another install after `|` or `&` is still checked, so `npm install lodash & npm install other` checks both. Quoted names such as `"left|right"` stay intact. `curl | bash` stays one install-script target.
 
 Three modes, set with `--mode` or `LINKVET_HOOK_MODE`:
 
@@ -264,7 +264,7 @@ Enforce mode is not a full shell parser. It fail-closes install and clone shapes
 - It does not log into TikTok, Instagram, YouTube, or anything else, and it does not read messages.
 - It does not submit URLScan jobs, Safe Browsing reports, or registrar complaints. `--report` is a file on your machine.
 - A low score is not a guarantee. A high score is not a legal finding.
-- It does not read npm tarballs or PyPI sdists, or the lockfiles inside a GitHub repo you check. The hook reads local npm lockfiles and requirements files for lookalike names only. It does not read `pnpm-lock.yaml`, `yarn.lock`, `poetry.lock` or `uv.lock`. Those are listed in [docs/good-first-issues.md](docs/good-first-issues.md).
+- It does not read npm tarballs or PyPI sdists, or the lockfiles inside a GitHub repo you check. The hook reads local npm lockfiles and requirements files for lookalike names only. It does not read `pnpm-lock.yaml`, `yarn.lock`, `poetry.lock` or `uv.lock`. Tarballs and the lockfiles in GitHub repos are listed in [docs/good-first-issues.md](docs/good-first-issues.md).
 - On a very large GitHub repo the recursive tree is sampled from the root when GitHub or the size cap truncates it. `vercel/next.js` is in that category, and the note says so.
 - Stargazer sampling needs `GITHUB_TOKEN`. Without it, that one signal is skipped and the rest of the check still runs.
 

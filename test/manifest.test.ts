@@ -42,7 +42,7 @@ describe("which commands install from a dependency file", () => {
     });
   }
 
-  const ignored = ["npm test", "npm run install", "npm install -g express", "npm install --global express", "npm ls", "yarn test", "yarn --version", "echo npm ci", "pip list", "pip install requests", "git status"];
+  const ignored = ["npm test", "npm run install", "npm install -g express", "npm install --global express", "npm --location global install express", "npm install --location=global express", "npm ls", "yarn test", "yarn --version", "echo npm ci", "pip list", "pip install requests", "git status"];
   for (const command of ignored) {
     it(`reads nothing for: ${command}`, () => {
       write("package.json", TYPO);
@@ -84,6 +84,26 @@ describe("which commands install from a dependency file", () => {
     write("packages/a/package.json", { dependencies: { expresss: "1.2.3" } });
     mkdirSync(path.join(root, "packages/a/src"));
     expect(targets("npm install", path.join(root, "packages/a/src")).sort()).toEqual(["npm install expresss@1.2.3", "npm install lodahs"]);
+  });
+
+  it("reads the workspaces a root install covers, also when one is selected by path or name", () => {
+    write("package.json", { workspaces: ["packages/*", "tools/cli", "!packages/skip"] });
+    write("packages/a/package.json", { name: "@me/a", ...TYPO });
+    write("packages/skip/package.json", { dependencies: { expresss: "1" } });
+    write("tools/cli/package.json", { dependencies: { chalkk: "1" } });
+    const all = ["npm install chalkk", "npm install lodahs"];
+    for (const command of ["npm install", "npm --workspace packages/a install", "npm install -w @me/a"]) {
+      expect(targets(command).sort(), command).toEqual(all);
+    }
+    write("package.json", { workspaces: { packages: ["packages/**"] } });
+    expect(targets("yarn")).toContain("npm install lodahs");
+  });
+
+  it("does not look up a workspace of the same project", () => {
+    write("package.json", { workspaces: ["packages/*"] });
+    write("packages/a/package.json", { name: "reacts" });
+    write("packages/b/package.json", { name: "b", dependencies: { reacts: "*" } });
+    expect(scan("npm install")).toEqual({ targets: [], unscreened: [], failures: [] });
   });
 
   it("does not read an unrelated parent project", () => {
@@ -149,6 +169,15 @@ describe("package.json and npm lockfiles", () => {
     const result = scan("npm ci");
     expect(result.targets).toEqual([]);
     expect(result.unscreened).toEqual([{ name: "lodahs", host: "npm.corp.example", file: "package-lock.json" }]);
+  });
+
+  it("does not send a name to npm when the command names another registry", () => {
+    write("package.json", TYPO);
+    write("package-lock.json", { packages: { "node_modules/lodahs": { version: "1.0.0", resolved: "https://registry.npmjs.org/lodahs/-/lodahs-1.0.0.tgz" } } });
+    const result = scan("npm ci --registry https://npm.corp.example/");
+    expect(result.targets).toEqual([]);
+    expect(result.unscreened.map(({ name, host }) => `${name} ${host}`)).toEqual(["lodahs npm.corp.example"]);
+    expect(targets("npm ci --registry=https://registry.npmjs.org/")).toEqual(["npm install lodahs@1.0.0"]);
   });
 
   it("ignores names that are not valid package names", () => {
@@ -217,6 +246,30 @@ describe("pip requirements files", () => {
     const result = scan("pip install -r r.txt");
     expect(result.targets).toEqual([]);
     expect(result.unscreened).toEqual([{ name: "reqeusts", host: "pypi.corp.example", file: "r.txt" }]);
+  });
+
+  it("does not look a name up on PyPI when the command or any of the files names another index", () => {
+    write("r.txt", "reqeusts\n");
+    write("extra.txt", "--extra-index-url https://pypi.corp.example/simple\n-r r.txt\n");
+    write("index.txt", "-i https://pypi.corp.example/simple\n");
+    for (const command of [
+      "pip install -i https://pypi.corp.example/simple -r r.txt", "pip install --index-url=https://pypi.corp.example/simple -r r.txt",
+      "pip install -r r.txt --extra-index-url https://pypi.corp.example/simple", "uv pip install --index corp=https://pypi.corp.example/simple -r r.txt",
+      "pip install -r extra.txt", "pip install -r r.txt -r index.txt",
+    ]) {
+      expect(scan(command), command).toEqual({ targets: [], unscreened: [{ name: "reqeusts", host: "pypi.corp.example", file: "r.txt" }], failures: [] });
+    }
+    expect(targets("pip install -i https://pypi.org/simple -r r.txt")).toEqual(["pip install reqeusts"]);
+  });
+
+  it("finds install after pip's own options", () => {
+    write("r.txt", "reqeusts\n");
+    for (const command of [
+      "pip --proxy http://p.example:3128 install -r r.txt", "pip -q install -r r.txt", "python3 -I -m pip install -r r.txt",
+      "uv --quiet pip install -r r.txt", "pip install -qr r.txt",
+    ]) {
+      expect(targets(command), command).toEqual(["pip install reqeusts"]);
+    }
   });
 
   it("reports UTF-16 text it cannot read", () => {
@@ -300,6 +353,20 @@ describe("the hook on a dependency file", () => {
       }),
     });
     expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
+  });
+
+  it("still warns when npm took the name down and the lockfile asks for an older version", async () => {
+    write("package-lock.json", { packages: { "node_modules/lodahs": { version: "1.0.0" } } });
+    const versions = Object.fromEntries(["1.0.0", "0.0.1-security"].map((version) => [version, { name: "lodahs", version }]));
+    let stderr = "";
+    const code = await runHook(JSON.stringify({ tool_input: { command: "npm ci" }, cwd: root }), {
+      env: {}, policy: { mode: "enforce" }, stdout: () => {}, stderr: (c) => { stderr += c; },
+      deps: testDeps({
+        fetch: async () => jsonResponse({ name: "lodahs", "dist-tags": { latest: "0.0.1-security" }, versions, time: { created: "2015-01-01T00:00:00Z" }, maintainers: [{ name: "a" }] }),
+      }),
+    });
+    expect(code).toBe(2);
+    expect(stderr).toContain("lodahs");
   });
 
   it("makes no request for an ordinary project", async () => {
