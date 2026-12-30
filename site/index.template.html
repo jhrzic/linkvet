@@ -258,7 +258,9 @@
       @media (max-width: 600px) {
         .flow, .grid, .grid-4, .links, .stats, .bands { grid-template-columns: 1fr; }
         header { gap: 10px; padding: 12px 0; }
-        header nav { flex-wrap: nowrap; gap: 14px; }
+        header nav { gap: 14px; }
+        /* Only the home page has the button and hides its section links, so only it fits on one row. */
+        header:has(.nav-cta) nav { flex-wrap: nowrap; }
         header nav a[href^="#"]:not(.nav-cta) { display: none; }
         header nav .nav-cta { white-space: nowrap; }
         pre { white-space: pre-wrap; overflow-wrap: anywhere; }

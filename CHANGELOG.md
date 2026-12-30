@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0-beta.3
+
 - A domain ending with no RDAP service (such as `.sh`) is reported as unknown age instead of "not registered".
 - Large npm packages (express, react) now show a publish date and maintainers.
 - Site: Directory removed from the nav, shorter mobile header and roadmap, custom 404 page, blocked-by-default count in place of the rule count.
