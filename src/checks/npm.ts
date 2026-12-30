@@ -67,6 +67,12 @@ export async function inspectNpm(specName: string, version: string | undefined, 
       if (full && full.maintainers !== undefined) json.maintainers = asArray(full.maintainers);
     }
   }
+  // Abbreviated metadata has no maintainer list, and very large packages exceed even the full-document cap.
+  if (asArray(json.maintainers).length === 0 && asArray(chosen?.maintainers).length > 0) json.maintainers = chosen?.maintainers;
+  if (asArray(json.maintainers).length === 0 && resolvedVersion && !asString(asRecord(json.time)?.created)) {
+    const versionDoc = await fetchNpmVersion(encoded, resolvedVersion, deps);
+    if (asArray(versionDoc?.maintainers).length > 0) json.maintainers = versionDoc?.maintainers;
+  }
   const time = asRecord(json.time);
   const modified = asString(json.modified);
   const created = asString(time?.created) ?? (versionCount > 0 && versionCount <= 3 ? modified : undefined);
@@ -199,7 +205,7 @@ async function fetchNpmDocument(url: string, deps: Deps): Promise<Record<string,
   try {
     const response = await fetchCachedJson(url, deps, {
       headers: { accept: "application/json" },
-      maxBytes: 512_000,
+      maxBytes: 10_000_000,
     });
     if (response.status !== 200) return null;
     return tryParse(response.text);
