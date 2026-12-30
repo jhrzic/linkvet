@@ -12,12 +12,14 @@ import { maybeSummarize } from "./llm.js";
 import { githubSpecToUrl, parseTarget, splitNpmSpec, splitPySpec, type Target } from "./parse.js";
 import { applyRules, loadRules, normalizeContext, type Rule } from "./rules.js";
 import { deterministicSummary, scoreEvidence, verdictLabel } from "./score.js";
-import { BASE_LIMITATIONS, unique } from "./text.js";
+import { BASE_LIMITATIONS, notCheckedText, redact, unique } from "./text.js";
 import { SCHEMA_VERSION, type CheckPartial, type EvidenceItem, type Report, type ReportComponent, type TargetInfo } from "./types.js";
 import { VERSION } from "./version.js";
 
 const MAX_SPECS = 8;
 const MAX_LINKS = 3;
+/** Addresses that were not checked and are named in the report. */
+const MAX_SHOWN_SKIPPED = 5;
 
 export interface CheckOptions {
   /** Rules already loaded and validated (the hook loads them once per call). Defaults to loading `deps.rulesDir`. */
@@ -37,7 +39,8 @@ async function applySummary(report: Report, deps: Deps): Promise<Report> {
   const failed = llm.text === report.summary;
   return {
     ...report,
-    summary: llm.text,
+    // The fallback text already has the count. A model may leave it out.
+    summary: !failed && report.notChecked ? `${llm.text} ${notCheckedText(report.notChecked)}.` : llm.text,
     summarySource: failed ? "deterministic" : "llm",
     notes: unique([...report.notes, llm.note]),
   };
@@ -134,11 +137,22 @@ async function inspectInstall(
     };
     return finalize(input, partial, rules, deps, false);
   }
+  const all = unique(urls);
+  // An address that cannot be read must not stop the check of the others.
+  const readable = all.filter((url) => URL.canParse(url));
+  const chosen = readable.length > 0 ? readable.slice(0, MAX_LINKS) : all.slice(0, 1);
+  const skipped = all.filter((url) => !chosen.includes(url));
   const reports: Report[] = [];
-  for (const url of urls.slice(0, MAX_LINKS)) reports.push(await inspect(url, deps, rules, depth + 1));
-  return mergeReports(input, reports, { kind: "install", label: "piped installer", url: urls[0] }, [pipe], [], [
+  for (const url of chosen) reports.push(await inspect(url, deps, rules, depth + 1));
+  const shown = skipped.slice(0, MAX_SHOWN_SKIPPED).map(shownAddress).join(", ");
+  const more = skipped.length > MAX_SHOWN_SKIPPED ? ` and ${skipped.length - MAX_SHOWN_SKIPPED} more` : "";
+  const notes = skipped.length > 0
+    ? [`${skipped.length} of ${all.length} addresses ${skipped.length === 1 ? "was" : "were"} not checked${readable.length > MAX_LINKS ? `, because one check reads at most ${MAX_LINKS}` : ""}: ${shown}${more}`]
+    : [];
+  const merged = mergeReports(input, reports, { kind: "install", label: "piped installer", url: urls[0] }, [pipe], notes, [
     "The script was downloaded as text for static checks. It was not passed to a shell.",
   ]);
+  return withNotChecked(merged, skipped.length);
 }
 
 async function inspectSocial(
@@ -237,7 +251,20 @@ function rescore(report: Report, evidence: EvidenceItem[], notes: string[], limi
   const rebuilt = buildReport(report.input, report.target, evidence, report.facts, notes, limitations, {
     now: () => new Date(report.checkedAt),
   });
-  return { ...rebuilt, components: report.components };
+  return withNotChecked({ ...rebuilt, components: report.components }, report.notChecked ?? 0);
+}
+
+/** Adds the count, also to the summary, because some clients show nothing else. */
+function withNotChecked(report: Report, count: number): Report {
+  if (count === 0) return report;
+  return { ...report, notChecked: count, summary: `${report.summary} ${notCheckedText(count)}.` };
+}
+
+/** An address for a note, without the password or query string that may be in it. */
+function shownAddress(address: string): string {
+  if (!URL.canParse(address)) return "an address that could not be read";
+  const { origin, pathname } = new URL(address);
+  return redact(`${origin}${pathname}`).slice(0, 200);
 }
 
 function buildReport(

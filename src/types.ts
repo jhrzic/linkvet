@@ -53,6 +53,8 @@ export interface Report {
   notes: string[];
   limitations: string[];
   components?: ReportComponent[];
+  /** How many addresses in a piped installer were left out. Absent when every address was checked. */
+  notChecked?: number;
 }
 
 export interface RuleContext {

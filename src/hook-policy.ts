@@ -2,6 +2,7 @@ import { envVar, PRODUCT_NAME } from "./brand.js";
 import { packageArgs, shellWords, substitutionMatcher } from "./parse.js";
 import { NPX_FLAG_OPTIONS, NPX_VALUE_OPTIONS, npxOptions, npxUnscreened } from "./npx.js";
 import { extractTargetsFromShell, normalizeShell, otherReadings, shellSegments } from "./shell.js";
+import { notCheckedText } from "./text.js";
 import type { Verdict } from "./types.js";
 
 /**
@@ -48,6 +49,8 @@ export interface DispositionReport {
   status?: unknown;
   scanStatus?: unknown;
   coverage?: unknown;
+  /** Addresses in the command that the check left out. */
+  notChecked?: number;
 }
 
 export interface PolicyEffect {
@@ -550,7 +553,28 @@ export function failureAction(policy: HookPolicy, target: string, message: strin
   };
 }
 
+/**
+ * What to do about a finished report. An address that was not checked could be anything, so the command
+ * counts as not covered, whatever the checked addresses look like. A block for high risk still wins.
+ */
 export function verdictAction(policy: HookPolicy, report: DispositionReport): PolicyEffect {
+  const effect = assessedAction(policy, report);
+  const count = report.notChecked ?? 0;
+  if (count === 0) return effect;
+  const skipped = notCheckedText(count);
+  const withEffect = (text: string): string => (effect.text ? `${effect.text}\n${text}` : text);
+  if (effect.deny) return { ...effect, text: withEffect(`Also, ${skipped}.`) };
+  if (policy.mode === "enforce") {
+    return { ...effect, deny: true, status: "NOT_COVERED", text: `${PRODUCT_NAME} blocked ${report.target.label} because ${skipped} and hook mode is enforce. ${report.summary}\n${NOT_ASSESSED}` };
+  }
+  if (policy.mode === "advisory") {
+    return { ...effect, ask: true, status: "NOT_COVERED", text: withEffect(`${PRODUCT_NAME}: ${skipped} in ${report.target.label}, so it needs your approval.\n${NOT_ASSESSED} Approve only if you trust the source.`) };
+  }
+  const status = effect.status === "HIGH_RISK" || effect.status === "WARN" ? effect.status : "NOT_COVERED";
+  return { ...effect, status, text: withEffect(`${PRODUCT_NAME} audit: ${skipped} in ${report.target.label}.`) };
+}
+
+function assessedAction(policy: HookPolicy, report: DispositionReport): PolicyEffect {
   const disposition = dispositionFromReport(report);
   if (disposition === "NOT_COVERED" || disposition === "SCAN_FAILED" || disposition === "UNKNOWN") {
     const status = disposition;
