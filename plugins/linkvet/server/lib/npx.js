@@ -87,8 +87,8 @@ function readOption(words, i, out) {
         // package it names is still screened. The command stays NOT_COVERED either way.
         return words[j]?.startsWith("-") ? j - 1 - i : j - i;
     }
-    if (word.startsWith("--package=")) {
-        const value = word.slice("--package=".length);
+    if (word.startsWith("--package=") || word.startsWith("-p=")) {
+        const value = word.slice(word.indexOf("=") + 1);
         if (value)
             out.packages.push(value);
         else
@@ -134,11 +134,16 @@ export function npxOptions(words) {
                 i += 1;
             continue;
         }
-        if (word === "--")
-            break;
-        if (!word.startsWith("-")) {
+        if (word === "--") {
             if (!out.ambiguous)
+                out.commandAt = i;
+            break;
+        }
+        if (!word.startsWith("-")) {
+            if (!out.ambiguous) {
+                out.commandAt = i;
                 break;
+            }
             out.positionals.push(word);
             if (out.positionals.length === 2)
                 break;
@@ -157,7 +162,7 @@ export function npxUnscreened(words) {
     const options = npxOptions(words);
     return options.calls || options.ambiguous;
 }
-/** Values of npx's `--package`/`-p` options (`--package=x`, `--package x`, `-p x`, `-px`). */
+/** Values of npx's `--package`/`-p` options (`--package=x`, `--package x`, `-p x`, `-p=x`). */
 export function npxPackageOptions(words) {
     return npxOptions(words).packages;
 }

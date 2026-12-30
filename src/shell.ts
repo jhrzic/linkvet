@@ -64,7 +64,10 @@ function collectCommand(trimmed: string, targets: string[]): void {
       for (const spec of options.packages.filter((value) => value !== PRODUCT_NAME)) targets.push(`npx ${shellSpec(spec)}`);
       return;
     }
-    const specs = packageArgs(words.slice(1)).filter((spec) => spec !== PRODUCT_NAME);
+    // Start at the command name npxOptions found, so the value of an option such as
+    // `--loglevel silent` is not taken for the package.
+    if (options.commandAt === undefined) return;
+    const specs = packageArgs(words.slice(1 + options.commandAt)).filter((spec) => spec !== PRODUCT_NAME);
     if (specs[0]) targets.push(`npx ${shellSpec(specs[0])}`);
     return;
   }

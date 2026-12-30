@@ -1,6 +1,6 @@
 # LinkVet
 
-![LinkVet blocks npm install crossenv with a risk score of 75 out of 100 before it runs](docs/assets/linkvet-hero.png)
+![LinkVet blocks npm install crossenv with a risk score of 75 out of 100 before it runs](https://raw.githubusercontent.com/jhrzic/linkvet/main/docs/assets/linkvet-hero.png)
 
 **LinkVet checks any link (a GitHub repo, website, npm/PyPI package, install command or social video) and tells you in plain English whether it's legit, suspicious or BS, with the evidence.**
 
@@ -225,7 +225,7 @@ Cursor, using the published package:
 
 From a checkout, the same server is `node dist/cli.js mcp`. The tool is `check_link` and takes `{ "link": "..." }`. The same JSON report comes back. The server does not print a banner on stdout.
 
-![How the hook works: the agent sends a command, LinkVet checks metadata and rules, adds up a score, and allows or blocks](docs/assets/linkvet-how-it-works.png)
+![How the hook works: the agent sends a command, LinkVet checks metadata and rules, adds up a score, and allows or blocks](https://raw.githubusercontent.com/jhrzic/linkvet/main/docs/assets/linkvet-how-it-works.png)
 
 Claude Code, Cursor and VS Code can run `linkvet hook` before a shell command. The hook screens `git clone`, `npm` / `pnpm` / `yarn` / `npx` installs, `pip install`, `python -m pip install`, and `curl` or `wget` piped to `sh`, `bash`, or `zsh`, including `|&` and a path such as `/bin/sh`. `npm test`, `npm ci`, and a bare `npm install` of the current project are left alone. Exit 0 allows. Exit 2 blocks.
 

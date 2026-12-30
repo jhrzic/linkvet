@@ -62,7 +62,7 @@ const NPX_FLAG_OPTIONS = new Set([
 interface NpxOptions {
   /** `-c`, `-c=…`, `--call`, `--call=…` or a short cluster with `c` (`-yc`): npx runs a shell command. */
   calls: boolean;
-  /** Values of `--package`/`-p`. */
+  /** Values of `--package`/`-p`, including `-p=x`, which npx rewrites to `--package=x`. */
   packages: string[];
   /**
    * An option the hook cannot read safely came before the command name: an unknown option (it may
@@ -77,6 +77,8 @@ interface NpxOptions {
    * Values of `--package`/`-p` between them are added to `packages`. Empty otherwise.
    */
   positionals: string[];
+  /** Index in `words` of the command name (or of `--`). Undefined when `ambiguous` or when there is none. */
+  commandAt?: number;
 }
 
 /** Single-letter npm flags that take no value and may be grouped (`-yq`). */
@@ -111,8 +113,8 @@ function readOption(words: string[], i: number, out: NpxOptions): number {
     // package it names is still screened. The command stays NOT_COVERED either way.
     return words[j]?.startsWith("-") ? j - 1 - i : j - i;
   }
-  if (word.startsWith("--package=")) {
-    const value = word.slice("--package=".length);
+  if (word.startsWith("--package=") || word.startsWith("-p=")) {
+    const value = word.slice(word.indexOf("=") + 1);
     if (value) out.packages.push(value);
     else out.ambiguous = true;
     return 0;
@@ -153,9 +155,15 @@ export function npxOptions(words: string[]): NpxOptions {
       if (!redirectIncludesTarget(word)) i += 1;
       continue;
     }
-    if (word === "--") break;
+    if (word === "--") {
+      if (!out.ambiguous) out.commandAt = i;
+      break;
+    }
     if (!word.startsWith("-")) {
-      if (!out.ambiguous) break;
+      if (!out.ambiguous) {
+        out.commandAt = i;
+        break;
+      }
       out.positionals.push(word);
       if (out.positionals.length === 2) break;
       continue;
@@ -176,7 +184,7 @@ export function npxUnscreened(words: string[]): boolean {
   return options.calls || options.ambiguous;
 }
 
-/** Values of npx's `--package`/`-p` options (`--package=x`, `--package x`, `-p x`, `-px`). */
+/** Values of npx's `--package`/`-p` options (`--package=x`, `--package x`, `-p x`, `-p=x`). */
 export function npxPackageOptions(words: string[]): string[] {
   return npxOptions(words).packages;
 }

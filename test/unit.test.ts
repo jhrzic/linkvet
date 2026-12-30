@@ -156,6 +156,14 @@ describe("shell extraction", () => {
     // npm options that take a value do not hide -p or the command name.
     expect(extractTargetsFromShell("npx --loglevel silent -p evilpkg cowsay")).toEqual(["npx evilpkg"]);
     expect(extractTargetsFromShell("npx --cache /tmp/x cowsay")).toEqual(["npx cowsay"]);
+    // The value of a known option is not the package, and `-f` takes no value.
+    expect(extractTargetsFromShell("npx --loglevel silent evilpkg")).toEqual(["npx evilpkg"]);
+    expect(extractTargetsFromShell("npx --workspace foo evilpkg")).toEqual(["npx evilpkg"]);
+    expect(extractTargetsFromShell("npx -f evilpkg")).toEqual(["npx evilpkg"]);
+    expect(extractTargetsFromShell("npx --loglevel silent -- evilpkg")).toEqual(["npx evilpkg"]);
+    expect(extractTargetsFromShell("npx --yes > /tmp/log evilpkg")).toEqual(["npx evilpkg"]);
+    // npx rewrites `-p=x` to `--package=x`.
+    expect(extractTargetsFromShell("npx -p=evilpkg cowsay")).toEqual(["npx evilpkg"]);
     expect(extractTargetsFromShell("npx --registry https://r.example -y evilpkg")).toEqual(["npx evilpkg"]);
     // A given -p never falls back to screening the bin name.
     expect(extractTargetsFromShell("npx -p linkvet cowsay")).toEqual([]);
@@ -164,7 +172,7 @@ describe("shell extraction", () => {
     expect(extractTargetsFromShell("npx --package=cowsay --cache > /tmp/log /tmp/cache --package=evilpkg evilpkg")).toEqual(["npx cowsay", "npx evilpkg"]);
     expect(extractTargetsFromShell("npx -p > /tmp/log evilpkg cowsay")).toEqual(["npx evilpkg"]);
     // After an unknown option, npx may still read later options: their packages are screened too.
-    expect(extractTargetsFromShell("npx --fund evilpkg --package=lodash")).toEqual(["npx lodash", "npx evilpkg"]);
+    expect(extractTargetsFromShell("npx --foo --package=lodash evilpkg")).toEqual(["npx lodash", "npx evilpkg"]);
     // An unknown option may take a value: the first two positional words are screened.
     expect(extractTargetsFromShell("npx --foo value evilpkg")).toEqual(["npx value", "npx evilpkg"]);
     // Values of known npx options are not counted as positional words.
