@@ -39,7 +39,8 @@ async function applySummary(report: Report, deps: Deps): Promise<Report> {
   const failed = llm.text === report.summary;
   return {
     ...report,
-    summary: llm.text,
+    // The fallback text already has the count. A model may leave it out.
+    summary: !failed && report.notChecked ? `${llm.text} ${notCheckedText(report.notChecked)}.` : llm.text,
     summarySource: failed ? "deterministic" : "llm",
     notes: unique([...report.notes, llm.note]),
   };

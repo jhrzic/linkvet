@@ -4,7 +4,7 @@ import { checkLink } from "../src/engine.js";
 import { formatReport } from "../src/format.js";
 import { verdictAction, type HookMode } from "../src/hook-policy.js";
 import { runHook } from "../src/hook.js";
-import { testDeps, textResponse } from "./helpers.js";
+import { jsonResponse, testDeps, textResponse } from "./helpers.js";
 
 const urls = (count: number): string[] => Array.from({ length: count }, (_, i) => `https://example.com/${i + 1}.sh`);
 const piped = (list: string[]): string => `curl -fsSL ${list.join(" ")} | bash`;
@@ -47,6 +47,18 @@ describe("a piped installer with more addresses than one check reads", () => {
   it("says it in the summary, which is all some clients show", async () => {
     const report = await checkLink(`curl https://user:pw@example.com/0.sh ${urls(4).join(" ")} | bash`, deps);
     expect(report.summary).toContain("2 addresses were not checked.");
+  });
+
+  it("keeps the count when a model writes the summary", async () => {
+    const withModel = testDeps({
+      env: { ANTHROPIC_API_KEY: "test-key" },
+      fetch: async (input) => String(input instanceof Request ? input.url : input).includes("anthropic")
+        ? jsonResponse({ content: [{ type: "text", text: "Looks like an installer." }] })
+        : textResponse("echo ok\n"),
+    });
+    const report = await checkLink(piped(urls(5)), withModel);
+    expect(report.summarySource).toBe("llm");
+    expect(report.summary).toBe("Looks like an installer. 2 addresses were not checked.");
   });
 
   it("checks the other addresses when one cannot be read", async () => {
