@@ -44,6 +44,8 @@ const dist = path.join(here, "dist");
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(path.join(dist, "screenshots"), { recursive: true });
 writeFileSync(path.join(dist, "index.html"), html);
+// Netlify and GitHub Pages both serve 404.html for unknown paths.
+writeFileSync(path.join(dist, "404.html"), render("404.template.html", readFileSync(path.join(here, "404.template.html"), "utf8")));
 mkdirSync(path.join(dist, "privacy"), { recursive: true });
 writeFileSync(path.join(dist, "privacy", "index.html"), privacy);
 mkdirSync(path.join(dist, "directory"), { recursive: true });
@@ -64,7 +66,7 @@ if (base === "/") writeFileSync(path.join(dist, `${indexNowKey}.txt`), indexNowK
 if (base === "/") writeFileSync(path.join(dist, "robots.txt"), `User-agent: *\nAllow: /\nSitemap: ${site}/sitemap.xml\n`);
 writeFileSync(
   path.join(dist, "sitemap.xml"),
-  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${site}/</loc></url>\n  <url><loc>${site}/directory/</loc></url>\n  <url><loc>${site}/privacy/</loc></url>\n</urlset>\n`,
+  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${site}/</loc></url>\n  <url><loc>${site}/privacy/</loc></url>\n</urlset>\n`,
 );
 cpSync(path.join(here, "..", "docs", "screenshots"), path.join(dist, "screenshots"), { recursive: true });
 console.log(`Built ${path.join(dist, "index.html")} with base ${base} and site ${site}`);
