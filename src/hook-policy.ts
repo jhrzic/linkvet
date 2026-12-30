@@ -219,6 +219,7 @@ function downloadThenRun(segments: string[]): string[] {
   const baseName = (path: string): string => path.replace(/\\/g, "/").split("/").pop() ?? path;
   const found: string[] = [];
   for (const segment of segments) {
+    let pipeDownloaded = false;
     for (const stage of pipeStages(segment)) {
       const words = stripWrappers(shellWords(stage));
       const base = binBase(words[0] ?? "");
@@ -240,7 +241,14 @@ function downloadThenRun(segments: string[]): string[] {
         }
       }
       if (base === "curl" || base === "wget") {
+        pipeDownloaded = true;
         for (const file of downloadOutputs(base, words.slice(1))) {
+          const path = resolve(file);
+          if (path === undefined) unknownNames.add(baseName(file));
+          else downloaded.add(path);
+        }
+      } else if (pipeDownloaded && base === "tee") {
+        for (const file of words.slice(1).filter((word) => word && word !== "-" && !word.startsWith("-"))) {
           const path = resolve(file);
           if (path === undefined) unknownNames.add(baseName(file));
           else downloaded.add(path);
@@ -612,10 +620,12 @@ function substitutionDownloads(body: string, depth: number): boolean {
   return substitutionBodies(body).some((inner) => pipeStages(inner).some((stage) => stageDownloads(stage, depth + 1)));
 }
 
-/** `bash <(curl URL)` or `source <(wget -qO- URL)`. */
+/** `bash <(curl URL)`, `source <(wget -qO- URL)`, or `bash <(echo 'npm i x')`. */
 function runsDownloadedProcessSubstitution(words: string[], segment: string, depth: number): boolean {
   if (!SCRIPT_RUNNERS.has(binBase(words[0] ?? ""))) return false;
-  return wrappedBodies(segment, "<(", ")").some((inner) => pipeStages(inner).some((stage) => stageDownloads(stage, depth + 1)));
+  return wrappedBodies(segment, "<(", ")").some(
+    (inner) => hidesInstall(inner, depth + 1) || pipeStages(inner).some((stage) => stageDownloads(stage, depth + 1) || feedsScript(stage, depth + 1) || producesOpaqueScript(stage)),
+  );
 }
 
 const INSTALL_VERBS = new Set(["install", "i", "add", "clone", "exec", "x", "dlx", "create", "init", "run"]);
@@ -641,11 +651,27 @@ function inlineCodeInstalls(words: string[], depth: number): boolean {
   const base = binBase(words[0] ?? "");
   const flags = Object.hasOwn(INLINE_CODE_FLAGS, base) ? INLINE_CODE_FLAGS[base] : undefined;
   if (!flags) return false;
-  const at = words.findIndex((word) => flags.includes(word));
-  const code = at >= 0 ? words[at + 1] : undefined;
+  let code: string | undefined;
+  for (let i = 1; i < words.length; i += 1) {
+    const word = words[i]!;
+    if (flags.includes(word)) {
+      code = words[i + 1];
+      break;
+    }
+    const longFlag = flags.find((flag) => flag.startsWith("--") && word.startsWith(`${flag}=`));
+    if (longFlag) {
+      code = word.slice(longFlag.length + 1);
+      break;
+    }
+    const shortFlag = flags.find((flag) => flag.length === 2 && flag.startsWith("-") && word.startsWith(flag) && word.length > 2);
+    if (shortFlag) {
+      code = word.slice(2);
+      break;
+    }
+  }
   if (!code) return false;
-  for (const match of code.matchAll(/'([^']*)'|"([^"]*)"/g)) {
-    const literal = (match[1] ?? match[2] ?? "").trim();
+  for (const match of code.matchAll(/'([^']*)'|"([^"]*)"|`([^`]*)`/g)) {
+    const literal = (match[1] ?? match[2] ?? match[3] ?? "").trim();
     if (literal && hidesInstall(literal, depth + 1)) return true;
   }
   return false;
@@ -875,8 +901,10 @@ function shellEvalBody(words: string[]): string | null {
     return body || null;
   }
   if (!SHELL_BINS.has(base)) return null;
-  const flag = words.indexOf("-c");
-  const body = flag >= 0 ? words[flag + 1] : undefined;
+  const flag = words.findIndex((word, i) => i > 0 && /^-[A-Za-z]*c$/.test(word));
+  if (flag < 0) return null;
+  const next = words[flag + 1];
+  const body = next === "--" ? words[flag + 2] : next;
   return body || null;
 }
 
@@ -957,6 +985,7 @@ function parenBodies(input: string): string[] {
 /** Linear scan. A quantified match of `$(...)` is polynomial on a long run of `$(`. */
 function wrappedBodies(input: string, open: string, close: string): string[] {
   if (open === "$(") return activeSubstitutionBodies(input);
+  if (open === "`" && close === "`") return activeBacktickBodies(input);
   const bodies: string[] = [];
   let from = 0;
   while (from < input.length) {
@@ -1014,6 +1043,82 @@ function activeSubstitutionBodies(input: string): string[] {
   return bodies;
 }
 
+/** POSIX backtick bodies unescape `\``, `\$`, and `\\` before the inner command runs. */
+function unescapeBacktickBody(body: string): string {
+  let out = "";
+  for (let i = 0; i < body.length; i += 1) {
+    const char = body[i]!;
+    if (char === "\\" && i + 1 < body.length) {
+      const next = body[i + 1]!;
+      if (next === "`" || next === "$" || next === "\\") {
+        out += next;
+        i += 1;
+        continue;
+      }
+    }
+    out += char;
+  }
+  return out;
+}
+
+/**
+ * Bodies of backtick command substitutions that the shell runs: unquoted or inside
+ * double quotes, not inside single quotes. Nested substitutions such as
+ * `` echo `echo \`npm install x\`` `` are unescaped and collected recursively.
+ */
+function activeBacktickBodies(input: string): string[] {
+  const bodies: string[] = [];
+  collectActiveBacktickBodies(input, bodies, 0);
+  return bodies;
+}
+
+function collectActiveBacktickBodies(input: string, bodies: string[], depth: number): void {
+  if (depth > 3) {
+    if (input.includes("`") && input.trim()) bodies.push(input);
+    return;
+  }
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < input.length; i += 1) {
+    const char = input[i]!;
+    if (quote === "'") {
+      if (char === "'") quote = null;
+      continue;
+    }
+    if (char === "\\" && i + 1 < input.length) {
+      i += 1;
+      continue;
+    }
+    if (quote === '"' && char === '"') {
+      quote = null;
+      continue;
+    }
+    if (quote === null && (char === "'" || char === '"')) {
+      quote = char;
+      continue;
+    }
+    if (char !== "`") continue;
+    const bodyStart = i + 1;
+    let end = -1;
+    for (let j = bodyStart; j < input.length; j += 1) {
+      if (input[j] === "\\" && j + 1 < input.length) {
+        j += 1;
+        continue;
+      }
+      if (input[j] === "`") {
+        end = j;
+        break;
+      }
+    }
+    if (end < 0) break;
+    const body = unescapeBacktickBody(input.slice(bodyStart, end));
+    if (body.trim()) {
+      bodies.push(body);
+      collectActiveBacktickBodies(body, bodies, depth + 1);
+    }
+    i = end;
+  }
+}
+
 const GIT_VALUE_OPTIONS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"]);
 const PM_VALUE_OPTIONS = new Set([
   "--prefix",
@@ -1035,8 +1140,16 @@ const CONTAINER_VALUE_OPTIONS = new Set(["--context", "-c", "--host", "-H", "--c
 /** `docker` and `podman` global options known to take no value. Any other option without `=` is ambiguous. */
 const CONTAINER_FLAG_OPTIONS = new Set(["-D", "--debug", "--tls", "--tlsverify", "-v", "--version", "-h", "--help", "--remote", "-r", "--syslog", "--transient-store", "--noout", "--log-driver-debug"]);
 
-/** Container subcommands that fetch an image or plugin from a registry. */
-const CONTAINER_FETCH_SUBS = new Set(["pull", "run", "create", "image pull", "container run", "container create", "plugin install", "service create"]);
+/** Container subcommands that fetch or build an image or plugin. */
+const CONTAINER_FETCH_SUBS = new Set(["pull", "run", "create", "build", "image pull", "image build", "container run", "container create", "plugin install", "service create", "buildx build", "buildx bake", "buildx create"]);
+/** Compose subcommands that fetch or build images even without a positional service argument. */
+const COMPOSE_FETCH_SUBS = new Set(["up", "build", "pull", "run", "create"]);
+const COMPOSE_VALUE_OPTIONS = new Set(["-f", "--file", "-p", "--project-name", "--env-file", "--profile", "--project-directory", "--ansi", "--progress", "--parallel"]);
+
+function composeFetches(rest: string[]): boolean {
+  const { sub } = invocationAfterOptions(rest, COMPOSE_VALUE_OPTIONS);
+  return sub !== undefined && COMPOSE_FETCH_SUBS.has(sub);
+}
 
 /**
  * Every subcommand a `docker`/`podman` argument list could mean. A global option this file does not know
@@ -1214,15 +1327,27 @@ function unsupportedManagerInstall(base: string, rest: string[]): boolean {
       return verb === "global" && rest[1] === "require" && args(2);
     case "docker":
     case "podman": {
-      // `docker --context x pull nginx`, `docker image pull nginx`, `docker container run nginx`,
+      // `docker --context x pull nginx`, `docker build .`, `docker buildx build .`,
+      // `docker compose up`, `docker image pull|build`, `docker container run|create`,
       // `docker plugin install vendor/plugin`, `docker service create nginx`.
       return containerInvocations(rest).some((first) => {
+        if (first.sub === "compose") return composeFetches(rest.slice(first.after));
+        if (first.sub === "buildx") {
+          return containerInvocations(rest, first.after).some((inner) => {
+            const key = `${first.sub} ${inner.sub}`;
+            if (key === "buildx bake") return true;
+            return CONTAINER_FETCH_SUBS.has(key) && args(inner.after);
+          });
+        }
         if (first.sub === "image" || first.sub === "container" || first.sub === "plugin" || first.sub === "service") {
           return containerInvocations(rest, first.after).some((inner) => CONTAINER_FETCH_SUBS.has(`${first.sub} ${inner.sub}`) && args(inner.after));
         }
         return CONTAINER_FETCH_SUBS.has(first.sub ?? "") && args(first.after);
       });
     }
+    case "docker-compose":
+    case "podman-compose":
+      return composeFetches(rest);
     case "mvn":
     case "mvnw":
     case "mvnd":
