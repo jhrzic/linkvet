@@ -55,7 +55,7 @@ __STYLE__
         <p>To check a target, __DISPLAY__ makes read-only requests from your machine to public services. Which ones depend on the target:</p>
         <ul>
           <li><strong>GitHub repo:</strong> api.github.com and raw.githubusercontent.com.</li>
-          <li><strong>npm or PyPI package:</strong> registry.npmjs.org or pypi.org.</li>
+          <li><strong>npm or PyPI package:</strong> registry.npmjs.org or pypi.org. When your agent runs an install in a project, such as <code>npm install</code> or <code>npm ci</code> (also with <code>pnpm</code>, <code>yarn</code> or <code>bun</code>) or <code>pip install -r</code> (also as <code>python -m pip</code> or <code>uv pip</code>), the hook reads the project's dependency files on your machine and looks up only the names that are close to a popular package, and may send the exact version the file lists.</li>
           <li><strong>URL:</strong> the full URL you gave, including its path and query string, is requested from its host. If that host redirects to another public address, the URL in the redirect is requested too; a redirect to a private or local address is refused and not fetched. The registered domain is sent to rdap.org for registration data.</li>
           <li><strong>YouTube or TikTok link:</strong> that site's public oEmbed endpoint.</li>
         </ul>

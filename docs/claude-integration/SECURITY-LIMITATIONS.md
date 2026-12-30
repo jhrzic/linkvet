@@ -100,11 +100,32 @@ Now reported as `NOT_COVERED` (they passed silently before this change; `test/co
 - package managers LinkVet does not query: `apt`, `apt-get`, `aptitude`, `yum`, `dnf`, `zypper`, `apk add`, `pacman -S`, `brew`, `port`, `snap`, `flatpak`, `choco`, `winget`, `scoop`, `nuget`, `conda`, `mamba`, `micromamba`, `composer require`, `dotnet add package`, `dotnet tool install`, `gem`, `cargo`, `go install`, `gh repo clone`, `uvx`, `pipx`, `uv add`, `poetry add` (the last nine were already covered)
 - container and Maven fetches: `docker pull`, `docker run` and `docker create` with an image, the `image pull`, `container run` and `container create` forms, `docker plugin install` and `docker service create`, the same for `podman`, and `mvn dependency:get`, `dependency:copy` and `dependency:unpack` (also with an execution id such as `dependency:get@fetch`, through `mvnw`, `mvnd`, a `.exe`/`.cmd` name, and the full plugin goal). A `docker`/`podman` global option the hook does not know is read both as a flag and as taking a value, so an unfamiliar option cannot hide the subcommand. LinkVet does not query Docker Hub or Maven Central. `docker run` counts even when the image may already be local, because the hook cannot tell. `docker build`, `docker compose`, `docker buildx`, `podman compose`, `docker-compose` and `podman-compose` fetch or build commands are `NOT_COVERED`. Maven goals that read the project's own pom (`dependency:resolve`, `install`) are not recognised; `dependency:resolve` is a `gap` row in the matrix
 
-Bypass attempts in the matrix (`bypass` group, 35 rows): aliases (`alias ni='npm install'`), shell functions and `{ ...; }` groups, `if ...; then`, chaining with `&&`, `||`, `;`, `&` and newlines (screened), `sudo` with options, `sudo env`, `sudo sh -c`, `doas`, `su -c`, `script -c`, `exec`, `builtin`, `timeout`, `stdbuf`, `ionice`, `nice`, options before the verb (`apt-get -y install`, `apt-get -o … install`, `conda -y install`), environment prefixes, `curl -o/path` with the value attached, `bash < downloaded.sh`, and a command name from `$(...)` followed by options.
+Bypass attempts in the matrix (`bypass` group, 72 rows): aliases (`alias ni='npm install'`), shell functions and `{ ...; }` groups, `if ...; then`, chaining with `&&`, `||`, `;`, `&` and newlines (screened), `sudo` with options, `sudo env`, `sudo sh -c`, `doas`, `su -c`, `script -c`, `exec`, `builtin`, `timeout`, `stdbuf`, `ionice`, `nice`, options before the verb (`pip -q install`, `npm -C app install`, `apt-get -y install`, `apt-get -o … install`, `conda -y install`), environment prefixes, `curl -o/path` with the value attached, `bash < downloaded.sh`, and a command name from `$(...)` followed by options.
 
 Not flagged, on purpose: data piped to an interpreter that reads its program from elsewhere (`curl … | python3 -m json.tool`, `sed … | python3 summarize.py`, `python3 -s summarize.py`; `-s` means "program from stdin" only for shells), `$` inside single quotes (`curl 'https://…?c=$x' | bash`), expansions in script arguments after `| bash -s --`, and expansions in redirect targets (`npm install lodash > "$LOG"`). A downloaded file is matched to the file a later command runs by path, following `cd` into literal folders, so `curl -o /tmp/i.sh … && sh ./scripts/i.sh` is not flagged but `curl -o /tmp/i.sh … && cd /tmp && sh i.sh` is. After `cd $X`, `cd -` or `popd` the folder is unknown and the file name alone is compared. Because the starting folder is unknown, a relative download and an absolute run path match when the absolute path ends with the relative one.
 
 Inline-code flags are read per interpreter: `bash -e`, `sh -p`, `python3 -E` and `perl -p` still take the program from stdin and are flagged; `bash -c`, `python3 -c`, `node -e`/`-p`, `ruby -e`, `perl -e`/`-E` and `php -r` take program text from the command line. `python3 -m` runs a named module, so piped data is module input rather than program code.
+
+### Dependency files
+
+`npm install`, `npm ci`, `pip install -r` and similar commands name no package, so the hook reads the files they install from (`src/manifest.ts`, tests in `test/manifest.test.ts`).
+
+- Read: `package.json`, `package-lock.json` and `npm-shrinkwrap.json` in the project folder and its workspace root, the `package.json` of each workspace when the install runs at that root, and requirements files with the files they include by `-r`. The folder comes from the hook payload's `cwd`, then `cd`, `--prefix`, `-C`, `--dir`, `--cwd`, `env -C`, `sudo -D` and `uv --directory` in the command.
+- Checked: names one edit from a popular package. Each gets the same registry check as `npm install <name>`, up to 25 per command. If there are more, the command is also `SCAN_FAILED`.
+- A clean pass means that no listed name looks like a copycat. It does not mean that every dependency was checked.
+- A file that exists but cannot be read (not JSON, not UTF-8, over 20 MB, not a regular file) is `SCAN_FAILED`. So is a project whose files take more than 10 seconds to read, more than 1,000 workspace folders, or a workspace pattern with parentheses or more than 1,000 characters.
+- A lookalike name from a registry LinkVet does not query is `NOT_COVERED`, and is not sent to npm or PyPI. The registry is read from the lockfile, from the index options in the requirements files (`-i`, `--extra-index-url`), and from `--registry` or the index options in the command. `registry.yarnpkg.com` counts as npm.
+
+The hook still says nothing in these cases, in every mode:
+
+- The payload has no `cwd`, or the folder is filled in at run time (`cd $DIR && npm ci`).
+- The file does not exist yet when the hook runs, as in `git clone … && cd repo && npm install`. The clone itself is screened. A file the same command writes or changes before the install is read as it was before.
+- Dependencies from git, a URL or a local path.
+- A lockfile that points a name which is not a lookalike at an unexpected host.
+- A private registry set outside the command and these files (`.npmrc`, `pip.conf`, `PIP_INDEX_URL`). It is not read, so a lookalike name from there is looked up on npm or PyPI.
+- Workspaces listed only in `pnpm-workspace.yaml`.
+- Transitive names in `pnpm-lock.yaml`, `yarn.lock` and `bun.lock`. Direct names in `package.json` are read.
+- Other scoped names (`@scope/lodahs`), names two edits away, and malicious packages whose name is not close to a popular one.
 
 Known gaps. These run code or fetch packages and the hook says nothing, in every mode:
 
@@ -112,7 +133,7 @@ Known gaps. These run code or fetch packages and the hook says nothing, in every
 | --- | --- |
 | `sh ./install.sh`, `./install.sh`, `source setup.sh`, `cat install.sh \| sh` | Local script; the hook does not read files. |
 | `make install`, `npm run …`, other build tools | Recipes and scripts are not read. |
-| `npm install`, `npm ci`, `pip install -r requirements.txt`, `pip install -e .` | Manifest or lockfile installs; dependencies are not read. |
+| `pip install -e .`, `pip install .`, `poetry install`, `uv sync` | Local project installs; `pyproject.toml` and those lockfiles are not read. |
 | `python -c "subprocess.run(['pip', 'install', 'x'])"` | Argument lists inside code are not parsed. |
 | `curl -o a.sh URL && mv a.sh b.sh && sh b.sh` | The download is renamed before it runs. |
 | Aliases, shell functions, and variables set in an earlier Bash call or a shell profile (`ni lodash`) | The hook sees one command string, not the shell's state. |

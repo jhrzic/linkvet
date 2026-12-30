@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The shell hook now reads the dependency files a project already has. Before, `npm install`, `npm ci` and `pip install -r requirements.txt` passed in silence in every mode. Now the hook reads `package.json`, `package-lock.json` and `npm-shrinkwrap.json` for `npm`, `pnpm`, `yarn` and `bun` installs, and requirements files (with nested `-r` files) for `pip` and `uv pip`. It follows `cd` and options such as `--prefix`. Names one edit from a popular package get the normal registry check, at most 25 per command. No other name from those files is sent anywhere. A file that exists but cannot be read is `SCAN_FAILED`: enforce blocks, advisory warns. A lookalike name that comes from another registry is not sent to npm or PyPI and is `NOT_COVERED`. This needs the working folder, which Claude Code, Cursor and VS Code send. Other names in the files are not checked. Limits are in `SECURITY-LIMITATIONS.md`.
+- Enforce and advisory no longer miss an install after `-C <folder>`, `--location <value>`, `--script-shell <value>` or an option the hook does not know. Before, `npm -C app install <pkg>` and `pnpm -C app add <pkg>` passed in silence in every mode. They are now `NOT_COVERED`.
+- The hook no longer misses a pip install with options before the verb (`pip -q install x`, `python3 -I -m pip install x`, `uv --quiet pip install x`), or an npm install behind more than one unfamiliar option. They are `NOT_COVERED`.
+- npm's security placeholder is now noticed when an older version of the package is asked for.
+- Fewer false alarms on package names. A package that has been on npm for five years or more gets the smaller `package.typosquat` weight even with few versions, unless npm replaced it with a security placeholder. The age of a similar name with a large registry document, such as `preact`, is now found, so it is no longer called suspicious.
+
 ## 0.2.0-beta.3
 
 - A domain ending with no RDAP service (such as `.sh`) is reported as unknown age instead of "not registered".
