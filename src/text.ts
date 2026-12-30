@@ -43,6 +43,10 @@ export function unique(values: string[]): string[] {
   return [...new Set(values.filter((value) => value.length > 0))];
 }
 
+export function notCheckedText(count: number): string {
+  return `${count} ${count === 1 ? "address was" : "addresses were"} not checked`;
+}
+
 export function redact(value: string): string {
   return value
     .replace(/(https:\/\/discord\.com\/api\/webhooks\/\d+\/)[\w-]+/gi, "$1…")

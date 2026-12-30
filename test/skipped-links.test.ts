@@ -38,6 +38,17 @@ describe("a piped installer with more addresses than one check reads", () => {
     expect(report.notChecked).toBe(2);
   });
 
+  it("leaves passwords and query strings out of the note", async () => {
+    const report = await checkLink(`curl ${urls(3).join(" ")} "https://user:s3cret@example.com/4.sh?token=s3cret#s3cret" | bash`, deps);
+    expect(report.notes.join("\n")).toContain("https://example.com/4.sh");
+    expect(report.notes.join("\n")).not.toContain("s3cret");
+  });
+
+  it("says it in the summary, which is all some clients show", async () => {
+    const report = await checkLink(`curl https://user:pw@example.com/0.sh ${urls(4).join(" ")} | bash`, deps);
+    expect(report.summary).toContain("2 addresses were not checked.");
+  });
+
   it("does not count the same address twice", async () => {
     const report = await checkLink(piped([...urls(3), ...urls(3)]), deps);
     expect(report.notChecked).toBeUndefined();

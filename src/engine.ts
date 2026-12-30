@@ -12,7 +12,7 @@ import { maybeSummarize } from "./llm.js";
 import { githubSpecToUrl, parseTarget, splitNpmSpec, splitPySpec, type Target } from "./parse.js";
 import { applyRules, loadRules, normalizeContext, type Rule } from "./rules.js";
 import { deterministicSummary, scoreEvidence, verdictLabel } from "./score.js";
-import { BASE_LIMITATIONS, unique } from "./text.js";
+import { BASE_LIMITATIONS, notCheckedText, redact, unique } from "./text.js";
 import { SCHEMA_VERSION, type CheckPartial, type EvidenceItem, type Report, type ReportComponent, type TargetInfo } from "./types.js";
 import { VERSION } from "./version.js";
 
@@ -140,7 +140,7 @@ async function inspectInstall(
   const skipped = all.slice(MAX_LINKS);
   const reports: Report[] = [];
   for (const url of all.slice(0, MAX_LINKS)) reports.push(await inspect(url, deps, rules, depth + 1));
-  const shown = skipped.slice(0, MAX_SHOWN_SKIPPED).map((url) => url.slice(0, 200)).join(", ");
+  const shown = skipped.slice(0, MAX_SHOWN_SKIPPED).map(shownAddress).join(", ");
   const more = skipped.length > MAX_SHOWN_SKIPPED ? ` and ${skipped.length - MAX_SHOWN_SKIPPED} more` : "";
   const notes = skipped.length > 0
     ? [`${skipped.length} of ${all.length} addresses ${skipped.length === 1 ? "was" : "were"} not checked, because one check reads at most ${MAX_LINKS}: ${shown}${more}`]
@@ -148,7 +148,7 @@ async function inspectInstall(
   const merged = mergeReports(input, reports, { kind: "install", label: "piped installer", url: urls[0] }, [pipe], notes, [
     "The script was downloaded as text for static checks. It was not passed to a shell.",
   ]);
-  return skipped.length > 0 ? { ...merged, notChecked: skipped.length } : merged;
+  return withNotChecked(merged, skipped.length);
 }
 
 async function inspectSocial(
@@ -247,7 +247,20 @@ function rescore(report: Report, evidence: EvidenceItem[], notes: string[], limi
   const rebuilt = buildReport(report.input, report.target, evidence, report.facts, notes, limitations, {
     now: () => new Date(report.checkedAt),
   });
-  return { ...rebuilt, components: report.components, ...(report.notChecked ? { notChecked: report.notChecked } : {}) };
+  return withNotChecked({ ...rebuilt, components: report.components }, report.notChecked ?? 0);
+}
+
+/** Adds the count, also to the summary, because some clients show nothing else. */
+function withNotChecked(report: Report, count: number): Report {
+  if (count === 0) return report;
+  return { ...report, notChecked: count, summary: `${report.summary} ${notCheckedText(count)}.` };
+}
+
+/** An address for a note, without the password or query string that may be in it. */
+function shownAddress(address: string): string {
+  if (!URL.canParse(address)) return "an address that could not be read";
+  const { origin, pathname } = new URL(address);
+  return redact(`${origin}${pathname}`).slice(0, 200);
 }
 
 function buildReport(

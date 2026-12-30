@@ -2,6 +2,7 @@ import { envVar, PRODUCT_NAME } from "./brand.js";
 import { packageArgs, shellWords, substitutionMatcher } from "./parse.js";
 import { NPX_FLAG_OPTIONS, NPX_VALUE_OPTIONS, npxOptions, npxUnscreened } from "./npx.js";
 import { extractTargetsFromShell, normalizeShell, otherReadings, shellSegments } from "./shell.js";
+import { notCheckedText } from "./text.js";
 import type { Verdict } from "./types.js";
 
 /**
@@ -560,7 +561,7 @@ export function verdictAction(policy: HookPolicy, report: DispositionReport): Po
   const effect = assessedAction(policy, report);
   const count = report.notChecked ?? 0;
   if (count === 0) return effect;
-  const skipped = `${count} ${count === 1 ? "address was" : "addresses were"} not checked`;
+  const skipped = notCheckedText(count);
   const withEffect = (text: string): string => (effect.text ? `${effect.text}\n${text}` : text);
   if (effect.deny) return { ...effect, text: withEffect(`Also, ${skipped}.`) };
   if (policy.mode === "enforce") {

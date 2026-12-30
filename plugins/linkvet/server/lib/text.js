@@ -35,6 +35,9 @@ export function asBool(value) {
 export function unique(values) {
     return [...new Set(values.filter((value) => value.length > 0))];
 }
+export function notCheckedText(count) {
+    return `${count} ${count === 1 ? "address was" : "addresses were"} not checked`;
+}
 export function redact(value) {
     return value
         .replace(/(https:\/\/discord\.com\/api\/webhooks\/\d+\/)[\w-]+/gi, "$1…")
