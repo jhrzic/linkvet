@@ -4,15 +4,16 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const brand = JSON.parse(readFileSync(path.join(here, "..", "brand.json"), "utf8"));
-const pkg = JSON.parse(readFileSync(path.join(here, "..", "package.json"), "utf8"));
+// The version npm serves, which can be older than package.json on main. Update it after each publish.
+const npmVersion = "0.2.0-beta.1";
 const base = process.env.BASE_PATH
   ? `${process.env.BASE_PATH.startsWith("/") ? "" : "/"}${process.env.BASE_PATH}`.replace(/\/?$/, "/")
   : "/";
 const owner = String(brand.repository).split("/")[0];
 const repoName = String(brand.repository).split("/")[1];
-// Absolute site URL for canonical, Open Graph and sitemap. SITE_URL overrides the
-// GitHub Pages default, for example once a custom domain serves the site.
-const site = (process.env.SITE_URL || `https://${owner}.github.io/${repoName}`).replace(/\/+$/, "");
+// Absolute site URL for canonical, Open Graph and sitemap: brand.json `site`, so the
+// GitHub Pages copy names the product site as canonical. SITE_URL overrides it.
+const site = (process.env.SITE_URL || brand.site || `https://${owner}.github.io/${repoName}`).replace(/\/+$/, "");
 if (!/^https:\/\/[a-z0-9.-]+(\/[A-Za-z0-9._~-]+)*$/i.test(site)) throw new Error(`SITE_URL is not a plain https URL: ${site}`);
 
 const indexTemplate = readFileSync(path.join(here, "index.template.html"), "utf8");
@@ -26,7 +27,7 @@ function render(file, template) {
     .replaceAll("__DISPLAY__", brand.displayName)
     .replaceAll("__NAME__", brand.name)
     .replaceAll("__ENV__", `${brand.name.replace(/[^A-Za-z0-9]/g, "").toUpperCase()}_`)
-    .replaceAll("__VERSION__", pkg.version)
+    .replaceAll("__NPM_VERSION__", npmVersion)
     .replaceAll("__REPO_SLUG__", brand.repository)
     .replaceAll("__REPO__", `https://github.com/${brand.repository}`)
     .replaceAll("__SITE__", site)

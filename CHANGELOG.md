@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- The project site landing page is redesigned, and a prototype Verified Safe Directory is published at `/directory/` with a sample SVG badge that uses the placeholder pin `sha:sample`. See `docs/DIRECTORY-AND-QUARANTINE.md`.
+- The project site shows the version on npm (`npmVersion` in `site/build.mjs`) instead of the unreleased version in `package.json`. Its VS Code steps now say the hook needs a build from source until the next npm release, because `linkvet@0.2.0-beta.1` cannot read VS Code payloads. The accuracy figures include recall and the date they were measured, and the limits list says how little the default block threshold catches. The directory page describes listings, badges and quarantine as planned, and its structured data matches the cards. The GitHub Pages copy now names https://linkvet.xyz as canonical.
+- The project site landing page is redesigned, and a prototype Verified Safe Directory is published at `/directory/` with a sample SVG badge marked `SAMPLE`. See `docs/DIRECTORY-AND-QUARANTINE.md`.
 - Enforce mode now treats more shell and container shapes as `NOT_COVERED`: `bash -lc` / `sh -ec` flag clusters, `bash -c --`, backtick substitutions (including nested escaped backticks), process substitutions that hide an install, inline `-c`/`--eval=` code, `curl | tee` then run, `docker build` / `buildx` / `compose`, `podman compose`, and `docker-compose` / `podman-compose`. The MCP `check_link` `link` argument is capped at 20,000 characters.
 - The Claude Code plugin manifest now sets `icon` to `./.claude-plugin/icon.png` and `privacyPolicyUrl` to `https://linkvet.xyz/privacy/`.
 - The inspect skill `argument-hint` no longer uses angle brackets, so SkillEvaluator Tier 1 quality checks pass. The SkillSpector workflow merges a multi-run SARIF file into one run before GitHub Code Scanning upload.

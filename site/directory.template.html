@@ -6,7 +6,7 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <title>Verified Safe Directory — __DISPLAY__ (Prototype)</title>
-    <meta name="description" content="Prototype directory of timestamped, hash-pinned repositories, packages, MCP servers, and agent skills screened by __DISPLAY__." />
+    <meta name="description" content="Prototype of a directory of targets screened by __DISPLAY__. The entries are illustrative and are not certified or pinned to a commit." />
     <link rel="canonical" href="__SITE__/directory/" />
     <link rel="icon" href="__BASE__favicon.svg" type="image/svg+xml" />
     <meta name="theme-color" content="#090b09" />
@@ -15,7 +15,7 @@
         "@context": "https://schema.org",
         "@type": "ItemList",
         "name": "__DISPLAY__ Verified Safe Directory (Prototype)",
-        "description": "Timestamped, hash-pinned repositories, packages, MCP servers, and AI agent skills screened by __DISPLAY__. Scores are heuristics, not a guarantee.",
+        "description": "Illustrative entries from __DISPLAY__ runs on 3 December 2026. They are not certified or pinned to a commit. Scores are heuristics, not a guarantee.",
         "url": "__SITE__/directory/",
         "numberOfItems": 5,
         "itemListElement": [
@@ -27,7 +27,7 @@
               "name": "vercel/next.js",
               "applicationCategory": "DeveloperApplication",
               "url": "https://github.com/vercel/next.js",
-              "keywords": "github, npm, mcp",
+              "keywords": "npm",
               "dateModified": "2026-12-03"
             }
           },
@@ -39,7 +39,7 @@
               "name": "expressjs/express",
               "applicationCategory": "DeveloperApplication",
               "url": "https://github.com/expressjs/express",
-              "keywords": "github, npm",
+              "keywords": "npm",
               "dateModified": "2026-12-03"
             }
           },
@@ -51,7 +51,7 @@
               "name": "sindresorhus/is",
               "applicationCategory": "DeveloperApplication",
               "url": "https://github.com/sindresorhus/is",
-              "keywords": "github, npm",
+              "keywords": "npm",
               "dateModified": "2026-12-03"
             }
           },
@@ -63,7 +63,7 @@
               "name": "nodejs.org",
               "applicationCategory": "DeveloperApplication",
               "url": "https://nodejs.org",
-              "keywords": "runtime, npm",
+              "keywords": "npm",
               "dateModified": "2026-12-03"
             }
           },
@@ -75,7 +75,6 @@
               "name": "github.com",
               "applicationCategory": "DeveloperApplication",
               "url": "https://github.com",
-              "keywords": "github, claude-code, cursor, vs-code",
               "dateModified": "2026-12-03"
             }
           }
@@ -146,7 +145,6 @@ __STYLE__
       #f-vs-code:checked ~ .empty-vs-code,
       #f-skill:checked ~ .empty-skill,
       #f-pypi:checked ~ .empty-pypi { display: block; margin-top: 12px; }
-      .callout { border-left: 3px solid var(--warn); padding: 4px 0 4px 16px; margin: 0 0 16px; }
       .badge-preview { display: inline-block; max-width: 100%; height: auto; margin: 10px 0 12px; }
       .proto-note {
         border-left: 3px solid var(--warn); padding: 6px 0 6px 14px;
@@ -173,9 +171,9 @@ __STYLE__
     </header>
     <main id="main">
       <section style="padding-top:28px;border-top:0;margin-top:0">
-        <p class="eyebrow">Prototype · SEO / AEO schema preview</p>
+        <p class="eyebrow">Prototype · Not a live registry</p>
         <h1 style="font-size:clamp(30px,4.5vw,44px)">Verified Safe Directory</h1>
-        <p class="lede" style="max-width:660px">A tagged, machine-readable directory for repositories, packages, MCP servers, and AI agent skills screened by __DISPLAY__. Every badge is timestamped and pinned to a specific release or commit hash so a later change cannot inherit an old verdict.</p>
+        <p class="lede" style="max-width:660px">A planned directory of repositories, packages, MCP servers, and AI agent skills screened by __DISPLAY__. Each listing will be timestamped and pinned to a release or commit hash, so a later change cannot inherit an old verdict.</p>
         <p class="proto-note"><strong>Prototype notice:</strong> Entries below are illustrative records drawn from public 0/100 runs documented in <code>README.md</code> (3 December 2026), not a live certification registry. Those runs did not record a commit SHA or package digest, so the cards are not published as pinned SAFE listings. A low score is a heuristic, never a guarantee.</p>
 
         <div class="dir-filters" role="radiogroup" aria-label="Filter directory by tag">
@@ -255,16 +253,15 @@ __STYLE__
       </section>
 
       <section>
-        <h2>Timestamped SVG badge wrapper</h2>
-        <p class="muted">A verified listing exposes a static SVG badge pinned to the exact scan timestamp and commit/version hash. Badges never imply permanent safety for future commits.</p>
-        <img class="badge-preview" src="__BASE__badges/linkvet-safe-sample.svg" width="380" height="40" alt="Sample LinkVet SAFE badge showing timestamp 2026-12-03 14:22 UTC and pinned version" />
-        <pre><code>[![LinkVet SAFE](__SITE__/badges/linkvet-safe-sample.svg)](__SITE__/directory/)</code></pre>
+        <h2>Planned badge</h2>
+        <p class="muted">A listing will have a badge with its check time and pinned commit or version. This one is a sample. No badges have been issued, so a __DISPLAY__ badge on a project today does not mean it was checked.</p>
+        <img class="badge-preview" src="__BASE__badges/linkvet-safe-sample.svg" width="380" height="40" alt="Sample LinkVet badge, marked SAMPLE, showing where the check time and pinned version will go" />
       </section>
 
       <section>
-        <h2>Quarantine &amp; owner notification</h2>
-        <p class="callout">High-risk findings do <strong>not</strong> go onto a public "hall of shame." They enter a private, gated quarantine queue pending verification, hash-pinned re-scan, or maintainer appeal.</p>
-        <p class="muted">Responsible disclosure notifications to repository owners are reserved for high-confidence, manually reviewed findings — never sent automatically from raw heuristic scores. Read the full design note in <a href="__REPO__/blob/main/docs/DIRECTORY-AND-QUARANTINE.md">docs/DIRECTORY-AND-QUARANTINE.md</a>.</p>
+        <h2>Planned quarantine and owner notification</h2>
+        <p class="callout">High-risk findings will <strong>not</strong> go onto a public "hall of shame." The plan is a private queue where a finding waits for verification, a re-scan, or a maintainer appeal.</p>
+        <p class="muted">Owners will hear about a finding only after a person has reviewed it, never automatically from a score. Read the full design note in <a href="__REPO__/blob/main/docs/DIRECTORY-AND-QUARANTINE.md">docs/DIRECTORY-AND-QUARANTINE.md</a>.</p>
       </section>
     </main>
     <footer>
