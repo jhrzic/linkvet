@@ -57,9 +57,18 @@ export function blocksDisposition(disposition, policy) {
 /** A `$VAR`, `${...}`, `$(...)` or backtick: text the shell fills in at run time. */
 const DYNAMIC_TEXT = /\$[({A-Za-z_0-9@*#?!-]|`/;
 export function classifyCommand(command) {
+    const normalized = normalizeShell(command);
+    const coverage = classifyNormalized(normalized);
+    if (normalized === command || coverage.targets.length > 0 || coverage.uncovered.length > 0)
+        return coverage;
+    // The rewrite only helps the scanners. If it is what made an install disappear, report the command.
+    const raw = classifyNormalized(command);
+    return raw.targets.length > 0 || raw.uncovered.length > 0 ? { targets: [], uncovered: [command] } : coverage;
+}
+function classifyNormalized(command) {
     const targets = [];
     const uncovered = [];
-    const segments = shellSegments(normalizeShell(command));
+    const segments = shellSegments(command);
     // A target whose package or URL is filled in by the shell cannot be screened:
     // the hook would check the literal text "$P", not what npm receives.
     for (const segment of segments) {
@@ -740,7 +749,7 @@ function pipedInstallerMissed(segment, depth) {
     const stages = pipeStages(segment);
     for (let i = 1; i < stages.length; i += 1) {
         // `| (bash)`: a group reads the same stdin.
-        const receiver = stages[i].replace(/^[(\s]+|[)\s]+$/g, "");
+        const receiver = withoutGroup(stages[i]);
         if (!PIPE_SHELLS.has(commandBase(receiver)))
             continue;
         if (!runsStdin(receiver))
@@ -749,6 +758,16 @@ function pipedInstallerMissed(segment, depth) {
             return true;
     }
     return false;
+}
+/** `(bash)` without its parentheses. A loop, because a regex is quadratic on a long run of spaces. */
+function withoutGroup(stage) {
+    let start = 0;
+    let end = stage.length;
+    while (start < end && /[(\s]/.test(stage[start]))
+        start += 1;
+    while (end > start && /[)\s]/.test(stage[end - 1]))
+        end -= 1;
+    return stage.slice(start, end);
 }
 /**
  * True when the receiving shell or interpreter takes its program from stdin.

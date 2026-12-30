@@ -195,7 +195,7 @@ function stripUserinfo(url: URL): URL {
 function pipedInstallerUrls(command: string): string[] | null {
   if (!commandPipesToShell(command)) return null;
   // Read the URL from the words the shell sees: `https://a.exa"mple.com/x"` is one URL, not `https://a.exa`.
-  return shellWords(command).flatMap((word) => [...word.matchAll(/https?:\/\/[^\s'")]+/gi)].map((match) => match[0].replace(/[),.;]+$/, "")));
+  return shellWords(command).flatMap((word) => /^https?:\/\//i.test(word) ? [word.replace(/[),.;]+$/, "")] : [...word.matchAll(/https?:\/\/[^\s'")]+/gi)].map((match) => match[0].replace(/[),.;]+$/, "")));
 }
 
 const PIPED_SHELLS = new Set(["sh", "bash", "zsh"]);

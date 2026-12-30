@@ -17,28 +17,46 @@ const ANSI_ESCAPES: Record<string, string> = { a: "\x07", b: "\b", e: "\x1b", E:
  *   here-document is dropped when it would otherwise look like an open quote and
  *   hide every later command.
  *
- * Runs in linear time, and running it twice gives the same text.
+ * Runs in linear time.
  */
 export function normalizeShell(input: string): string {
   if (!/\\\n|\$['"]|#|<</.test(input)) return input;
   let out = "";
-  // One frame per open `$(`, because quoting starts fresh inside it.
-  const frames: { quoted: boolean; depth: number }[] = [{ quoted: false, depth: 0 }];
-  let heredocs: { delimiter: string; tabs: boolean }[] = [];
+  // One frame per open `$(` or backtick, because quoting starts fresh inside it.
+  const frames: ShellFrame[] = [{ close: "", quoted: false, depth: 0, arithmetic: false }];
+  let heredocs: Heredoc[] = [];
   let lastLines: Map<string, number> | undefined;
+  // A `#` starts a comment only at the start of a word. An escaped space or a joined line does not start one.
+  let wordStart = true;
+  let unclosed = "";
   for (let i = 0; i < input.length; i += 1) {
     const frame = frames[frames.length - 1]!;
     const char = input[i]!;
     const next = input[i + 1];
+    const atWordStart: boolean = wordStart;
+    wordStart = false;
     if (char === "\\" && next !== undefined) {
-      if (next !== "\n") out += char + next;
+      if (next === "\n") wordStart = atWordStart;
+      else out += char + next;
       i += 1;
       continue;
     }
     if (char === "$" && next === "(") {
-      frames.push({ quoted: false, depth: 1 });
+      const arithmetic = input[i + 2] === "(";
+      frames.push({ close: ")", quoted: false, depth: 1, arithmetic });
       out += "$(";
       i += 1;
+      wordStart = true;
+      continue;
+    }
+    if (char === "`") {
+      const open = frames.findLastIndex(({ close }) => close === "`");
+      if (open >= 0) frames.length = open;
+      else {
+        frames.push({ close: "`", quoted: false, depth: 0, arithmetic: false });
+        wordStart = true;
+      }
+      out += char;
       continue;
     }
     if (char === '"') {
@@ -71,17 +89,24 @@ export function normalizeShell(input: string): string {
       i = stop - 1;
       continue;
     }
-    if (char === "(") frame.depth += 1;
-    else if (char === ")" && frame.depth > 0) {
-      frame.depth -= 1;
-      if (frame.depth === 0 && frames.length > 1) frames.pop();
-    } else if (char === "#" && (i === 0 || /[\s;&|(]/.test(input[i - 1]!))) {
-      const newline = input.indexOf("\n", i);
-      const end = newline < 0 ? input.length : newline;
+    if (char === "#" && atWordStart) {
+      const end = commentEnd(input, i, frames.some(({ close }) => close === "`"));
       out += closedText(input.slice(i, end));
       i = end - 1;
       continue;
-    } else if (char === "<" && next === "<") {
+    }
+    wordStart = /[\s;&|()<>]/.test(char);
+    if (char === "(") {
+      if (next === "(" && frame.depth === (frame.close === ")" ? 1 : 0)) frame.arithmetic = true;
+      frame.depth += 1;
+    } else if (char === ")" && frame.depth > 0) {
+      frame.depth -= 1;
+      if (frame.depth === (frame.close === ")" ? 1 : 0)) frame.arithmetic = false;
+      if (frame.depth === 0 && frame.close === ")") {
+        frames.pop();
+        wordStart = false;
+      }
+    } else if (char === "<" && next === "<" && !frame.arithmetic) {
       if (input[i + 2] === "<") {
         out += "<<<";
         i += 2;
@@ -89,21 +114,31 @@ export function normalizeShell(input: string): string {
       }
       const open = /^<<(-?)[ \t]*((?:'[^'\n]*'|"[^"\n]*"|\\.|[^\s;&|<>()'"\\])+)/.exec(input.slice(i, i + 200));
       if (open) {
-        heredocs.push({ delimiter: open[2]!.replace(/['"\\]/g, ""), tabs: open[1] === "-" });
+        const delimiter = open[2]!.replace(/['"\\]/g, "");
+        heredocs.push({ delimiter, tabs: open[1] === "-", literal: delimiter !== open[2] });
         out += open[0];
         i += open[0].length - 1;
+        wordStart = false;
         continue;
       }
     } else if (char === "\n" && heredocs.length > 0) {
       out += char;
       lastLines ??= lastLineStarts(input);
-      for (const { delimiter, tabs } of heredocs) {
+      for (const { delimiter, tabs, literal } of heredocs) {
         // Skips the search when no such line is left, so many unclosed here-documents stay cheap.
         const closes = (lastLines.get(tabs ? `\t${delimiter}` : delimiter) ?? -1) > i;
         const body = closes ? heredocBody(input, i + 1, delimiter, tabs) : null;
-        // No closing line: this was not a here-document (`$((1<<2))`), so read on as usual.
-        if (!body) break;
-        out += closedText(normalizeShell(input.slice(i + 1, body.end))) + input.slice(body.end, body.after);
+        if (!body) {
+          // No closing line. Bash still expands the rest as the body, but this may be no here-document
+          // at all (`let x=1<<2`). Read on as usual, and add what an expanded body would run.
+          const rest = input.slice(i + 1);
+          if (!literal && !unclosed && /`|\$\(/.test(rest)) unclosed = `${textWithSubstitutions(rest)}\n`;
+          break;
+        }
+        const text = input.slice(i + 1, body.end);
+        // Without quotes on the delimiter, the shell runs every `$(...)` in the body, even between quotes.
+        const kept = !literal && /`|\$\(/.test(text) ? textWithSubstitutions(text) : closedText(normalizeShell(text));
+        out += kept + input.slice(body.end, body.after);
         i = body.after - 1;
       }
       heredocs = [];
@@ -111,7 +146,78 @@ export function normalizeShell(input: string): string {
     }
     out += char;
   }
+  // In front, because a quote that is still open in `out` would hide it.
+  return unclosed + out;
+}
+
+interface ShellFrame {
+  /** What ends the frame. Empty for the command itself. */
+  close: "" | ")" | "`";
+  quoted: boolean;
+  depth: number;
+  /** Inside `$((...))` or `((...))`, where `<<` is a shift and not a here-document. */
+  arithmetic: boolean;
+}
+
+interface Heredoc {
+  delimiter: string;
+  /** `<<-`: leading tabs do not count. */
+  tabs: boolean;
+  /** `<<'EOF'`: nothing in the body is expanded. */
+  literal: boolean;
+}
+
+/** A comment ends at the newline or, inside backticks, at the closing backtick. */
+function commentEnd(input: string, from: number, backtick: boolean): number {
+  let i = from;
+  for (; i < input.length && input[i] !== "\n"; i += 1) {
+    if (!backtick) continue;
+    if (input[i] === "\\" && input[i + 1] !== "\n") i += 1;
+    else if (input[i] === "`") break;
+  }
+  return Math.min(i, input.length);
+}
+
+/** `text` without its quotes, parentheses and backslashes, except inside `$(...)` and backticks. */
+function textWithSubstitutions(text: string): string {
+  const matchSubstitution = substitutionMatcher(text);
+  let out = "";
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i]!;
+    if (char === "\\") {
+      const next = text[i + 1] ?? "";
+      // `\$(x)` is text. Keep a space so it does not turn into a substitution.
+      if (next !== "\n") out += /[$`]/.test(next) ? " " : next.replace(/['"()\\]/, "");
+      i += 1;
+      continue;
+    }
+    if (char === "$" && text[i + 1] === "(") {
+      const end = matchSubstitution(i + 2);
+      if (end >= 0) {
+        out += `$(${normalizeShell(text.slice(i + 2, end))})`;
+        i = end;
+        continue;
+      }
+    }
+    if (char === "`") {
+      const end = closingBacktick(text, i + 1);
+      if (end >= 0) {
+        out += text.slice(i, end + 1);
+        i = end;
+      }
+      continue;
+    }
+    if (!/['"()]/.test(char)) out += char;
+  }
   return out;
+}
+
+function closingBacktick(text: string, from: number): number {
+  for (let i = from; i < text.length; i += 1) {
+    if (text[i] === "\\") i += 1;
+    else if (text[i] === "`") return i;
+  }
+  return -1;
 }
 
 /** Decodes the body of a `$'...'` string that starts at `from`. `end` is its closing quote. */
@@ -119,7 +225,8 @@ function ansiString(input: string, from: number): { text: string; end: number } 
   let text = "";
   for (let i = from; i < input.length; i += 1) {
     const char = input[i]!;
-    if (char === "'") return { text, end: i };
+    // Bash drops everything after a NUL.
+    if (char === "'") return { text: text.split("\0", 1)[0]!, end: i };
     if (char !== "\\" || i + 1 >= input.length) {
       text += char;
       continue;
@@ -132,6 +239,12 @@ function ansiString(input: string, from: number): { text: string; end: number } 
       continue;
     }
     const next = input[i + 1]!;
+    const control = input[i + 2];
+    if (next === "c" && control !== undefined && control !== "'" && control !== "\\") {
+      text += String.fromCharCode(control.toUpperCase().charCodeAt(0) & 0x1f);
+      i += 2;
+      continue;
+    }
     text += Object.hasOwn(ANSI_ESCAPES, next) ? ANSI_ESCAPES[next] : /['"\\?]/.test(next) ? next : char + next;
     i += 1;
   }

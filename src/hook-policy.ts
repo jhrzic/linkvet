@@ -110,9 +110,18 @@ export function blocksDisposition(disposition: ScanDisposition, policy: HookPoli
 const DYNAMIC_TEXT = /\$[({A-Za-z_0-9@*#?!-]|`/;
 
 export function classifyCommand(command: string): CommandCoverage {
+  const normalized = normalizeShell(command);
+  const coverage = classifyNormalized(normalized);
+  if (normalized === command || coverage.targets.length > 0 || coverage.uncovered.length > 0) return coverage;
+  // The rewrite only helps the scanners. If it is what made an install disappear, report the command.
+  const raw = classifyNormalized(command);
+  return raw.targets.length > 0 || raw.uncovered.length > 0 ? { targets: [], uncovered: [command] } : coverage;
+}
+
+function classifyNormalized(command: string): CommandCoverage {
   const targets: string[] = [];
   const uncovered: string[] = [];
-  const segments = shellSegments(normalizeShell(command));
+  const segments = shellSegments(command);
   // A target whose package or URL is filled in by the shell cannot be screened:
   // the hook would check the literal text "$P", not what npm receives.
   for (const segment of segments) {
@@ -736,12 +745,21 @@ function pipedInstallerMissed(segment: string, depth: number): boolean {
   const stages = pipeStages(segment);
   for (let i = 1; i < stages.length; i += 1) {
     // `| (bash)`: a group reads the same stdin.
-    const receiver = stages[i]!.replace(/^[(\s]+|[)\s]+$/g, "");
+    const receiver = withoutGroup(stages[i]!);
     if (!PIPE_SHELLS.has(commandBase(receiver))) continue;
     if (!runsStdin(receiver)) continue;
     if (stages.slice(0, i).some((stage) => stageDownloads(stage, depth) || feedsScript(stage, depth) || producesOpaqueScript(stage))) return true;
   }
   return false;
+}
+
+/** `(bash)` without its parentheses. A loop, because a regex is quadratic on a long run of spaces. */
+function withoutGroup(stage: string): string {
+  let start = 0;
+  let end = stage.length;
+  while (start < end && /[(\s]/.test(stage[start]!)) start += 1;
+  while (end > start && /[)\s]/.test(stage[end - 1]!)) end -= 1;
+  return stage.slice(start, end);
 }
 
 /**

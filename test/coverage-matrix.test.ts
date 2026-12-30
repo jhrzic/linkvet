@@ -56,6 +56,12 @@ describe("shell coverage regression matrix", () => {
     expect(Date.now() - started).toBeLessThan(2000);
   });
 
+  it("stays fast on a long run of spaces inside a pipeline", () => {
+    const started = Date.now();
+    classifyCommand(`echo x | a${" ".repeat(100_000)}b`);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
   it("records every known gap with a reason", () => {
     const gaps = rows.filter((row) => row.gap);
     expect(gaps.length).toBeGreaterThan(0);

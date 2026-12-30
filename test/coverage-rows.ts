@@ -346,6 +346,23 @@ export const rows: readonly Row[] = [
   { group: "mutation", command: "git commit -m \"$(cat <<'EOF'\nDon't stop (yet\nEOF\n)\" && brew install wget", expected: "not_covered" },
   { group: "mutation", command: "git commit -m \"$(cat <<'EOF'\nDon't stop (yet\nEOF\n)\" && git push", expected: "ignored" },
   { group: "mutation", command: "echo $((1<<2)) # it's four", expected: "ignored" },
+  // Where a comment, a here-document or an escape really ends.
+  { group: "normalize", command: "echo `ls # it's` ; brew install wget", expected: "not_covered" },
+  { group: "normalize", command: "echo \"`ls # it's`\" ; brew install wget #'", expected: "not_covered" },
+  { group: "normalize", command: "echo \\ #'\n' ; brew install wget", expected: "not_covered" },
+  { group: "normalize", command: "echo \\;#'\n' ; brew install wget", expected: "not_covered" },
+  { group: "normalize", command: "echo a\\\n#'\n' ; brew install wget", expected: "not_covered" },
+  { group: "normalize", command: "echo $(ls)#'\n' ; brew install wget", expected: "not_covered" },
+  { group: "normalize", command: "ls \\\n# it's\nbrew install wget", expected: "not_covered" },
+  { group: "normalize", command: "echo $((1<<2)) '(\n2\n' ; brew install wget", expected: "not_covered" },
+  { group: "normalize", command: "((x=1<<2)) ; echo '(\n2\n' ; brew install wget", expected: "not_covered" },
+  { group: "normalize", command: "cat <<EOF\ndon't $(brew install wget)\nEOF", expected: "not_covered" },
+  { group: "normalize", command: "cat <<EOF\n'$(brew install wget)'\nEOF", expected: "not_covered" },
+  { group: "normalize", command: "cat <<EOF\ndon't `brew install wget`\nEOF", expected: "not_covered" },
+  { group: "normalize", command: "cat <<EOF\n'$(brew install wget)'", expected: "not_covered" },
+  { group: "normalize", command: "cat <<'EOF'\ndon't `brew install wget`\nEOF", expected: "ignored" },
+  { group: "normalize", command: "brew $'install\\0junk' wget", expected: "not_covered" },
+  { group: "normalize", command: "brew $'install\\x00junk' wget", expected: "not_covered" },
   { group: "mutation", command: "echo '# not a comment' \"$'x'\"", expected: "ignored" },
 ];
 
