@@ -2,7 +2,7 @@
 
 Versions follow semantic versioning. Unreleased notes go at the top of [CHANGELOG.md](../CHANGELOG.md).
 
-`v0.1.0-beta.1` was tagged and released as a GitHub pre-release on 3 December 2026 and was not published to npm. `linkvet@0.2.0-beta.1` was published to npm on 9 December 2026 from commit `5fa068d` (tag `v0.2.0-beta.1`) with the `NPM_TOKEN` secret, before the move to Trusted Publishing. `linkvet@0.2.0-beta.2` was published on 30 December 2026 from commit `34e04f5` (tag `v0.2.0-beta.2`), the first release through Trusted Publishing. Cut a tag from the changelog only when a release is actually going out.
+`v0.1.0-beta.1` was tagged and released as a GitHub pre-release on 3 December 2026 and was not published to npm. `linkvet@0.2.0-beta.1` was published to npm on 9 December 2026 from commit `5fa068d` (tag `v0.2.0-beta.1`) with the `NPM_TOKEN` secret, before the move to Trusted Publishing. `linkvet@0.2.0-beta.2` was published on 30 December 2026 from commit `34e04f5` (tag `v0.2.0-beta.2`), the first release through Trusted Publishing. `linkvet@0.2.0-beta.3` followed the same day from commit `69d6fa7` (tag `v0.2.0-beta.3`). Cut a tag from the changelog only when a release is actually going out.
 
 The package name and the GitHub repository name are still easy to change: edit [`brand.json`](../brand.json) and the `name` / `bin` fields in `package.json` together. A release under a name should wait until that pair is the name you want on npm.
 
@@ -82,7 +82,7 @@ For more protection, add a tag ruleset in GitHub (Settings, Rules, Rulesets, tar
 
 ### `latest` dist-tag for the first publish
 
-npm assigns `latest` to the first version of a new package, even when `--tag beta` is passed. That is how `latest` first came to point at `0.2.0-beta.1`. Since 30 December 2026 both `latest` and `beta` point to `0.2.0-beta.2`. Publishing a later beta with `--tag beta` moves only `beta`: `latest`, and so plain `npm install linkvet` and `npx linkvet`, stays on the older beta until step 5 of "Running a release" moves it.
+npm assigns `latest` to the first version of a new package, even when `--tag beta` is passed. That is how `latest` first came to point at `0.2.0-beta.1`. Since 30 December 2026 both `latest` and `beta` point to `0.2.0-beta.3`. Publishing a later beta with `--tag beta` moves only `beta`: `latest`, and so plain `npm install linkvet` and `npx linkvet`, stays on the older beta until step 5 of "Running a release" moves it.
 
 The workflow always publishes with `--tag beta`, so a stable release needs a workflow change first (drop `--tag beta` for non-prerelease versions), or run `npm dist-tag add linkvet@<version> latest` from an authorized account after publishing.
 

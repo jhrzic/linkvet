@@ -13,7 +13,7 @@ Deliverables:
 1. The directory remediation PR: split readable bundle, no `new Function`, no environment credential or intel code in the plugin, no skill Bash fallback, `network.hosts` declared ([DIRECTORY-REMEDIATION.md](DIRECTORY-REMEDIATION.md)).
 2. A new demo recording made with the steps in [LAUNCH-ASSETS.md](LAUNCH-ASSETS.md) section 4, replacing `docs/demo.gif`, with the `.cast` file committed beside it.
 3. The first release published through npm Trusted Publishing (OIDC), done on 30 December 2026 with `0.2.0-beta.2`. `NPM_TOKEN` can now be retired.
-4. `latest` dist-tag decision recorded: either keep the beta on `latest` or move `latest` once a stable exists. Decided: `latest` follows the newest beta until a stable exists. Both tags point to `0.2.0-beta.2`.
+4. `latest` dist-tag decision recorded: either keep the beta on `latest` or move `latest` once a stable exists. Decided: `latest` follows the newest beta until a stable exists. Both tags point to `0.2.0-beta.3`.
 5. The P0 shell-hook coverage matrix kept green, with any new bypass reports added as rows.
 
 Success criteria:
