@@ -1,10 +1,18 @@
-# Release v0.2.0-beta.3
+# Release v0.2.0-beta.4
+
+**Scope:** PRs #111 to #114. The shell hook reads the dependency files a project already has, catches install shapes that passed in silence before, and reports addresses and packages it did not check. PR #117 (docs, site, local preview) is also in. The full list is in [CHANGELOG.md](../../CHANGELOG.md).
+
+**Steps:** as in [releasing.md](../releasing.md). Tag the merge commit as `v0.2.0-beta.4`, run the Publish workflow from the tag, check the package and its provenance, then point `latest` at it.
+
+---
+
+## Previous: v0.2.0-beta.3 (published 30 December 2026)
 
 **Scope:** PR #115 alone, chosen by John on 30 December 2026: correct results for domain endings with no RDAP service (`bun.sh`) and for large npm packages (`express`), and project site changes. PRs #111 to #114 are planned for 0.2.0-beta.4.
 
 **Checked on 30 December 2026** with the code of PR #115 on macOS, cache off: `express` is legit 0/100 with a 2010 publish date and 5 maintainers, and `https://bun.sh` is legit 0/100 with the domain age unknown. With 0.2.0-beta.2 the same `bun.sh` check was suspicious 25/100. The directory portal's Validate and the focused live run were not repeated for this version.
 
-**Steps:** as in [releasing.md](../releasing.md). Tag the merge commit as `v0.2.0-beta.3`, run the Publish workflow from the tag, check the package and its provenance, then point `latest` at it.
+**Outcome:** tagged at `69d6fa7`, published through Trusted Publishing, and `latest` moved to it on 30 December 2026.
 
 ---
 

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.0-beta.4
+
 - The project site and release docs show `0.2.0-beta.3`, which is now the version `latest` points to.
 - An install that names more than eight packages (`npm install`, `pip install`) no longer passes the hook with the rest unchecked and unmentioned. The hook reports it as `NOT_COVERED` (enforce blocks, advisory asks), and the report says how many packages were not checked, names up to five and has the count in `notChecked`. The same package given twice counts once.
 - A piped installer with more than three addresses (`curl <url1> <url2> <url3> <url4> | bash`) no longer passes with the rest unchecked and unmentioned. The hook reports it as `NOT_COVERED` (enforce blocks, advisory asks), and the report says how many addresses were not checked and has the count in `notChecked`.
