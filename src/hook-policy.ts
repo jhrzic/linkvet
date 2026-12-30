@@ -1,7 +1,7 @@
 import { envVar, PRODUCT_NAME } from "./brand.js";
 import { packageArgs, shellWords, substitutionMatcher } from "./parse.js";
-import { NPX_FLAG_OPTIONS, NPX_VALUE_OPTIONS, npxUnscreened } from "./npx.js";
-import { extractTargetsFromShell, shellSegments } from "./shell.js";
+import { NPX_FLAG_OPTIONS, NPX_VALUE_OPTIONS, npxOptions, npxUnscreened } from "./npx.js";
+import { extractTargetsFromShell, normalizeShell, otherReadings, shellSegments } from "./shell.js";
 import type { Verdict } from "./types.js";
 
 /**
@@ -110,9 +110,24 @@ export function blocksDisposition(disposition: ScanDisposition, policy: HookPoli
 const DYNAMIC_TEXT = /\$[({A-Za-z_0-9@*#?!-]|`/;
 
 export function classifyCommand(command: string): CommandCoverage {
+  const normalized = normalizeShell(command);
+  const coverage = classifySegments(shellSegments(normalized));
+  const readings = otherReadings(command);
+  if (normalized === command && readings.length === 0) return coverage;
+  // The rewrite can misread text, so nothing it makes disappear may pass in silence: an install
+  // that only the original text shows is reported as not screened.
+  const key = (text: string): string => JSON.stringify(shellWords(text));
+  const known = new Set([...coverage.targets, ...coverage.uncovered].map(key));
+  const joined = command.replace(/(\\\\)|\\\n/g, (_, escaped: string | undefined) => escaped ?? "");
+  const raw = classifySegments(shellSegments(joined).flatMap((segment) => shellSegments(normalizeShell(segment))));
+  const others = [raw, ...readings.map((reading) => classifySegments(shellSegments(reading)))];
+  const missed = others.flatMap(({ targets, uncovered }) => [...targets, ...uncovered]).filter((text) => !known.has(key(text)));
+  return missed.length > 0 ? { targets: coverage.targets, uncovered: [...new Set([...coverage.uncovered, ...missed])] } : coverage;
+}
+
+function classifySegments(segments: string[]): CommandCoverage {
   const targets: string[] = [];
   const uncovered: string[] = [];
-  const segments = shellSegments(command);
   // A target whose package or URL is filled in by the shell cannot be screened:
   // the hook would check the literal text "$P", not what npm receives.
   for (const segment of segments) {
@@ -206,6 +221,7 @@ function expandingWords(stage: string): boolean {
  * `curl -o i.sh URL && sh i.sh`: a later command runs a file an earlier one
  * downloaded. Returns the segments that run it. Only file names the download
  * names (`-o`, `-O`, `--output`, wget's default, `> file`) are matched.
+ * Commands inside `bash -c '...'` count, on either side.
  */
 function downloadThenRun(segments: string[]): string[] {
   const downloaded = new Set<string>();
@@ -218,8 +234,8 @@ function downloadThenRun(segments: string[]): string[] {
     return cwd === undefined ? undefined : normalizePath(cwd === "" ? path : `${cwd}/${path}`);
   };
   const baseName = (path: string): string => path.replace(/\\/g, "/").split("/").pop() ?? path;
-  const found: string[] = [];
-  for (const segment of segments) {
+  /** True when `segment` runs a downloaded file. Records what it downloads and where it changes folder. */
+  const visit = (segment: string, depth: number): boolean => {
     let pipeDownloaded = false;
     for (const stage of pipeStages(segment)) {
       const words = stripWrappers(shellWords(stage));
@@ -230,16 +246,21 @@ function downloadThenRun(segments: string[]): string[] {
         cwd = base !== "popd" && dir && !/[$`~*?]/.test(dir) ? resolve(dir) : undefined;
         continue;
       }
-      const ran = runsFile(words);
-      if (ran) {
+      const body = depth > 3 ? null : shellEvalBody(words);
+      if (body !== null) {
+        // The inner shell starts in this folder, and its own `cd` ends with it. `eval` runs in this shell.
+        const outer = cwd;
+        const hit = shellSegments(normalizeShell(body)).filter((inner) => visit(inner, depth + 1)).length > 0;
+        if (base !== "eval") cwd = outer;
+        if (hit) return true;
+        continue;
+      }
+      for (const ran of runsFiles(words)) {
         const path = resolve(ran);
         const hit = path === undefined
           ? [...downloaded].some((file) => baseName(file) === baseName(ran)) || unknownNames.has(baseName(ran))
           : downloaded.has(path) || unknownNames.has(baseName(ran)) || [...downloaded].some((file) => samePathMaybe(file, path));
-        if (hit) {
-          found.push(segment);
-          break;
-        }
+        if (hit) return true;
       }
       if (base === "curl" || base === "wget") {
         pipeDownloaded = true;
@@ -256,8 +277,9 @@ function downloadThenRun(segments: string[]): string[] {
         }
       }
     }
-  }
-  return found;
+    return false;
+  };
+  return segments.filter((segment) => visit(segment, 0));
 }
 
 /**
@@ -275,10 +297,15 @@ function samePathMaybe(a: string, b: string): boolean {
 
 const SCRIPT_RUNNERS = new Set([...["bash", "sh", "zsh", "dash", "ash", "ksh"], "source", ".", "python", "python3", "node", "perl", "ruby", "pwsh", "powershell"]);
 
-function runsFile(words: string[]): string | undefined {
+/** Files this command may run: itself when it is a path, and the script given to a shell (`/bin/sh i.sh`). */
+function runsFiles(words: string[]): string[] {
   const first = words[0] ?? "";
-  if (/^\.{0,2}\//.test(first) && !first.endsWith("/")) return first;
-  if (!SCRIPT_RUNNERS.has(binBase(first))) return undefined;
+  const files = /^\.{0,2}\//.test(first) && !first.endsWith("/") ? [first] : [];
+  const script = SCRIPT_RUNNERS.has(binBase(first)) ? scriptArgument(words) : undefined;
+  return script === undefined ? files : [...files, script];
+}
+
+function scriptArgument(words: string[]): string | undefined {
   // `bash < a.sh` and `bash 0< a.sh` read the script from a redirect.
   const args = words.slice(1);
   for (let i = 0; i < args.length; i += 1) {
@@ -601,17 +628,32 @@ function parseDisposition(value: unknown): ScanDisposition | undefined {
 const SHELL_BINS = new Set(["bash", "sh", "zsh", "dash", "ash", "ksh"]);
 
 /**
- * True when `segment` runs an install or clone the extractor did not return.
+ * True when `text` runs an install or clone the extractor did not return.
  * Local project installs with no package argument (`npm install`, `npm ci`)
  * are not included. Past the depth limit the wrapper is treated as unscreened.
  */
-function hidesInstall(segment: string, depth: number): boolean {
+function hidesInstall(text: string, depth: number, tryOthers = true): boolean {
   if (depth > 3) return true;
+  // Once per depth, so the two readings cannot call each other forever.
+  if (tryOthers && otherReadings(text).some((reading) => hidesInstall(reading, depth, false))) return true;
+  // A nested script can hold several commands: `bash -c 'ls && brew install x'`. Look at each one.
+  const segments = shellSegments(normalizeShell(text));
+  // Reading a here-document that never closes can make the text longer. Only a shorter part stays at this
+  // depth, so this always ends.
+  const inside = (part: string): boolean => hidesInstall(part, part.length < text.length ? depth : depth + 1, tryOthers);
+  if (segments.length > 1) return segments.some(inside) || downloadThenRun(segments).length > 0;
+  const segment = segments[0] ?? "";
+  const stages = pipeStages(segment);
+  if (stages.length > 1 && stages.some(inside)) return true;
   if (extractTargetsFromShell(segment).length > 0) return true;
   if (pipedInstallerMissed(segment, depth)) return true;
   const words = stripWrappers(shellWords(segment));
   const body = shellEvalBody(words);
-  if (body !== null) return hidesInstall(body, depth + 1) || substitutionDownloads(body, depth);
+  if (body !== null) {
+    if (hidesInstall(body, depth + 1) || substitutionDownloads(body, depth)) return true;
+    // Without quotes, `sh -c $(curl URL)` is split at the spaces, so look for its end in the whole command.
+    return /`|\$\(/.test(body) && substitutionDownloads(segment, depth);
+  }
   if (runsDownloadedProcessSubstitution(words, segment, depth)) return true;
   if (dynamicInstallCommand(words)) return true;
   if (inlineCodeInstalls(words, depth)) return true;
@@ -717,11 +759,22 @@ function pipedInstallerMissed(segment: string, depth: number): boolean {
   if (extractTargetsFromShell(segment).length > 0) return false;
   const stages = pipeStages(segment);
   for (let i = 1; i < stages.length; i += 1) {
-    if (!PIPE_SHELLS.has(commandBase(stages[i]!))) continue;
-    if (!runsStdin(stages[i]!)) continue;
+    // `| (bash)`: a group reads the same stdin.
+    const receiver = withoutGroup(stages[i]!);
+    if (!PIPE_SHELLS.has(commandBase(receiver))) continue;
+    if (!runsStdin(receiver)) continue;
     if (stages.slice(0, i).some((stage) => stageDownloads(stage, depth) || feedsScript(stage, depth) || producesOpaqueScript(stage))) return true;
   }
   return false;
+}
+
+/** `(bash)` without its parentheses. A loop, because a regex is quadratic on a long run of spaces. */
+function withoutGroup(stage: string): string {
+  let start = 0;
+  let end = stage.length;
+  while (start < end && /[(\s]/.test(stage[start]!)) start += 1;
+  while (end > start && /[)\s]/.test(stage[end - 1]!)) end -= 1;
+  return stage.slice(start, end);
 }
 
 /**
@@ -1308,7 +1361,12 @@ function directRemoteInstall(words: string[]): boolean {
   }
   if (base === "npx" || base === "pnpx" || base === "bunx" || base === "uvx") {
     // `npx -c '<command>'` / `--call` runs a shell command the hook does not screen.
-    if ((base === "npx" || base === "pnpx") && npxUnscreened(rest)) return true;
+    if (base === "npx" || base === "pnpx") {
+      if (npxUnscreened(rest)) return true;
+      const options = npxOptions(rest);
+      if (options.packages.some((spec) => spec !== PRODUCT_NAME)) return true;
+      return options.commandAt !== undefined && remotePackages(rest.slice(options.commandAt)).length > 0;
+    }
     return remotePackages(rest).length > 0;
   }
   const pipArgs = pipInstallArgs(base, rest);

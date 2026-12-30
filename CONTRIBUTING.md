@@ -109,12 +109,12 @@ To try it inside Claude Code with your build:
 
 If you find a command that runs or fetches code and the hook does not screen it, that is a bypass. Report anything that lets a malicious target through in enforce mode privately first, as [SECURITY.md](SECURITY.md) describes. Once it is safe to discuss, add it to the regression matrix:
 
-1. Open [`test/coverage-matrix.test.ts`](test/coverage-matrix.test.ts). Each row is `{ group, command, expected }`.
+1. Open [`test/coverage-rows.ts`](test/coverage-rows.ts). Each row is `{ group, command, expected }`. `test/contract.test.ts` and `test/mutation.test.ts` use the same rows.
 2. Add a row in the group that fits (`direct`, `wrapper`, `pipe`, `substitution`, `encoded`, `indirect`, and so on). Use a harmless target such as `lodash`, `requests`, or `https://example.com/install.sh`. The test never fetches anything.
 3. Set `expected` to what the hook *should* do:
    - `screened`: LinkVet extracts the target and checks it.
    - `not_covered`: LinkVet recognises an install it cannot screen. Advisory mode warns; enforce mode blocks.
-   - `ignored`: not an install. If the command does run or fetch code and you are not fixing it in this PR, keep `ignored` and add `gap: "<one-line reason>"`, then add the same command to the "Known gaps" list in [SECURITY-LIMITATIONS.md](docs/claude-integration/SECURITY-LIMITATIONS.md).
+   - `ignored`: not an install. If the command does run or fetch code and you are not fixing it in this PR, keep `ignored` and add `gap: "<one-line reason>"`, then add the same command to the "Known gaps" list in [SECURITY-LIMITATIONS.md](docs/claude-integration/SECURITY-LIMITATIONS.md). The number of gaps is fixed by `GAP_BUDGET` in the same file as the rows. Lower it when you close one.
 4. Run only the matrix while you work:
 
    ```bash
