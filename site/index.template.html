@@ -257,7 +257,11 @@
       }
       @media (max-width: 600px) {
         .flow, .grid, .grid-4, .links, .stats, .bands { grid-template-columns: 1fr; }
-        header { align-items: flex-start; flex-direction: column; gap: 10px; }
+        header { gap: 10px; padding: 12px 0; }
+        header nav { flex-wrap: nowrap; gap: 14px; }
+        header nav a[href^="#"]:not(.nav-cta) { display: none; }
+        header nav .nav-cta { white-space: nowrap; }
+        pre { white-space: pre-wrap; overflow-wrap: anywhere; }
         .term pre { font-size: 11.5px; }
         td code { word-break: break-word; }
       }
@@ -275,10 +279,8 @@
       <nav aria-label="Main">
         <a href="#how-it-works">How it works</a>
         <a href="#harnesses">Harnesses</a>
-        <a href="#install">Install</a>
-        <a href="#roadmap">Skills Roadmap</a>
+        <a href="#roadmap">Roadmap</a>
         <a href="#limits">Limits</a>
-        <a href="__BASE__directory/">Directory</a>
         <a href="__REPO__">GitHub</a>
         <a class="nav-cta" href="#install">Quick Install</a>
       </nav>
@@ -334,7 +336,7 @@
         <div class="stat"><strong>93.7%</strong><span>Precision: flagged targets that were known-bad</span></div>
         <div class="stat"><strong class="warn">43.8%</strong><span>Recall: known-bad targets that were flagged</span></div>
         <div class="stat"><strong class="ok">3.1%</strong><span>False positives: known-good targets that were flagged</span></div>
-        <div class="stat"><strong class="acc">17</strong><span>YAML detection rules you can read and extend</span></div>
+        <div class="stat"><strong class="warn">4 of 169</strong><span>Known-bad targets scored high enough to block by default</span></div>
       </div>
       <p class="fine stats-note">Accuracy is from the held-out test set, measured with the v0.1 beta on 3 December 2026. Flagged means a score of 25 or more. The hook blocks at 60 by default. <a href="__REPO__/blob/main/docs/ACCURACY.md">Method and full results</a>.</p>
 
@@ -503,21 +505,7 @@ __NAME__ --version</code></pre>
       </section>
 
       <section id="roadmap">
-        <div class="roadmap">
-          <div class="badge" style="margin-bottom:12px"><i></i><span class="acc">UPCOMING · ROADMAP</span><span>· Not in a release yet</span></div>
-          <h2>Planned compatibility with NVIDIA SkillSpector &amp; SkillEvaluator</h2>
-          <p class="muted" style="max-width:680px;margin:0 0 18px;font-size:15px">Next on the roadmap is pairing LinkVet's supply-chain and install-command checks with agent-skill verification pipelines before a skill enters your harness.</p>
-          <div class="two">
-            <div class="card" style="background:rgba(10,13,10,0.8)">
-              <div class="card-head"><h3>NVIDIA SkillSpector</h3><span class="chip">Pre-install scan</span></div>
-              <p>Scans agent skills and plugins (<code>SKILL.md</code>, repos, ZIPs, directories) using static checks and optional semantic analysis for prompt injection, data exfiltration, and OSV.dev dependency vulnerabilities — emitting JSON, Markdown, or SARIF.</p>
-            </div>
-            <div class="card" style="background:rgba(10,13,10,0.8)">
-              <div class="card-head"><h3>NVIDIA SkillEvaluator</h3><span class="chip">Multi-tier eval</span></div>
-              <p>Three-tier validation framework for agent skills: Tier 1 static validation, harness compatibility, and security scanning (via SkillSpector), Tier 2 deduplication, and Tier 3 live agent evaluation measuring Skill Lift across harnesses.</p>
-            </div>
-          </div>
-        </div>
+        <p class="muted" style="margin:0;font-size:15px"><span class="acc">Roadmap, not in a release yet:</span> pairing LinkVet with NVIDIA SkillSpector and SkillEvaluator to screen agent skills. <a href="__REPO__/blob/main/docs/integrations/nvidia-skills-security.md">Details</a>.</p>
       </section>
 
       <section id="results">

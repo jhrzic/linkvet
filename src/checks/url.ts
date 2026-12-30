@@ -181,6 +181,11 @@ async function addDomainAge(
       headers: { accept: "application/rdap+json, application/json" },
       redirect: "follow",
     });
+    // rdap.org also answers 404 for endings it has no registry server for (.sh, .io, .me). That says nothing about the domain.
+    if (response.status === 404 && response.text.includes("No RDAP service")) {
+      notes.push(`No RDAP service for ${registrable}. Domain age is unknown.`);
+      return;
+    }
     if (response.status === 404) {
       evidence.push({
         id: "url.unregistered-domain",

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- A domain ending with no RDAP service (such as `.sh`) is reported as unknown age instead of "not registered".
+- Large npm packages (express, react) now show a publish date and maintainers.
+- Site: Directory removed from the nav, shorter mobile header and roadmap, custom 404 page, blocked-by-default count in place of the rule count.
 - The project site shows `0.2.0-beta.2` as the npm version and installs it from npm in the VS Code steps instead of building from source. The README and release docs say `latest` now points to that version.
 - Link previews (WhatsApp, Slack, X and others) now show a large LinkVet logo instead of a terminal picture. The image has a new address, `/social-image.png`, so apps do not reuse their saved copy of the old one.
 - LinkVet has a logo: a check mark made of two chain links. The SVG files are in `site/logo/`, and `site/icons.mjs` renders the PNG and ICO sizes. The project site uses it in the header, the browser tab icon and the social preview image. The home page's structured data now names the site, its publisher (Synthos, Inc.) and the logo for search engines, and the site serves an IndexNow key file.
