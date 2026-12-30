@@ -122,14 +122,17 @@ async function inspectInstall(input, command, urls, deps, rules, depth) {
         return finalize(input, partial, rules, deps, false);
     }
     const all = unique(urls);
-    const skipped = all.slice(MAX_LINKS);
+    // An address that cannot be read must not stop the check of the others.
+    const readable = all.filter((url) => URL.canParse(url));
+    const chosen = readable.length > 0 ? readable.slice(0, MAX_LINKS) : all.slice(0, 1);
+    const skipped = all.filter((url) => !chosen.includes(url));
     const reports = [];
-    for (const url of all.slice(0, MAX_LINKS))
+    for (const url of chosen)
         reports.push(await inspect(url, deps, rules, depth + 1));
     const shown = skipped.slice(0, MAX_SHOWN_SKIPPED).map(shownAddress).join(", ");
     const more = skipped.length > MAX_SHOWN_SKIPPED ? ` and ${skipped.length - MAX_SHOWN_SKIPPED} more` : "";
     const notes = skipped.length > 0
-        ? [`${skipped.length} of ${all.length} addresses ${skipped.length === 1 ? "was" : "were"} not checked, because one check reads at most ${MAX_LINKS}: ${shown}${more}`]
+        ? [`${skipped.length} of ${all.length} addresses ${skipped.length === 1 ? "was" : "were"} not checked${readable.length > MAX_LINKS ? `, because one check reads at most ${MAX_LINKS}` : ""}: ${shown}${more}`]
         : [];
     const merged = mergeReports(input, reports, { kind: "install", label: "piped installer", url: urls[0] }, [pipe], notes, [
         "The script was downloaded as text for static checks. It was not passed to a shell.",
