@@ -113,7 +113,7 @@ Inline-code flags are read per interpreter: `bash -e`, `sh -p`, `python3 -E` and
 - Read: `package.json`, `package-lock.json` and `npm-shrinkwrap.json` in the project folder and its workspace root, the `package.json` of each workspace when the install runs at that root, and requirements files with the files they include by `-r`. The folder comes from the hook payload's `cwd`, then `cd`, `--prefix`, `-C`, `--dir`, `--cwd`, `env -C`, `sudo -D` and `uv --directory` in the command.
 - Checked: names one edit from a popular package. Each gets the same registry check as `npm install <name>`, up to 25 per command. If there are more, the command is also `SCAN_FAILED`.
 - A clean pass means that no listed name looks like a copycat. It does not mean that every dependency was checked.
-- A file that exists but cannot be read (not JSON, not UTF-8, over 20 MB, not a regular file) is `SCAN_FAILED`. So is a project whose files take more than 10 seconds to read, more than 1,000 workspace folders, or a workspace pattern with parentheses.
+- A file that exists but cannot be read (not JSON, not UTF-8, over 20 MB, not a regular file) is `SCAN_FAILED`. So is a project whose files take more than 10 seconds to read, more than 1,000 workspace folders, or a workspace pattern with parentheses or more than 1,000 characters.
 - A lookalike name from a registry LinkVet does not query is `NOT_COVERED`, and is not sent to npm or PyPI. The registry is read from the lockfile, from the index options in the requirements files (`-i`, `--extra-index-url`), and from `--registry` or the index options in the command. `registry.yarnpkg.com` counts as npm.
 
 The hook still says nothing in these cases, in every mode:

@@ -20,6 +20,8 @@ export const MAX_MANIFEST_BYTES = 20_000_000;
 export const MAX_FLAGGED_NAMES = 25;
 const MAX_REQUIREMENT_FILES = 20;
 const MAX_WORKSPACES = 1_000;
+/** Longer workspace patterns are reported, not read: matching them could take minutes. */
+const MAX_WORKSPACE_PATTERN = 1_000;
 const MAX_SHELL_DEPTH = 5;
 /** Time for reading files, well inside the hook's 90 s limit: a hook that runs into that limit does not block. */
 const SCAN_BUDGET_MS = 10_000;
@@ -245,7 +247,7 @@ function readWorkspaces(root, read, out, scan, budget) {
 }
 /**
  * Folders that the `workspaces` patterns of `root` name. Braces, `*` and `**` are
- * followed. `?` and `[ab]` are read as `*`, which can only read a folder too many.
+ * followed. `?`, `[ab]` and `{1..3}` are read as `*`, which can only read a folder too many.
  */
 function workspaceFolders(root, budget) {
     const field = packageJson(path.join(root, "package.json"))?.workspaces;
@@ -270,7 +272,14 @@ function workspaceFolders(root, budget) {
     for (const pattern of patterns) {
         budget();
         const exclude = pattern.startsWith("!");
-        for (const plain of expandBraces(exclude ? pattern.slice(1) : pattern, problems)) {
+        if (pattern.length > MAX_WORKSPACE_PATTERN) {
+            if (!exclude)
+                problems.add("it has a workspace pattern LinkVet does not read");
+            continue;
+        }
+        const text = exclude ? pattern.slice(1) : pattern.replace(/\{[^{},]*\.\.[^{},]*\}/g, "*");
+        for (const plain of expandBraces(text, problems, budget)) {
+            budget();
             // An exclusion that is not read exactly could hide a folder, so it is skipped.
             if (!/[?[\]{}()]/.test(plain))
                 (exclude ? unwanted : wanted).push(plain);
@@ -286,10 +295,11 @@ function workspaceFolders(root, budget) {
     return { workspaces: limited([...included].filter((folder) => !excluded.has(folder)), problems), problems };
 }
 /** `packages/{a,b}` is `packages/a` and `packages/b`. The innermost braces go first. */
-function expandBraces(pattern, problems) {
+function expandBraces(pattern, problems, budget) {
     const done = [];
     const pending = [pattern];
     while (pending.length > 0) {
+        budget();
         if (done.length + pending.length > MAX_WORKSPACES) {
             problems.add(`it has more than ${MAX_WORKSPACES} workspace folders`);
             return done;
