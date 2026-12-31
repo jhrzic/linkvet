@@ -64,6 +64,15 @@ const indexNowKey = "2d38ea528523464b8221ccab0147fbd9";
 if (base === "/") writeFileSync(path.join(dist, `${indexNowKey}.txt`), indexNowKey);
 // robots.txt only counts at a host root, so skip it on a project path such as /linkvet/.
 if (base === "/") writeFileSync(path.join(dist, "robots.txt"), `User-agent: *\nAllow: /\nSitemap: ${site}/sitemap.xml\n`);
+// security.txt (RFC 9116) also only counts at a host root. The date is just under a year after each build.
+if (base === "/") {
+  const expires = new Date(Date.now() + 364 * 24 * 60 * 60 * 1000).toISOString().replace(/\.\d+Z$/, "Z");
+  mkdirSync(path.join(dist, ".well-known"), { recursive: true });
+  writeFileSync(
+    path.join(dist, ".well-known", "security.txt"),
+    `Contact: https://github.com/${brand.repository}/security/advisories/new\nExpires: ${expires}\nPreferred-Languages: en\nCanonical: ${site}/.well-known/security.txt\nPolicy: https://github.com/${brand.repository}/blob/main/SECURITY.md\n`,
+  );
+}
 writeFileSync(
   path.join(dist, "sitemap.xml"),
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n  <url><loc>${site}/</loc></url>\n  <url><loc>${site}/privacy/</loc></url>\n</urlset>\n`,

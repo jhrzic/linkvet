@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Site: the prototype directory page is titled "Planned directory" instead of "Verified Safe Directory", the lookalike domain in the results table is written `githuib[.]com`, the site serves `/.well-known/security.txt`, and the privacy page names the script tag that the host adds and that the site's security policy blocks.
+
 ## 0.2.0-beta.4
 
 - The project site and release docs were updated for `0.2.0-beta.3` after it was published.
