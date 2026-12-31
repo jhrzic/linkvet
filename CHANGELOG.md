@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Adding, editing, renaming, or deleting a rule also needs `npm run build:plugin`. CI checks that `plugins/linkvet/server/rules/` matches `rules/`, so a pull request with only the YAML file fails. CONTRIBUTING.md says so on the first-rule path.
+- The README opens with what a check does, `npx linkvet <url>`, a prompt for adding the MCP server or the shell hook in a coding agent, the beta accuracy note, and a 10-minute contributing path. CONTRIBUTING.md says to comment on an issue to claim it, that a maintainer then assigns it, and that a first review reply comes within 24 hours. The demo GIF is an offline run of the built-in GitHub fixtures (`scripts/demo-offline.ts`, `docs/demo.cast`). Outside code contributors are listed with all-contributors. Issue forms add a false-positive / false-negative report. `docs/social-preview.png` is the image to set as the repository social preview.
 - Site: the prototype directory page is titled "Planned directory" instead of "Verified Safe Directory", the lookalike domain in the results table is written `githuib[.]com`, the site serves `/.well-known/security.txt`, and the privacy page names the script tag that the host adds and that the site's security policy blocks.
 
 ## 0.2.0-beta.4

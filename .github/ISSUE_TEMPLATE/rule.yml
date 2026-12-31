@@ -1,5 +1,5 @@
-name: Detection rule
-description: A YAML rule for a phrase or pattern the scanner should notice
+name: New rule idea
+description: A phrase or pattern the scanner should notice
 title: "[rule] "
 labels: ["good first issue", "rules"]
 body:

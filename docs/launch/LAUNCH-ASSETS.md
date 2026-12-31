@@ -168,7 +168,7 @@ These steps produce an asciinema recording and a GIF on macOS. Linux works the s
    agg --font-size 20 linkvet-demo.cast linkvet-demo.gif
    ```
 
-9. Keep the evidence: commit `linkvet-demo.cast` and `linkvet-demo.gif` together (for example under `docs/launch/recordings/`) so anyone can replay the cast and see that the GIF matches a real run. Note the date and `linkvet --version` in the commit message. The current `docs/demo.gif` was recorded with 0.1.0-beta.1; replacing it is a separate change.
+9. Keep the evidence: commit `linkvet-demo.cast` and `linkvet-demo.gif` together (for example under `docs/launch/recordings/`) so anyone can replay the cast and see that the GIF matches a real run. Note the date and `linkvet --version` in the commit message. The README GIF (`docs/demo.gif`) is an offline run of the unit-test fixtures from `scripts/demo-offline.ts`. This section is a separate, live take.
 
 10. Voice-over: record the spoken lines from section 3 separately (QuickTime, File, New Audio Recording) and combine them with a screen capture of `asciinema play` if you want a narrated video. The GIF itself has no sound.
 
