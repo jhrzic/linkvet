@@ -1,0 +1,15 @@
+# SkillEvaluator Tier 1 policy overlay for LinkVet bundled skills.
+# Apply with:
+#   skillevaluator validate plugins/linkvet/skills/ --tiers 1 --no-llm --policy examples/skill-security-config.yaml
+#
+# Kept outside plugins/linkvet/skills/ so a skill cannot modify its own gate.
+
+profile: default
+
+identity:
+  metadata_id_requirement: recommend
+
+severity_overrides:
+  # LinkVet's inspect skill delegates strictly to the read-only MCP tool;
+  # keep license and credential checks blocking.
+  LICENSE.*: critical

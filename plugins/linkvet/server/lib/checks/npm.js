@@ -60,8 +60,11 @@ export async function inspectNpm(specName, version, deps) {
                 json.description = versionDoc.description;
         }
     }
+    const newest = [asString(asRecord(json["dist-tags"])?.latest)];
     if (!asString(asRecord(json.time)?.created)) {
         const full = await fetchNpmDocument(url, deps);
+        // The short document can be an older cached copy, so a takedown may show only here.
+        newest.push(asString(asRecord(full?.["dist-tags"])?.latest));
         const fullTime = asRecord(full?.time);
         if (asString(fullTime?.created))
             json.time = fullTime;
@@ -69,6 +72,14 @@ export async function inspectNpm(specName, version, deps) {
             if (full && full.maintainers !== undefined)
                 json.maintainers = asArray(full.maintainers);
         }
+    }
+    // Abbreviated metadata has no maintainer list, and very large packages exceed even the full-document cap.
+    if (asArray(json.maintainers).length === 0 && asArray(chosen?.maintainers).length > 0)
+        json.maintainers = chosen?.maintainers;
+    if (asArray(json.maintainers).length === 0 && resolvedVersion && !asString(asRecord(json.time)?.created)) {
+        const versionDoc = await fetchNpmVersion(encoded, resolvedVersion, deps);
+        if (asArray(versionDoc?.maintainers).length > 0)
+            json.maintainers = versionDoc?.maintainers;
     }
     const time = asRecord(json.time);
     const modified = asString(json.modified);
@@ -105,6 +116,8 @@ export async function inspectNpm(specName, version, deps) {
             source: "builtin",
         });
     }
+    // The newest version says whether npm took the name down, also when an older one was asked for.
+    const placeholder = [latest, ...newest].find((entry) => entry?.includes("-security"));
     if (typosquat) {
         evidence.push({
             id: "package.typosquat",
@@ -112,7 +125,7 @@ export async function inspectNpm(specName, version, deps) {
             title: "Package name is very close to a popular package",
             detail: `“${name}” is edit distance ${typosquat.distance} from “${typosquat.popular}”. Confirm the name before installing.`,
             url: page,
-            weight: typosquatWeight(typosquat.distance, age, versionCount),
+            weight: typosquatWeight(typosquat.distance, age, versionCount, { takenDown: placeholder !== undefined, fiveYearRule: true }),
             source: "builtin",
         });
     }
@@ -129,12 +142,12 @@ export async function inspectNpm(specName, version, deps) {
             source: "builtin",
         });
     }
-    if (latest?.includes("-security")) {
+    if (placeholder) {
         evidence.push({
             id: "package.security-holding",
             level: "risk",
             title: "npm replaced this package with a security placeholder",
-            detail: `${name}@${latest} is a security holding version. npm uses that version when a name was taken down, usually after a malware report.`,
+            detail: `${name}@${placeholder} is a security holding version. npm uses that version when a name was taken down, usually after a malware report.`,
             url: page,
             weight: 25,
             source: "builtin",
@@ -202,7 +215,7 @@ async function fetchNpmDocument(url, deps) {
     try {
         const response = await fetchCachedJson(url, deps, {
             headers: { accept: "application/json" },
-            maxBytes: 512_000,
+            maxBytes: 10_000_000,
         });
         if (response.status !== 200)
             return null;

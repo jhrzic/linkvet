@@ -8,14 +8,36 @@
     <title>Privacy — __DISPLAY__</title>
     <meta name="description" content="What __DISPLAY__ sends, stores and collects. The tool runs on your machine. Synthos, Inc. receives no data from it." />
     <link rel="canonical" href="__SITE__/privacy/" />
-    <link rel="icon" href="__BASE__favicon.svg" type="image/svg+xml" />
-    <meta name="theme-color" content="#12140f" />
+    <link rel="icon" href="__BASE__favicon.ico" sizes="48x48" />
+    <link rel="icon" href="__BASE__favicon-192.png" type="image/png" sizes="192x192" />
+    <link rel="icon" href="__BASE__favicon.svg" type="image/svg+xml" sizes="any" />
+    <link rel="apple-touch-icon" href="__BASE__apple-touch-icon.png" />
+    <meta name="theme-color" content="#090b09" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="__DISPLAY__" />
+    <meta property="og:title" content="Privacy — __DISPLAY__" />
+    <meta property="og:description" content="What __DISPLAY__ sends, stores and collects. The tool runs on your machine. Synthos, Inc. receives no data from it." />
+    <meta property="og:url" content="__SITE__/privacy/" />
+    <meta property="og:image" content="__SITE__/social-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The __DISPLAY__ logo, a check mark made of two chain links, with the words: check the link before your agent installs it." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Privacy — __DISPLAY__" />
+    <meta name="twitter:description" content="What __DISPLAY__ sends, stores and collects. The tool runs on your machine. Synthos, Inc. receives no data from it." />
+    <meta name="twitter:image" content="__SITE__/social-image.png" />
 __STYLE__
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
     <header>
-      <a class="mark" href="__BASE__">__DISPLAY__<span>.</span></a>
+      <a class="mark" href="__BASE__">
+        <span class="mark-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 64 64" fill="none" stroke="#dfff4f" stroke-width="6"><rect x="-6.5" y="-23" width="13" height="29" rx="6.5" transform="translate(26 44) rotate(-45)"/><rect x="-6.5" y="-41" width="13" height="47" rx="6.5" transform="translate(26 44) rotate(41)"/></svg>
+        </span>
+        <span>__DISPLAY__<span class="dot">.</span></span>
+      </a>
       <nav aria-label="Main">
         <a href="__BASE__">Home</a>
         <a href="__REPO__">GitHub</a>
@@ -24,7 +46,7 @@ __STYLE__
     <main id="main">
       <section>
         <h1>Privacy</h1>
-        <p class="muted">Last updated 11 December 2026.</p>
+        <p class="muted">Last updated 31 December 2026.</p>
         <p><strong>Short version:</strong> __DISPLAY__ runs on your machine. It has no telemetry, no account and no analytics. Synthos, Inc. does not receive the links you check, your commands or your reports.</p>
       </section>
 
@@ -33,7 +55,7 @@ __STYLE__
         <p>To check a target, __DISPLAY__ makes read-only requests from your machine to public services. Which ones depend on the target:</p>
         <ul>
           <li><strong>GitHub repo:</strong> api.github.com and raw.githubusercontent.com.</li>
-          <li><strong>npm or PyPI package:</strong> registry.npmjs.org or pypi.org.</li>
+          <li><strong>npm or PyPI package:</strong> registry.npmjs.org or pypi.org. When your agent runs an install in a project, such as <code>npm install</code> or <code>npm ci</code> (also with <code>pnpm</code>, <code>yarn</code> or <code>bun</code>) or <code>pip install -r</code> (also as <code>python -m pip</code> or <code>uv pip</code>), the hook reads the project's dependency files on your machine and looks up only the names that are close to a popular package, and may send the exact version the file lists.</li>
           <li><strong>URL:</strong> the full URL you gave, including its path and query string, is requested from its host. If that host redirects to another public address, the URL in the redirect is requested too; a redirect to a private or local address is refused and not fetched. The registered domain is sent to rdap.org for registration data.</li>
           <li><strong>YouTube or TikTok link:</strong> that site's public oEmbed endpoint.</li>
         </ul>
@@ -62,7 +84,7 @@ __STYLE__
 
       <section>
         <h2>This website</h2>
-        <p>The site uses no cookies, scripts, analytics or forms. Its host may keep ordinary server logs, such as IP address and requested page, under the host's own policy. Links to GitHub and npm leave this site and follow those services' policies.</p>
+        <p>The site uses no cookies, scripts of ours, analytics or forms. The host, Netlify, adds a script tag of its own to pages, and the site's security policy stops it from loading. The host may keep ordinary server logs, such as IP address and requested page, under the host's own policy. Links to GitHub and npm leave this site and follow those services' policies.</p>
       </section>
 
       <section>

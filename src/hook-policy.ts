@@ -1,6 +1,8 @@
 import { envVar, PRODUCT_NAME } from "./brand.js";
 import { packageArgs, shellWords, substitutionMatcher } from "./parse.js";
-import { extractTargetsFromShell, shellSegments } from "./shell.js";
+import { NPX_FLAG_OPTIONS, NPX_VALUE_OPTIONS, npxOptions, npxUnscreened } from "./npx.js";
+import { extractTargetsFromShell, normalizeShell, otherReadings, shellSegments } from "./shell.js";
+import { notCheckedText } from "./text.js";
 import type { Verdict } from "./types.js";
 
 /**
@@ -42,11 +44,13 @@ export interface DispositionReport {
   verdict: Verdict;
   risk: number;
   summary: string;
-  target: { label: string };
+  target: { label: string; kind?: string };
   signals: { id: string; detail: string }[];
   status?: unknown;
   scanStatus?: unknown;
   coverage?: unknown;
+  /** Packages or addresses in the command that the check left out. */
+  notChecked?: number;
 }
 
 export interface PolicyEffect {
@@ -109,9 +113,24 @@ export function blocksDisposition(disposition: ScanDisposition, policy: HookPoli
 const DYNAMIC_TEXT = /\$[({A-Za-z_0-9@*#?!-]|`/;
 
 export function classifyCommand(command: string): CommandCoverage {
+  const normalized = normalizeShell(command);
+  const coverage = classifySegments(shellSegments(normalized));
+  const readings = otherReadings(command);
+  if (normalized === command && readings.length === 0) return coverage;
+  // The rewrite can misread text, so nothing it makes disappear may pass in silence: an install
+  // that only the original text shows is reported as not screened.
+  const key = (text: string): string => JSON.stringify(shellWords(text));
+  const known = new Set([...coverage.targets, ...coverage.uncovered].map(key));
+  const joined = command.replace(/(\\\\)|\\\n/g, (_, escaped: string | undefined) => escaped ?? "");
+  const raw = classifySegments(shellSegments(joined).flatMap((segment) => shellSegments(normalizeShell(segment))));
+  const others = [raw, ...readings.map((reading) => classifySegments(shellSegments(reading)))];
+  const missed = others.flatMap(({ targets, uncovered }) => [...targets, ...uncovered]).filter((text) => !known.has(key(text)));
+  return missed.length > 0 ? { targets: coverage.targets, uncovered: [...new Set([...coverage.uncovered, ...missed])] } : coverage;
+}
+
+function classifySegments(segments: string[]): CommandCoverage {
   const targets: string[] = [];
   const uncovered: string[] = [];
-  const segments = shellSegments(command);
   // A target whose package or URL is filled in by the shell cannot be screened:
   // the hook would check the literal text "$P", not what npm receives.
   for (const segment of segments) {
@@ -121,7 +140,7 @@ export function classifyCommand(command: string): CommandCoverage {
     else targets.push(...found);
   }
   for (const segment of segments) {
-    if (segmentHasUncoveredInstall(segment)) uncovered.push(segment);
+    if (segmentHasUncoveredInstall(segment) || pipeStages(segment).some(runsNpxCall)) uncovered.push(segment);
   }
   for (const segment of downloadThenRun(segments)) {
     if (!uncovered.includes(segment)) uncovered.push(segment);
@@ -205,6 +224,7 @@ function expandingWords(stage: string): boolean {
  * `curl -o i.sh URL && sh i.sh`: a later command runs a file an earlier one
  * downloaded. Returns the segments that run it. Only file names the download
  * names (`-o`, `-O`, `--output`, wget's default, `> file`) are matched.
+ * Commands inside `bash -c '...'` count, on either side.
  */
 function downloadThenRun(segments: string[]): string[] {
   const downloaded = new Set<string>();
@@ -217,8 +237,9 @@ function downloadThenRun(segments: string[]): string[] {
     return cwd === undefined ? undefined : normalizePath(cwd === "" ? path : `${cwd}/${path}`);
   };
   const baseName = (path: string): string => path.replace(/\\/g, "/").split("/").pop() ?? path;
-  const found: string[] = [];
-  for (const segment of segments) {
+  /** True when `segment` runs a downloaded file. Records what it downloads and where it changes folder. */
+  const visit = (segment: string, depth: number): boolean => {
+    let pipeDownloaded = false;
     for (const stage of pipeStages(segment)) {
       const words = stripWrappers(shellWords(stage));
       const base = binBase(words[0] ?? "");
@@ -228,27 +249,40 @@ function downloadThenRun(segments: string[]): string[] {
         cwd = base !== "popd" && dir && !/[$`~*?]/.test(dir) ? resolve(dir) : undefined;
         continue;
       }
-      const ran = runsFile(words);
-      if (ran) {
+      const body = depth > 3 ? null : shellEvalBody(words);
+      if (body !== null) {
+        // The inner shell starts in this folder, and its own `cd` ends with it. `eval` runs in this shell.
+        const outer = cwd;
+        const hit = shellSegments(normalizeShell(body)).filter((inner) => visit(inner, depth + 1)).length > 0;
+        if (base !== "eval") cwd = outer;
+        if (hit) return true;
+        continue;
+      }
+      for (const ran of runsFiles(words)) {
         const path = resolve(ran);
         const hit = path === undefined
           ? [...downloaded].some((file) => baseName(file) === baseName(ran)) || unknownNames.has(baseName(ran))
           : downloaded.has(path) || unknownNames.has(baseName(ran)) || [...downloaded].some((file) => samePathMaybe(file, path));
-        if (hit) {
-          found.push(segment);
-          break;
-        }
+        if (hit) return true;
       }
       if (base === "curl" || base === "wget") {
+        pipeDownloaded = true;
         for (const file of downloadOutputs(base, words.slice(1))) {
+          const path = resolve(file);
+          if (path === undefined) unknownNames.add(baseName(file));
+          else downloaded.add(path);
+        }
+      } else if (pipeDownloaded && base === "tee") {
+        for (const file of words.slice(1).filter((word) => word && word !== "-" && !word.startsWith("-"))) {
           const path = resolve(file);
           if (path === undefined) unknownNames.add(baseName(file));
           else downloaded.add(path);
         }
       }
     }
-  }
-  return found;
+    return false;
+  };
+  return segments.filter((segment) => visit(segment, 0));
 }
 
 /**
@@ -266,10 +300,15 @@ function samePathMaybe(a: string, b: string): boolean {
 
 const SCRIPT_RUNNERS = new Set([...["bash", "sh", "zsh", "dash", "ash", "ksh"], "source", ".", "python", "python3", "node", "perl", "ruby", "pwsh", "powershell"]);
 
-function runsFile(words: string[]): string | undefined {
+/** Files this command may run: itself when it is a path, and the script given to a shell (`/bin/sh i.sh`). */
+function runsFiles(words: string[]): string[] {
   const first = words[0] ?? "";
-  if (/^\.{0,2}\//.test(first) && !first.endsWith("/")) return first;
-  if (!SCRIPT_RUNNERS.has(binBase(first))) return undefined;
+  const files = /^\.{0,2}\//.test(first) && !first.endsWith("/") ? [first] : [];
+  const script = SCRIPT_RUNNERS.has(binBase(first)) ? scriptArgument(words) : undefined;
+  return script === undefined ? files : [...files, script];
+}
+
+function scriptArgument(words: string[]): string | undefined {
   // `bash < a.sh` and `bash 0< a.sh` read the script from a redirect.
   const args = words.slice(1);
   for (let i = 0; i < args.length; i += 1) {
@@ -348,6 +387,16 @@ function normalizePath(path: string): string {
 }
 
 /**
+ * `npx -c '<command>'` runs a shell command the hook does not screen, even when `-p` packages are
+ * screened; npx options the hook cannot read safely are treated the same way.
+ */
+function runsNpxCall(segment: string): boolean {
+  const words = stripWrappers(shellWords(segment));
+  const base = binBase(words[0] ?? "");
+  return (base === "npx" || base === "pnpx") && npxUnscreened(words.slice(1));
+}
+
+/**
  * A screened target in a pipeline must not hide another install in a later
  * stage. `curl | sh` stays covered because the extractor already returns it.
  *
@@ -370,7 +419,7 @@ function segmentHasUncoveredInstall(segment: string): boolean {
   });
 }
 
-function pipeStages(segment: string): string[] {
+export function pipeStages(segment: string): string[] {
   const stages: string[] = [];
   let start = 0;
   let quote: "'" | '"' | null = null;
@@ -504,7 +553,28 @@ export function failureAction(policy: HookPolicy, target: string, message: strin
   };
 }
 
+/**
+ * What to do about a finished report. A package or address that was not checked could be anything, so the
+ * command counts as not covered, whatever the checked ones look like. A block for high risk still wins.
+ */
 export function verdictAction(policy: HookPolicy, report: DispositionReport): PolicyEffect {
+  const effect = assessedAction(policy, report);
+  const count = report.notChecked ?? 0;
+  if (count === 0) return effect;
+  const skipped = notCheckedText(count, report.target.kind);
+  const withEffect = (text: string): string => (effect.text ? `${effect.text}\n${text}` : text);
+  if (effect.deny) return { ...effect, text: withEffect(`Also, ${skipped}.`) };
+  if (policy.mode === "enforce") {
+    return { ...effect, deny: true, status: "NOT_COVERED", text: `${PRODUCT_NAME} blocked ${report.target.label} because ${skipped} and hook mode is enforce. ${report.summary}\n${NOT_ASSESSED}` };
+  }
+  if (policy.mode === "advisory") {
+    return { ...effect, ask: true, status: "NOT_COVERED", text: withEffect(`${PRODUCT_NAME}: ${skipped} in ${report.target.label}, so it needs your approval.\n${NOT_ASSESSED} Approve only if you trust the source.`) };
+  }
+  const status = effect.status === "HIGH_RISK" || effect.status === "WARN" ? effect.status : "NOT_COVERED";
+  return { ...effect, status, text: withEffect(`${PRODUCT_NAME} audit: ${skipped} in ${report.target.label}.`) };
+}
+
+function assessedAction(policy: HookPolicy, report: DispositionReport): PolicyEffect {
   const disposition = dispositionFromReport(report);
   if (disposition === "NOT_COVERED" || disposition === "SCAN_FAILED" || disposition === "UNKNOWN") {
     const status = disposition;
@@ -582,17 +652,32 @@ function parseDisposition(value: unknown): ScanDisposition | undefined {
 const SHELL_BINS = new Set(["bash", "sh", "zsh", "dash", "ash", "ksh"]);
 
 /**
- * True when `segment` runs an install or clone the extractor did not return.
+ * True when `text` runs an install or clone the extractor did not return.
  * Local project installs with no package argument (`npm install`, `npm ci`)
  * are not included. Past the depth limit the wrapper is treated as unscreened.
  */
-function hidesInstall(segment: string, depth: number): boolean {
+function hidesInstall(text: string, depth: number, tryOthers = true): boolean {
   if (depth > 3) return true;
+  // Once per depth, so the two readings cannot call each other forever.
+  if (tryOthers && otherReadings(text).some((reading) => hidesInstall(reading, depth, false))) return true;
+  // A nested script can hold several commands: `bash -c 'ls && brew install x'`. Look at each one.
+  const segments = shellSegments(normalizeShell(text));
+  // Reading a here-document that never closes can make the text longer. Only a shorter part stays at this
+  // depth, so this always ends.
+  const inside = (part: string): boolean => hidesInstall(part, part.length < text.length ? depth : depth + 1, tryOthers);
+  if (segments.length > 1) return segments.some(inside) || downloadThenRun(segments).length > 0;
+  const segment = segments[0] ?? "";
+  const stages = pipeStages(segment);
+  if (stages.length > 1 && stages.some(inside)) return true;
   if (extractTargetsFromShell(segment).length > 0) return true;
   if (pipedInstallerMissed(segment, depth)) return true;
   const words = stripWrappers(shellWords(segment));
   const body = shellEvalBody(words);
-  if (body !== null) return hidesInstall(body, depth + 1) || substitutionDownloads(body, depth);
+  if (body !== null) {
+    if (hidesInstall(body, depth + 1) || substitutionDownloads(body, depth)) return true;
+    // Without quotes, `sh -c $(curl URL)` is split at the spaces, so look for its end in the whole command.
+    return /`|\$\(/.test(body) && substitutionDownloads(segment, depth);
+  }
   if (runsDownloadedProcessSubstitution(words, segment, depth)) return true;
   if (dynamicInstallCommand(words)) return true;
   if (inlineCodeInstalls(words, depth)) return true;
@@ -612,10 +697,12 @@ function substitutionDownloads(body: string, depth: number): boolean {
   return substitutionBodies(body).some((inner) => pipeStages(inner).some((stage) => stageDownloads(stage, depth + 1)));
 }
 
-/** `bash <(curl URL)` or `source <(wget -qO- URL)`. */
+/** `bash <(curl URL)`, `source <(wget -qO- URL)`, or `bash <(echo 'npm i x')`. */
 function runsDownloadedProcessSubstitution(words: string[], segment: string, depth: number): boolean {
   if (!SCRIPT_RUNNERS.has(binBase(words[0] ?? ""))) return false;
-  return wrappedBodies(segment, "<(", ")").some((inner) => pipeStages(inner).some((stage) => stageDownloads(stage, depth + 1)));
+  return wrappedBodies(segment, "<(", ")").some(
+    (inner) => hidesInstall(inner, depth + 1) || pipeStages(inner).some((stage) => stageDownloads(stage, depth + 1) || feedsScript(stage, depth + 1) || producesOpaqueScript(stage)),
+  );
 }
 
 const INSTALL_VERBS = new Set(["install", "i", "add", "clone", "exec", "x", "dlx", "create", "init", "run"]);
@@ -641,11 +728,27 @@ function inlineCodeInstalls(words: string[], depth: number): boolean {
   const base = binBase(words[0] ?? "");
   const flags = Object.hasOwn(INLINE_CODE_FLAGS, base) ? INLINE_CODE_FLAGS[base] : undefined;
   if (!flags) return false;
-  const at = words.findIndex((word) => flags.includes(word));
-  const code = at >= 0 ? words[at + 1] : undefined;
+  let code: string | undefined;
+  for (let i = 1; i < words.length; i += 1) {
+    const word = words[i]!;
+    if (flags.includes(word)) {
+      code = words[i + 1];
+      break;
+    }
+    const longFlag = flags.find((flag) => flag.startsWith("--") && word.startsWith(`${flag}=`));
+    if (longFlag) {
+      code = word.slice(longFlag.length + 1);
+      break;
+    }
+    const shortFlag = flags.find((flag) => flag.length === 2 && flag.startsWith("-") && word.startsWith(flag) && word.length > 2);
+    if (shortFlag) {
+      code = word.slice(2);
+      break;
+    }
+  }
   if (!code) return false;
-  for (const match of code.matchAll(/'([^']*)'|"([^"]*)"/g)) {
-    const literal = (match[1] ?? match[2] ?? "").trim();
+  for (const match of code.matchAll(/'([^']*)'|"([^"]*)"|`([^`]*)`/g)) {
+    const literal = (match[1] ?? match[2] ?? match[3] ?? "").trim();
     if (literal && hidesInstall(literal, depth + 1)) return true;
   }
   return false;
@@ -680,11 +783,22 @@ function pipedInstallerMissed(segment: string, depth: number): boolean {
   if (extractTargetsFromShell(segment).length > 0) return false;
   const stages = pipeStages(segment);
   for (let i = 1; i < stages.length; i += 1) {
-    if (!PIPE_SHELLS.has(commandBase(stages[i]!))) continue;
-    if (!runsStdin(stages[i]!)) continue;
+    // `| (bash)`: a group reads the same stdin.
+    const receiver = withoutGroup(stages[i]!);
+    if (!PIPE_SHELLS.has(commandBase(receiver))) continue;
+    if (!runsStdin(receiver)) continue;
     if (stages.slice(0, i).some((stage) => stageDownloads(stage, depth) || feedsScript(stage, depth) || producesOpaqueScript(stage))) return true;
   }
   return false;
+}
+
+/** `(bash)` without its parentheses. A loop, because a regex is quadratic on a long run of spaces. */
+function withoutGroup(stage: string): string {
+  let start = 0;
+  let end = stage.length;
+  while (start < end && /[(\s]/.test(stage[start]!)) start += 1;
+  while (end > start && /[)\s]/.test(stage[end - 1]!)) end -= 1;
+  return stage.slice(start, end);
 }
 
 /**
@@ -860,7 +974,7 @@ function isWordChar(char: string): boolean {
   return (code >= 48 && code <= 57) || (code >= 65 && code <= 90) || (code >= 97 && code <= 122) || code === 95;
 }
 
-function shellEvalBody(words: string[]): string | null {
+export function shellEvalBody(words: string[]): string | null {
   const base = binBase(words[0] ?? "");
   if (base === "eval") {
     const body = words.slice(1).join(" ").trim();
@@ -875,8 +989,10 @@ function shellEvalBody(words: string[]): string | null {
     return body || null;
   }
   if (!SHELL_BINS.has(base)) return null;
-  const flag = words.indexOf("-c");
-  const body = flag >= 0 ? words[flag + 1] : undefined;
+  const flag = words.findIndex((word, i) => i > 0 && /^-[A-Za-z]*c$/.test(word));
+  if (flag < 0) return null;
+  const next = words[flag + 1];
+  const body = next === "--" ? words[flag + 2] : next;
   return body || null;
 }
 
@@ -957,6 +1073,7 @@ function parenBodies(input: string): string[] {
 /** Linear scan. A quantified match of `$(...)` is polynomial on a long run of `$(`. */
 function wrappedBodies(input: string, open: string, close: string): string[] {
   if (open === "$(") return activeSubstitutionBodies(input);
+  if (open === "`" && close === "`") return activeBacktickBodies(input);
   const bodies: string[] = [];
   let from = 0;
   while (from < input.length) {
@@ -1014,6 +1131,82 @@ function activeSubstitutionBodies(input: string): string[] {
   return bodies;
 }
 
+/** POSIX backtick bodies unescape `\``, `\$`, and `\\` before the inner command runs. */
+function unescapeBacktickBody(body: string): string {
+  let out = "";
+  for (let i = 0; i < body.length; i += 1) {
+    const char = body[i]!;
+    if (char === "\\" && i + 1 < body.length) {
+      const next = body[i + 1]!;
+      if (next === "`" || next === "$" || next === "\\") {
+        out += next;
+        i += 1;
+        continue;
+      }
+    }
+    out += char;
+  }
+  return out;
+}
+
+/**
+ * Bodies of backtick command substitutions that the shell runs: unquoted or inside
+ * double quotes, not inside single quotes. Nested substitutions such as
+ * `` echo `echo \`npm install x\`` `` are unescaped and collected recursively.
+ */
+function activeBacktickBodies(input: string): string[] {
+  const bodies: string[] = [];
+  collectActiveBacktickBodies(input, bodies, 0);
+  return bodies;
+}
+
+function collectActiveBacktickBodies(input: string, bodies: string[], depth: number): void {
+  if (depth > 3) {
+    if (input.includes("`") && input.trim()) bodies.push(input);
+    return;
+  }
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < input.length; i += 1) {
+    const char = input[i]!;
+    if (quote === "'") {
+      if (char === "'") quote = null;
+      continue;
+    }
+    if (char === "\\" && i + 1 < input.length) {
+      i += 1;
+      continue;
+    }
+    if (quote === '"' && char === '"') {
+      quote = null;
+      continue;
+    }
+    if (quote === null && (char === "'" || char === '"')) {
+      quote = char;
+      continue;
+    }
+    if (char !== "`") continue;
+    const bodyStart = i + 1;
+    let end = -1;
+    for (let j = bodyStart; j < input.length; j += 1) {
+      if (input[j] === "\\" && j + 1 < input.length) {
+        j += 1;
+        continue;
+      }
+      if (input[j] === "`") {
+        end = j;
+        break;
+      }
+    }
+    if (end < 0) break;
+    const body = unescapeBacktickBody(input.slice(bodyStart, end));
+    if (body.trim()) {
+      bodies.push(body);
+      collectActiveBacktickBodies(body, bodies, depth + 1);
+    }
+    i = end;
+  }
+}
+
 const GIT_VALUE_OPTIONS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"]);
 const PM_VALUE_OPTIONS = new Set([
   "--prefix",
@@ -1035,15 +1228,23 @@ const CONTAINER_VALUE_OPTIONS = new Set(["--context", "-c", "--host", "-H", "--c
 /** `docker` and `podman` global options known to take no value. Any other option without `=` is ambiguous. */
 const CONTAINER_FLAG_OPTIONS = new Set(["-D", "--debug", "--tls", "--tlsverify", "-v", "--version", "-h", "--help", "--remote", "-r", "--syslog", "--transient-store", "--noout", "--log-driver-debug"]);
 
-/** Container subcommands that fetch an image or plugin from a registry. */
-const CONTAINER_FETCH_SUBS = new Set(["pull", "run", "create", "image pull", "container run", "container create", "plugin install", "service create"]);
+/** Container subcommands that fetch or build an image or plugin. */
+const CONTAINER_FETCH_SUBS = new Set(["pull", "run", "create", "build", "image pull", "image build", "container run", "container create", "plugin install", "service create", "buildx build", "buildx bake", "buildx create"]);
+/** Compose subcommands that fetch or build images even without a positional service argument. */
+const COMPOSE_FETCH_SUBS = new Set(["up", "build", "pull", "run", "create"]);
+const COMPOSE_VALUE_OPTIONS = new Set(["-f", "--file", "-p", "--project-name", "--env-file", "--profile", "--project-directory", "--ansi", "--progress", "--parallel"]);
+
+function composeFetches(rest: string[]): boolean {
+  const { sub } = invocationAfterOptions(rest, COMPOSE_VALUE_OPTIONS);
+  return sub !== undefined && COMPOSE_FETCH_SUBS.has(sub);
+}
 
 /**
- * Every subcommand a `docker`/`podman` argument list could mean. A global option this file does not know
- * may or may not take a value, so both readings are tried: `podman --new-opt /tmp pull nginx` must not
- * read `/tmp` as the subcommand and let the pull through.
+ * Every subcommand an argument list could mean. A global option this file does not know may or may not
+ * take a value, so both readings are tried: `podman --new-opt /tmp pull nginx` must not read `/tmp` as
+ * the subcommand and let the pull through. The first result reads unknown options as flags.
  */
-function containerInvocations(rest: string[], start = 0): { sub?: string; after: number }[] {
+function possibleInvocations(rest: string[], valueOptions: ReadonlySet<string>, flagOptions: ReadonlySet<string>, start = 0): { sub?: string; after: number }[] {
   // Every position a subcommand could start at, explored once each, so the work is linear in the
   // number of words and no reading is dropped however many unknown options come first.
   const results: { sub?: string; after: number }[] = [];
@@ -1067,12 +1268,49 @@ function containerInvocations(rest: string[], start = 0): { sub?: string; after:
       continue;
     }
     const name = word.split("=")[0] ?? word;
-    if (word.includes("=") || CONTAINER_FLAG_OPTIONS.has(name)) pending.push(index + 1);
-    else if (CONTAINER_VALUE_OPTIONS.has(name)) pending.push(index + 2);
+    if (word.includes("=") || flagOptions.has(name)) pending.push(index + 1);
+    else if (valueOptions.has(name)) pending.push(index + 2);
     // Unknown option: it may or may not take the next word as its value. Try both readings.
-    else pending.push(index + 1, index + 2);
+    else pending.push(index + 2, index + 1);
   }
   return results;
+}
+
+function containerInvocations(rest: string[], start = 0): { sub?: string; after: number }[] {
+  return possibleInvocations(rest, CONTAINER_VALUE_OPTIONS, CONTAINER_FLAG_OPTIONS, start);
+}
+
+/** pip global options that take the next word as their value, and those known to take none. */
+const PIP_VALUE_OPTIONS = new Set(["--python", "--log", "--keyring-provider", "--proxy", "--retries", "--timeout", "--exists-action", "--trusted-host", "--cert", "--client-cert", "--cache-dir", "--use-feature", "--use-deprecated", "--resume-retries"]);
+const PIP_FLAG_OPTIONS = new Set(["-h", "--help", "--debug", "--isolated", "--require-virtualenv", "-v", "-vv", "-vvv", "--verbose", "-V", "--version", "-q", "-qq", "-qqq", "--quiet", "--no-input", "--no-cache-dir", "--disable-pip-version-check", "--no-color"]);
+const UV_VALUE_OPTIONS = new Set(["--cache-dir", "--config-file", "--directory", "--project", "--python", "-p", "--color", "--allow-insecure-host"]);
+const UV_FLAG_OPTIONS = new Set(["-q", "-qq", "--quiet", "-v", "-vv", "--verbose", "-n", "--no-cache", "--offline", "--no-config", "--no-progress", "--native-tls", "--system-certs", "--managed-python", "--no-managed-python", "--no-python-downloads", "-h", "--help", "-V", "--version"]);
+
+/** Words after `install` in `pip install`, `python -m pip install` or `uv pip install`, with options allowed before each verb. Null for anything else. */
+export function pipInstallArgs(base: string, rest: string[]): string[] | null {
+  let words: string[] | null = null;
+  if (/^pip[0-9.]*$/.test(base)) words = rest;
+  else if (/^python[0-9.]*$/.test(base)) words = pythonPipWords(rest);
+  else if (base === "uv") {
+    const uv = possibleInvocations(rest, UV_VALUE_OPTIONS, UV_FLAG_OPTIONS).find(({ sub }) => sub === "pip");
+    words = uv ? rest.slice(uv.after) : null;
+  }
+  if (!words) return null;
+  const install = possibleInvocations(words, PIP_VALUE_OPTIONS, PIP_FLAG_OPTIONS).find(({ sub }) => sub === "install");
+  return install ? words.slice(install.after) : null;
+}
+
+/** Words after `-m pip`. Interpreter options can come first, also joined to `-m` as in `-Im`. */
+function pythonPipWords(rest: string[]): string[] | null {
+  for (let i = 0; i < rest.length; i += 1) {
+    const word = rest[i]!;
+    if (/^-[A-Za-z]*mpip$/.test(word)) return rest.slice(i + 1);
+    if (/^-[A-Za-z]*m$/.test(word)) return rest[i + 1] === "pip" ? rest.slice(i + 2) : null;
+    // A script, `-c code` or stdin: later words belong to that program.
+    if (!word.startsWith("-") || word === "-" || word === "--" || /^-[A-Za-z]*c/.test(word)) return null;
+    if (word === "-W" || word === "-X" || word === "--check-hash-based-pycs") i += 1;
+  }
+  return null;
 }
 
 /** Maven options that take the next word as their value. */
@@ -1097,10 +1335,22 @@ function gitInvocation(rest: string[]): { sub?: string; after: number } {
   return invocationAfterOptions(rest, GIT_VALUE_OPTIONS);
 }
 
-/** npm, pnpm, yarn, and bun accept options before `install` or `add`. */
-function pmInvocation(base: string, rest: string[]): { sub?: string; args: string[] } {
-  const options = base === "npm" ? new Set([...PM_VALUE_OPTIONS, "-w"]) : PM_VALUE_OPTIONS;
-  const found = invocationAfterOptions(rest, options);
+/** Verbs after which npm, pnpm, yarn or bun can fetch a package. */
+const PM_FETCH_VERBS = new Set(["install", "i", "add", "ci", "dlx", "exec", "x", "create", "init", "global"]);
+
+/**
+ * npm, pnpm, yarn, and bun accept options before `install` or `add`. An option
+ * the hook does not know may take the next word as its value. When the plain
+ * reading is not one of `verbs` but another reading is, that one wins.
+ */
+export function pmInvocation(base: string, rest: string[], verbs: ReadonlySet<string> = PM_FETCH_VERBS): { sub?: string; args: string[] } {
+  const options = new Set([...PM_VALUE_OPTIONS, ...NPX_VALUE_OPTIONS]);
+  // `-w` takes a workspace name in npm. In pnpm and yarn it is a flag.
+  if (base !== "npm") options.delete("-w");
+  const plain = invocationAfterOptions(rest, options);
+  const found = verbs.has(plain.sub ?? "")
+    ? plain
+    : possibleInvocations(rest, options, NPX_FLAG_OPTIONS).find(({ sub }) => verbs.has(sub ?? "")) ?? plain;
   return { sub: found.sub, args: rest.slice(found.after) };
 }
 
@@ -1134,22 +1384,23 @@ function directRemoteInstall(words: string[]): boolean {
     return packageArgs(pm.args).length > 0;
   }
   if (base === "npx" || base === "pnpx" || base === "bunx" || base === "uvx") {
+    // `npx -c '<command>'` / `--call` runs a shell command the hook does not screen.
+    if (base === "npx" || base === "pnpx") {
+      if (npxUnscreened(rest)) return true;
+      const options = npxOptions(rest);
+      if (options.packages.some((spec) => spec !== PRODUCT_NAME)) return true;
+      return options.commandAt !== undefined && remotePackages(rest.slice(options.commandAt)).length > 0;
+    }
     return remotePackages(rest).length > 0;
   }
-  if (base === "pip" || base === "pip3") {
-    return rest[0] === "install" && packageArgs(rest.slice(1)).length > 0;
-  }
-  if (base === "python" || base === "python3") {
-    if (rest[0] === "-m" && rest[1] === "pip" && rest[2] === "install") return packageArgs(rest.slice(3)).length > 0;
-    return false;
-  }
+  const pipArgs = pipInstallArgs(base, rest);
+  if (pipArgs) return packageArgs(pipArgs).length > 0;
   if (base === "pipx") {
     if (rest[0] === "install") return packageArgs(rest.slice(1)).length > 0;
     if (rest[0] === "run") return remotePackages(rest.slice(1)).length > 0;
     return false;
   }
   if (base === "uv") {
-    if (rest[0] === "pip" && rest[1] === "install") return packageArgs(rest.slice(2)).length > 0;
     if (rest[0] === "add") return packageArgs(rest.slice(1)).length > 0;
     return false;
   }
@@ -1214,15 +1465,27 @@ function unsupportedManagerInstall(base: string, rest: string[]): boolean {
       return verb === "global" && rest[1] === "require" && args(2);
     case "docker":
     case "podman": {
-      // `docker --context x pull nginx`, `docker image pull nginx`, `docker container run nginx`,
+      // `docker --context x pull nginx`, `docker build .`, `docker buildx build .`,
+      // `docker compose up`, `docker image pull|build`, `docker container run|create`,
       // `docker plugin install vendor/plugin`, `docker service create nginx`.
       return containerInvocations(rest).some((first) => {
+        if (first.sub === "compose") return composeFetches(rest.slice(first.after));
+        if (first.sub === "buildx") {
+          return containerInvocations(rest, first.after).some((inner) => {
+            const key = `${first.sub} ${inner.sub}`;
+            if (key === "buildx bake") return true;
+            return CONTAINER_FETCH_SUBS.has(key) && args(inner.after);
+          });
+        }
         if (first.sub === "image" || first.sub === "container" || first.sub === "plugin" || first.sub === "service") {
           return containerInvocations(rest, first.after).some((inner) => CONTAINER_FETCH_SUBS.has(`${first.sub} ${inner.sub}`) && args(inner.after));
         }
         return CONTAINER_FETCH_SUBS.has(first.sub ?? "") && args(first.after);
       });
     }
+    case "docker-compose":
+    case "podman-compose":
+      return composeFetches(rest);
     case "mvn":
     case "mvnw":
     case "mvnd":
@@ -1273,11 +1536,15 @@ function envTakesValue(option: string): boolean {
   return "unset".startsWith(name) || "chdir".startsWith(name);
 }
 
-function skipOptions(words: string[], valueOptions: ReadonlySet<string> | undefined): void {
+/** `folders` collects the values of the options in `folderOptions`. */
+function skipOptions(words: string[], valueOptions: ReadonlySet<string> | undefined, folders: string[] = [], folderOptions: readonly string[] = []): void {
   while (words[0]?.startsWith("-")) {
     const option = words.shift()!;
     if (option === "--") return;
-    if (valueOptions?.has(option) && words.length > 0) words.shift();
+    const long = folderOptions.find((name) => option.startsWith(`${name}=`));
+    if (long) folders.push(option.slice(long.length + 1));
+    const value = valueOptions?.has(option) || folderOptions.includes(option) ? words.shift() : undefined;
+    if (value !== undefined && folderOptions.includes(option)) folders.push(value);
   }
 }
 
@@ -1288,7 +1555,8 @@ const DOAS_VALUE_OPTIONS: ReadonlySet<string> = new Set(["-u", "-C"]);
 const IONICE_VALUE_OPTIONS: ReadonlySet<string> = new Set(["-c", "--class", "-n", "--classdata", "-p", "--pid", "-P", "--pgid", "-u", "--uid"]);
 const STDBUF_VALUE_OPTIONS: ReadonlySet<string> = new Set(["-i", "-o", "-e"]);
 
-function stripWrappers(words: string[]): string[] {
+/** The command behind `sudo`, `env` and similar. `folders` collects the folders they run it in, in order. */
+export function stripWrappers(words: string[], folders: string[] = []): string[] {
   const out = [...words];
   for (let guard = 0; guard < 12 && out.length > 0; guard += 1) {
     const first = out[0] ?? "";
@@ -1325,7 +1593,7 @@ function stripWrappers(words: string[]): string[] {
     }
     if (base === "sudo" || base === "command" || base === "time" || base === "nohup" || base === "nice") {
       out.shift();
-      skipOptions(out, WRAPPER_VALUE_OPTIONS[base]);
+      skipOptions(out, WRAPPER_VALUE_OPTIONS[base], folders, base === "sudo" ? ["-D", "--chdir"] : []);
       continue;
     }
     if (base === "env") {
@@ -1343,7 +1611,10 @@ function stripWrappers(words: string[]): string[] {
           out.unshift(...shellWords(split));
           continue;
         }
-        if (envTakesValue(option) && out.length > 0) out.shift();
+        const joined = /^(?:--chdir=|-C)(.+)$/.exec(option)?.[1];
+        if (joined !== undefined) folders.push(joined);
+        const value = envTakesValue(option) ? out.shift() : undefined;
+        if (value !== undefined && (option === "-C" || option === "--chdir")) folders.push(value);
       }
       continue;
     }
@@ -1352,7 +1623,7 @@ function stripWrappers(words: string[]): string[] {
   return out;
 }
 
-function binBase(word: string): string {
+export function binBase(word: string): string {
   const file = word.split(/[/\\]/).pop() ?? word;
   return file.replace(/\.(?:cmd|exe|bat)$/i, "").toLowerCase();
 }

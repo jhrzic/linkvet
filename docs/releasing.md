@@ -2,7 +2,7 @@
 
 Versions follow semantic versioning. Unreleased notes go at the top of [CHANGELOG.md](../CHANGELOG.md).
 
-`v0.1.0-beta.1` was tagged and released as a GitHub pre-release on 3 December 2026 and was not published to npm. `linkvet@0.2.0-beta.1` was published to npm on 9 December 2026 from commit `5fa068d` (tag `v0.2.0-beta.1`) with the `NPM_TOKEN` secret, before the move to Trusted Publishing. Cut a tag from the changelog only when a release is actually going out.
+`v0.1.0-beta.1` was tagged and released as a GitHub pre-release on 3 December 2026 and was not published to npm. `linkvet@0.2.0-beta.1` was published to npm on 9 December 2026 from commit `5fa068d` (tag `v0.2.0-beta.1`) with the `NPM_TOKEN` secret, before the move to Trusted Publishing. `linkvet@0.2.0-beta.2` was published on 30 December 2026 from commit `34e04f5` (tag `v0.2.0-beta.2`), the first release through Trusted Publishing. `linkvet@0.2.0-beta.3` followed the same day from commit `69d6fa7` (tag `v0.2.0-beta.3`). Cut a tag from the changelog only when a release is actually going out.
 
 The package name and the GitHub repository name are still easy to change: edit [`brand.json`](../brand.json) and the `name` / `bin` fields in `package.json` together. A release under a name should wait until that pair is the name you want on npm.
 
@@ -32,7 +32,7 @@ On npmjs.com, open the `linkvet` package, then **Settings**, then **Trusted Publ
 
 The values are case-sensitive and must match `repository.url` in `package.json` (`git+https://github.com/jhrzic/linkvet.git`). A connection cannot be edited; delete and recreate it to change a field. npm says a newly created trusted publisher must complete its first successful publish within 2 days, so set it up close to the next release.
 
-Leave the `NPM_TOKEN` repository secret in place until a release has gone out through OIDC. After that, revoke the token on npmjs.com, delete the secret, and consider setting **Publishing access** to "Require two-factor authentication and disallow tokens" (this does not affect trusted publishers).
+A release has gone out through OIDC, so the `NPM_TOKEN` repository secret is no longer needed. Revoke the token on npmjs.com, delete the secret, and consider setting **Publishing access** to "Require two-factor authentication and disallow tokens" (this does not affect trusted publishers).
 
 ### What the workflow requires
 
@@ -78,10 +78,11 @@ For more protection, add a tag ruleset in GitHub (Settings, Rules, Rulesets, tar
 3. Check the run log, then `npm view linkvet dist-tags` and the provenance badge on npmjs.com.
 4. Check the release for the tag on GitHub. The `release-evidence` job (after a successful publish) attaches the npm tarball, `sbom.cdx.json` and `SHA256SUMS`, and creates the release (marked pre-release for any tag with a prerelease suffix, such as `-beta.1`) if it does not exist. That job alone has `contents: write`; it has no OIDC access and runs no project code. `sbom.cdx.json` is a CycloneDX SBOM made by installing the packed tarball into an empty project with `--ignore-scripts --omit dev` and describing that tree, so it lists the package itself and every runtime dependency as npm resolved them at release time. Users who install later can get newer patch versions within the declared ranges. The package bundles no dependencies. The plugin's vendored runtime in `plugins/linkvet/server/vendor/` is a separate artifact and is not covered by this SBOM. The SBOM is not inside the npm package.
 5. After the artifact and provenance are verified, point `latest` at the new beta while no stable release exists (owner's decision of 11 Dec 2026), and only with the owner's go-ahead: `npm dist-tag add linkvet@<version> latest`, then `npm dist-tag ls linkvet`. Once a stable release exists, `latest` is reserved for stable versions.
+6. Once `latest` points at the new version, set `npmVersion` in `site/build.mjs` to it, and remove any "not on npm yet" notes from `site/index.template.html` and `README.md`.
 
 ### `latest` dist-tag for the first publish
 
-npm assigns `latest` to the first version of a new package, even when `--tag beta` is passed. So `npm install linkvet` currently installs `0.2.0-beta.1`, and `latest` and `beta` both point to it. Publishing a later beta with `--tag beta` moves only `beta`: `latest`, and so plain `npm install linkvet` and `npx linkvet`, stays on the older beta until step 5 of "Running a release" moves it.
+npm assigns `latest` to the first version of a new package, even when `--tag beta` is passed. That is how `latest` first came to point at `0.2.0-beta.1`. Since 30 December 2026 both `latest` and `beta` point to `0.2.0-beta.3`. Publishing a later beta with `--tag beta` moves only `beta`: `latest`, and so plain `npm install linkvet` and `npx linkvet`, stays on the older beta until step 5 of "Running a release" moves it.
 
 The workflow always publishes with `--tag beta`, so a stable release needs a workflow change first (drop `--tag beta` for non-prerelease versions), or run `npm dist-tag add linkvet@<version> latest` from an authorized account after publishing.
 

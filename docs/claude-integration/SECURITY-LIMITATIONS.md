@@ -60,6 +60,8 @@ Behaviour under `claude -p` and `--permission-mode bypassPermissions`. Every hoo
 All targets in one Bash command share one budget: 60 s by default, `LINKVET_HOOK_DEADLINE_MS` from 1 to 80000. An invalid value blocks every command.
 
 - Up to four targets are checked at a time. Each check races the same deadline. When the budget is spent, one abort signal goes to every outbound request, TLS probe and DNS lookup the hook started.
+- A piped installer (`curl <url1> <url2> … | bash`) has at most three different addresses checked. With more than that, the command is `NOT_COVERED`: enforce blocks it, advisory asks, and the message says how many addresses were not checked. A high-risk result among the first three still blocks as `HIGH_RISK`.
+- One install (`npm install a b …`, `pip install a b …`) has at most eight different packages checked. With more than that, the command is `NOT_COVERED` in the same way. Splitting it into installs of eight or fewer lets every package be checked.
 - TLS probes take the signal: an abort, the probe's own hard time limit, or a connection error destroys the socket at once. A probe that already aborted opens no socket. After the certificate is read the socket is closed, and destroyed if the peer does not answer the close within 1 s.
 - DNS lookups go through the system resolver (`getaddrinfo`), which Node cannot cancel. On abort the lookup's promise rejects at once and its late answer is dropped, but the resolver thread runs until the OS resolver answers or gives up (its own timeout, usually a few seconds per name server). Bounds: at most four targets at a time; one target can make several lookups of the same host (host validation, the page fetch, each redirect, and the TLS probe). The hook process exits right after it answers, which ends any lookup still running. A unit test and an executable test (a preload that makes every lookup hang) show the hook answers at the deadline regardless.
 - A dependency that ignores the signal still loses the race against the deadline. Each target's result is recorded once and the result list is frozen before the verdict is built, so a late network answer cannot change a settled verdict.
@@ -86,7 +88,7 @@ Every hook message ends with `linkvet status: <STATUS>`.
 
 ## Coverage
 
-`test/coverage-matrix.test.ts` is the regression matrix. Each row is a harmless command and the class the hook must give it: screened, `NOT_COVERED`, or ignored.
+`test/coverage-matrix.test.ts` is the regression matrix, with its rows in `test/coverage-rows.ts`. Each row is a harmless command and the class the hook must give it: screened, `NOT_COVERED`, or ignored. `test/contract.test.ts` checks the exit code, status line and decision for every row in every mode. `test/mutation.test.ts` rewrites each reported row (quotes, line continuations, wrappers, absolute paths, nested shells) and fails when a rewrite passes in silence. It covers the rewrites it knows, not every way to write a command.
 
 Now reported as `NOT_COVERED` (they passed silently before this change; `test/coverage-matrix.test.ts` has `not_covered` rows for a sample of them, not for every form listed):
 
@@ -94,17 +96,39 @@ Now reported as `NOT_COVERED` (they passed silently before this change; `test/co
 - a downloaded file run by a later command: `curl -o i.sh URL && sh i.sh`, `curl -O …; bash install.sh`, `wget URL && ./install.sh`
 - decoded or generated script piped to a shell or interpreter: `base64 -d | sh`, `printf '\x..' | sh`, `rev | sh`, `python3 gen.py | sh`
 - installs inside inline code strings: `python -c "os.system('pip install …')"`, `node -e "execSync('npm i …')"`
+- the same commands as one of several in a nested shell, a group or a substitution: `bash -c 'ls && brew install x'`, `(ls && brew install x)`, and a download on one side of `bash -c` that runs on the other
 - `xargs npm install` and similar, where packages come from stdin
 - package names or commands filled in at run time: `npm install $P`, `npm install $(cat list)`, `$(echo npm) install …`, and a command substitution in a leading assignment (`FOO="$(…)" npm install …`)
-- `npm exec`, `npm x`, `npm create`, `npm init <pkg>`, `yarn global add`, `bun x`, `deno run npm:`
+- `npm exec`, `npm x`, `npm create`, `npm init <pkg>`, `yarn global add`, `bun x`, `deno run npm:`, `npx -c`/`--call` (a shell command run by npx, including `-yc`), and `npx` with an option LinkVet does not know (other than `--name=value`), an unknown short-option group such as `-xc`, or an attached `-pX` (the first two positional words, not counting values of known npx options, and any later `--package`/`-p` value are still screened, since an unknown option may take the first word as its value)
 - package managers LinkVet does not query: `apt`, `apt-get`, `aptitude`, `yum`, `dnf`, `zypper`, `apk add`, `pacman -S`, `brew`, `port`, `snap`, `flatpak`, `choco`, `winget`, `scoop`, `nuget`, `conda`, `mamba`, `micromamba`, `composer require`, `dotnet add package`, `dotnet tool install`, `gem`, `cargo`, `go install`, `gh repo clone`, `uvx`, `pipx`, `uv add`, `poetry add` (the last nine were already covered)
-- container and Maven fetches: `docker pull`, `docker run` and `docker create` with an image, the `image pull`, `container run` and `container create` forms, `docker plugin install` and `docker service create`, the same for `podman`, and `mvn dependency:get`, `dependency:copy` and `dependency:unpack` (also with an execution id such as `dependency:get@fetch`, through `mvnw`, `mvnd`, a `.exe`/`.cmd` name, and the full plugin goal). A `docker`/`podman` global option the hook does not know is read both as a flag and as taking a value, so an unfamiliar option cannot hide the subcommand. LinkVet does not query Docker Hub or Maven Central. `docker run` counts even when the image may already be local, because the hook cannot tell. `docker build`, `docker compose`, `docker buildx` and Maven goals that read the project's own pom (`dependency:resolve`, `install`) are not recognised; the first two and `dependency:resolve` are `gap` rows in the matrix
+- container and Maven fetches: `docker pull`, `docker run` and `docker create` with an image, the `image pull`, `container run` and `container create` forms, `docker plugin install` and `docker service create`, the same for `podman`, and `mvn dependency:get`, `dependency:copy` and `dependency:unpack` (also with an execution id such as `dependency:get@fetch`, through `mvnw`, `mvnd`, a `.exe`/`.cmd` name, and the full plugin goal). A `docker`/`podman` global option the hook does not know is read both as a flag and as taking a value, so an unfamiliar option cannot hide the subcommand. LinkVet does not query Docker Hub or Maven Central. `docker run` counts even when the image may already be local, because the hook cannot tell. `docker build`, `docker compose`, `docker buildx`, `podman compose`, `docker-compose` and `podman-compose` fetch or build commands are `NOT_COVERED`. Maven goals that read the project's own pom (`dependency:resolve`, `install`) are not recognised; `dependency:resolve` is a `gap` row in the matrix
 
-Bypass attempts in the matrix (`bypass` group, 35 rows): aliases (`alias ni='npm install'`), shell functions and `{ ...; }` groups, `if ...; then`, chaining with `&&`, `||`, `;`, `&` and newlines (screened), `sudo` with options, `sudo env`, `sudo sh -c`, `doas`, `su -c`, `script -c`, `exec`, `builtin`, `timeout`, `stdbuf`, `ionice`, `nice`, options before the verb (`apt-get -y install`, `apt-get -o … install`, `conda -y install`), environment prefixes, `curl -o/path` with the value attached, `bash < downloaded.sh`, and a command name from `$(...)` followed by options.
+Bypass attempts in the matrix (`bypass` group, 72 rows): aliases (`alias ni='npm install'`), shell functions and `{ ...; }` groups, `if ...; then`, chaining with `&&`, `||`, `;`, `&` and newlines (screened), `sudo` with options, `sudo env`, `sudo sh -c`, `doas`, `su -c`, `script -c`, `exec`, `builtin`, `timeout`, `stdbuf`, `ionice`, `nice`, options before the verb (`pip -q install`, `npm -C app install`, `apt-get -y install`, `apt-get -o … install`, `conda -y install`), environment prefixes, `curl -o/path` with the value attached, `bash < downloaded.sh`, and a command name from `$(...)` followed by options.
 
 Not flagged, on purpose: data piped to an interpreter that reads its program from elsewhere (`curl … | python3 -m json.tool`, `sed … | python3 summarize.py`, `python3 -s summarize.py`; `-s` means "program from stdin" only for shells), `$` inside single quotes (`curl 'https://…?c=$x' | bash`), expansions in script arguments after `| bash -s --`, and expansions in redirect targets (`npm install lodash > "$LOG"`). A downloaded file is matched to the file a later command runs by path, following `cd` into literal folders, so `curl -o /tmp/i.sh … && sh ./scripts/i.sh` is not flagged but `curl -o /tmp/i.sh … && cd /tmp && sh i.sh` is. After `cd $X`, `cd -` or `popd` the folder is unknown and the file name alone is compared. Because the starting folder is unknown, a relative download and an absolute run path match when the absolute path ends with the relative one.
 
 Inline-code flags are read per interpreter: `bash -e`, `sh -p`, `python3 -E` and `perl -p` still take the program from stdin and are flagged; `bash -c`, `python3 -c`, `node -e`/`-p`, `ruby -e`, `perl -e`/`-E` and `php -r` take program text from the command line. `python3 -m` runs a named module, so piped data is module input rather than program code.
+
+### Dependency files
+
+`npm install`, `npm ci`, `pip install -r` and similar commands name no package, so the hook reads the files they install from (`src/manifest.ts`, tests in `test/manifest.test.ts`).
+
+- Read: `package.json`, `package-lock.json` and `npm-shrinkwrap.json` in the project folder and its workspace root, the `package.json` of each workspace when the install runs at that root, and requirements files with the files they include by `-r`. The folder comes from the hook payload's `cwd`, then `cd`, `--prefix`, `-C`, `--dir`, `--cwd`, `env -C`, `sudo -D` and `uv --directory` in the command.
+- Checked: names one edit from a popular package. Each gets the same registry check as `npm install <name>`, up to 25 per command. If there are more, the command is also `SCAN_FAILED`.
+- A clean pass means that no listed name looks like a copycat. It does not mean that every dependency was checked.
+- A file that exists but cannot be read (not JSON, not UTF-8, over 20 MB, not a regular file) is `SCAN_FAILED`. So is a project whose files take more than 10 seconds to read, more than 1,000 workspace folders, or a workspace pattern with parentheses or more than 1,000 characters.
+- A lookalike name from a registry LinkVet does not query is `NOT_COVERED`, and is not sent to npm or PyPI. The registry is read from the lockfile, from the index options in the requirements files (`-i`, `--extra-index-url`), and from `--registry` or the index options in the command. `registry.yarnpkg.com` counts as npm.
+
+The hook still says nothing in these cases, in every mode:
+
+- The payload has no `cwd`, or the folder is filled in at run time (`cd $DIR && npm ci`).
+- The file does not exist yet when the hook runs, as in `git clone … && cd repo && npm install`. The clone itself is screened. A file the same command writes or changes before the install is read as it was before.
+- Dependencies from git, a URL or a local path.
+- A lockfile that points a name which is not a lookalike at an unexpected host.
+- A private registry set outside the command and these files (`.npmrc`, `pip.conf`, `PIP_INDEX_URL`). It is not read, so a lookalike name from there is looked up on npm or PyPI.
+- Workspaces listed only in `pnpm-workspace.yaml`.
+- Transitive names in `pnpm-lock.yaml`, `yarn.lock` and `bun.lock`. Direct names in `package.json` are read.
+- Other scoped names (`@scope/lodahs`), names two edits away, and malicious packages whose name is not close to a popular one.
 
 Known gaps. These run code or fetch packages and the hook says nothing, in every mode:
 
@@ -112,12 +136,15 @@ Known gaps. These run code or fetch packages and the hook says nothing, in every
 | --- | --- |
 | `sh ./install.sh`, `./install.sh`, `source setup.sh`, `cat install.sh \| sh` | Local script; the hook does not read files. |
 | `make install`, `npm run …`, other build tools | Recipes and scripts are not read. |
-| `npm install`, `npm ci`, `pip install -r requirements.txt`, `pip install -e .` | Manifest or lockfile installs; dependencies are not read. |
+| `pip install -e .`, `pip install .`, `poetry install`, `uv sync` | Local project installs; `pyproject.toml` and those lockfiles are not read. |
 | `python -c "subprocess.run(['pip', 'install', 'x'])"` | Argument lists inside code are not parsed. |
 | `curl -o a.sh URL && mv a.sh b.sh && sh b.sh` | The download is renamed before it runs. |
 | Aliases, shell functions, and variables set in an earlier Bash call or a shell profile (`ni lodash`) | The hook sees one command string, not the shell's state. |
 | `a=npm; b=install; $a $b lodash` | Command and verb both come from variables; flagging every `$X $Y` would block ordinary commands. |
+| `npm install lodash ./local`, `pip install requests ./local` | The named packages are checked. The local path is not, and the hook does not mention it. |
 | Commands run by tools other than Bash (MCP tools, other plugins, file edits that a later build executes) | The hook matches the Bash tool only. |
+
+Not silent, but not checked either: an address without `https://` or `http://` in a piped installer (`curl https://a.example/ b.example/x.sh | bash`). LinkVet does not read it, so it is not counted as unchecked. The command gets the general piped-installer warning, and enforce does not block it for that.
 
 Known false positives. These fail closed (strict blocks, advisory asks) where a finer parser would screen or allow them. None of them lets a command run unscreened:
 
@@ -129,6 +156,7 @@ Known false positives. These fail closed (strict blocks, advisory asks) where a 
 | `apt list install curl` | For managers LinkVet does not query, any `install` word counts, even after a read-only subcommand. |
 | `curl -o data.txt … && bash < data.txt summarize.sh` | A redirect from a downloaded file into a shell is treated as the program. |
 | The same install repeated in several `&&` segments | Each copy is a separate check against the shared deadline. |
+| An install after two here-documents that each hold a lone apostrophe (`don't`) | The install is checked, but it can also be reported as `NOT_COVERED`, because the hook reads such text in more than one way. |
 
 Future support for package managers is designed in [ADAPTERS.md](ADAPTERS.md).
 

@@ -92,8 +92,8 @@ function renderCast(items: Scene[]): string {
     version: 2,
     width: COLS,
     height: ROWS,
-    // 17 December 2026, 00:00 UTC. The day this cast was recorded.
-    timestamp: 1797465600,
+    // 31 December 2026, 00:00 UTC. The day this cast was recorded.
+    timestamp: 1798675200,
     title: "LinkVet offline fixture demo",
     env: { TERM: "xterm-256color", SHELL: "/bin/bash" },
   };

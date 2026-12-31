@@ -1,5 +1,7 @@
 # LinkVet
 
+![LinkVet blocks npm install crossenv with a risk score of 75 out of 100 before it runs](https://raw.githubusercontent.com/jhrzic/linkvet/main/docs/assets/linkvet-hero.png)
+
 LinkVet checks any link (a GitHub repo, website, npm or PyPI package, install command, or social video) and tells you in plain English whether it is legit, suspicious, or BS, with the evidence.
 
 ```bash
@@ -8,7 +10,7 @@ npx linkvet <url>
 
 This is a v0.2 public beta. On the held-out test split measured with the v0.1 beta (3 December 2026), a flag (suspicious or BS) has precision 0.937 and recall 0.438. The full labeled set is 1,039 links. A low score is a heuristic, not a guarantee. The sets and the misses are in [docs/ACCURACY.md](docs/ACCURACY.md).
 
-<!-- Demo GIF recorded offline from the unit-test fixtures with linkvet 0.2.0-beta.2 (scripts/demo-offline.ts). It shows acme/good-lib, then the opening of evil/free-photoshop. A live terminal recording is still described in docs/launch/LAUNCH-ASSETS.md. -->
+<!-- Demo GIF recorded offline from the unit-test fixtures with linkvet 0.2.0-beta.4 (scripts/demo-offline.ts). It shows acme/good-lib, then the opening of evil/free-photoshop. A live terminal recording is still described in docs/launch/LAUNCH-ASSETS.md. -->
 ![LinkVet demo](docs/demo.gif)
 
 Recorded offline from the built-in fixtures. Nothing was fetched.
@@ -69,7 +71,7 @@ Node.js 20 or newer.
 
 ### npm CLI
 
-`linkvet@0.2.0-beta.1` is the version on npm. Both the `latest` and `beta` dist-tags point at it (`npm view linkvet dist-tags` on 11 December 2026), so `npx linkvet` and `npm install -g linkvet` install that beta. The copy on npm still lists its homepage as the GitHub Pages URL. This repository's `package.json` homepage is https://linkvet.xyz, which npm will show after the next publish.
+`npx linkvet` and `npm install -g linkvet` install the `latest` dist-tag. `npx linkvet@beta` runs the newest beta. `npm view linkvet dist-tags` shows which version each one is.
 
 ```bash
 # Run without installing
@@ -171,7 +173,7 @@ Info rows are shown and do not add weight. The signal list is in [docs/signals.m
 ```json
 {
   "tool": "linkvet",
-  "version": "0.2.0-beta.2",
+  "version": "0.2.0-beta.4",
   "input": "https://github.com/sindresorhus/is",
   "verdict": "legit",
   "verdictLabel": "Legit",
@@ -259,9 +261,11 @@ Cursor, using the published package:
 
 From a checkout, the same server is `node dist/cli.js mcp`. The tool is `check_link` and takes `{ "link": "..." }`. The same JSON report comes back. The server does not print a banner on stdout.
 
-Claude Code, Cursor and VS Code can run `linkvet hook` before a shell command. The hook screens `git clone`, `npm` / `pnpm` / `yarn` / `npx` installs, `pip install`, `python -m pip install`, and `curl` or `wget` piped to `sh`, `bash`, or `zsh`, including `|&` and a path such as `/bin/sh`. `npm test`, `npm ci`, and a bare `npm install` of the current project are left alone. Exit 0 allows. Exit 2 blocks.
+![How the hook works: the agent sends a command, LinkVet checks metadata and rules, adds up a score, and allows or blocks](https://raw.githubusercontent.com/jhrzic/linkvet/main/docs/assets/linkvet-how-it-works.png)
 
-A redirect is not a package name, so `npm install some-pkg > log 2>&1` checks `some-pkg` only, and `tee` in `npm install some-pkg | tee log` is not a package. A package after the redirect is still checked, so `npm install lodash 2>/dev/null express` checks both. Another install after `|` or `&` is still checked, so `npm install lodash & npm install other` checks both. Quoted names such as `"left|right"` stay intact. `curl | bash` stays one install-script target.
+Claude Code, Cursor and VS Code can run `linkvet hook` before a shell command. The hook screens `git clone`, `npm` / `pnpm` / `yarn` / `npx` installs, `pip install`, `python -m pip install`, and `curl` or `wget` piped to `sh`, `bash`, or `zsh`, including `|&` and a path such as `/bin/sh`. For an install in a project (`npm install` with or without a package name, `npm ci`, the same in `pnpm`, `yarn` and `bun`, and `pip install -r`), it also reads the project's `package.json`, npm lockfile or requirements file and checks any name that is one edit from a popular package. Other names in those files are not checked. `npm test` is left alone. Exit 0 allows. Exit 2 blocks.
+
+A redirect is not a package name, so `npm install some-pkg > log 2>&1` takes `some-pkg` as the only package in the command, and `tee` in `npm install some-pkg | tee log` is not a package. A package after the redirect is still checked, so `npm install lodash 2>/dev/null express` checks both. Another install after `|` or `&` is still checked, so `npm install lodash & npm install other` checks both. Quoted names such as `"left|right"` stay intact. `curl | bash` stays one install-script target.
 
 Three modes, set with `--mode` or `LINKVET_HOOK_MODE`:
 
@@ -286,7 +290,9 @@ For Cursor, merge [`examples/cursor-hooks.json`](examples/cursor-hooks.json) int
 
 For VS Code, copy [`examples/vscode-hooks.json`](examples/vscode-hooks.json) to `.github/hooks/linkvet.json`. It is for sessions that use the Copilot harness, and agent hooks are still a preview feature there. Copilot skips the file until you trust the folder. The hook reads `toolName` and `toolArgs`. A deny is `{"permissionDecision":"deny","permissionDecisionReason":"..."}` and exit 2, and `{}` leaves the decision to VS Code. If you answer a LinkVet question with "Allow in this Session", VS Code skips LinkVet's later questions in that session too, but denies still apply. Install LinkVet on the PATH your login shell sets first: VS Code blocks the shell command when a hook cannot start. If you commit the file, that applies to everyone who uses the repository, and Copilot CLI and the Copilot cloud agent read it too. Use `~/.copilot/hooks/` to keep it to yourself. Keep `timeoutSec` at 90, because VS Code stops a hook after 30 seconds by default and then carries on as if it had not run. For enforce mode, change the command to `linkvet hook --mode enforce`.
 
-Enforce mode is not a full shell parser. It fail-closes install and clone shapes it recognises but cannot screen, including a subshell (`(npm i foo)` or `$(npm i foo)`), package-manager flags before the subcommand (`npm --prefix x install foo`, `npm --workspace ws install foo`), `bash -c`, a path-prefixed package manager, and package managers this version does not query (`brew`, `cargo`, `go install`), plus container and Maven fetches (`docker pull`/`run`/`create`, the same for `podman`, and `mvn dependency:get`/`copy`/`unpack`). `docker build`, `docker buildx`, `docker compose`, `mvn install` and `mvn dependency:resolve` are not recognised yet. An install after `|` or `&` is screened when the extractor can read it. `git clone` counts when `clone` is the subcommand, including global flags such as `git -C dir clone`. Another git command that only mentions the word, such as `git log --grep clone`, is left alone. A sentence that merely mentions `npm install`, including one with a quoted `;`, is left alone. Advisory still allows unscreened commands and prints a warning.
+VS Code needs LinkVet 0.2.0-beta.2 or later, so check `linkvet --version`. Version 0.2.0-beta.1 cannot read VS Code payloads: advisory mode checks nothing, and enforce mode blocks every shell command. `npm install -g linkvet@latest` updates an older install.
+
+Enforce mode is not a full shell parser. It fail-closes install and clone shapes it recognises but cannot screen, including a subshell (`(npm i foo)` or `$(npm i foo)`), package-manager flags before the subcommand (`npm --prefix x install foo`, `npm --workspace ws install foo`), `bash -c`, a path-prefixed package manager, and package managers this version does not query (`brew`, `cargo`, `go install`), plus container and Maven fetches (`docker pull`/`run`/`create`/`build`, `docker buildx build`/`bake`/`create`, `docker compose`/`docker-compose` `up`/`build`/`pull`/`run`/`create`, the same for `podman`, and `mvn dependency:get`/`copy`/`unpack`). `mvn install` and `mvn dependency:resolve` are not recognised yet. An install after `|` or `&` is screened when the extractor can read it. `git clone` counts when `clone` is the subcommand, including global flags such as `git -C dir clone`. Another git command that only mentions the word, such as `git log --grep clone`, is left alone. A sentence that merely mentions `npm install`, including one with a quoted `;`, is left alone. Advisory still allows unscreened commands and prints a warning.
 
 ## What LinkVet does not do
 
@@ -294,9 +300,15 @@ Enforce mode is not a full shell parser. It fail-closes install and clone shapes
 - It does not log into TikTok, Instagram, YouTube, or anything else, and it does not read messages.
 - It does not submit URLScan jobs, Safe Browsing reports, or registrar complaints. `--report` is a file on your machine.
 - A low score is not a guarantee. A high score is not a legal finding.
-- It does not read lockfiles, npm tarballs, or PyPI sdists in this version. Those are listed in [docs/good-first-issues.md](docs/good-first-issues.md).
+- It does not read npm tarballs or PyPI sdists, or the lockfiles inside a GitHub repo you check. The hook reads local npm lockfiles and requirements files for lookalike names only. It does not read `pnpm-lock.yaml`, `yarn.lock`, `poetry.lock` or `uv.lock`. Tarballs and the lockfiles in GitHub repos are listed in [docs/good-first-issues.md](docs/good-first-issues.md).
 - On a very large GitHub repo the recursive tree is sampled from the root when GitHub or the size cap truncates it. `vercel/next.js` is in that category, and the note says so.
 - Stargazer sampling needs `GITHUB_TOKEN`. Without it, that one signal is skipped and the rest of the check still runs.
+
+## Verified Safe Directory & Badges (Planned)
+
+We are prototyping a static, SEO/AEO-friendly **Verified Safe Directory** (`/directory/`) backed by Schema.org `ItemList` and `SoftwareApplication` metadata, category tags (`mcp`, `claude-code`, `cursor`, `vs-code`, `skill`, `npm`, `pypi`), and **timestamped SVG badges** showing the LinkVet icon, `SAFE` status, UTC check time, and an immutable pin (commit SHA, or package version plus integrity digest). The sample badge is marked `SAMPLE`; no badges have been issued.
+
+High-risk findings do **not** go onto a public "hall of shame." They enter a private, gated quarantine queue with hash-pinned re-scan and appeal workflows; responsible disclosure to repository owners happens only after high-confidence verification. See [docs/DIRECTORY-AND-QUARANTINE.md](docs/DIRECTORY-AND-QUARANTINE.md) for the full design note and `site/badges/linkvet-safe-sample.svg` for the sample badge wrapper.
 
 ## Development
 

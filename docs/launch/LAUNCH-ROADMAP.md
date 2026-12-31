@@ -12,8 +12,8 @@ Deliverables:
 
 1. The directory remediation PR: split readable bundle, no `new Function`, no environment credential or intel code in the plugin, no skill Bash fallback, `network.hosts` declared ([DIRECTORY-REMEDIATION.md](DIRECTORY-REMEDIATION.md)).
 2. A live demo recording made with the steps in [LAUNCH-ASSETS.md](LAUNCH-ASSETS.md) section 4, replacing the offline fixture GIF now in `docs/demo.gif`, with the `.cast` file committed beside it.
-3. The first release published through npm Trusted Publishing (OIDC), after John adds the trusted publisher on npmjs.com. Then retire `NPM_TOKEN`.
-4. `latest` dist-tag decision recorded: either keep the beta on `latest` or move `latest` once a stable exists. Today both tags point to the beta.
+3. The first release published through npm Trusted Publishing (OIDC), done on 30 December 2026 with `0.2.0-beta.2`. `NPM_TOKEN` can now be retired.
+4. `latest` dist-tag decision recorded: either keep the beta on `latest` or move `latest` once a stable exists. Decided: `latest` follows the newest beta until a stable exists. Both tags point to `0.2.0-beta.3`.
 5. The P0 shell-hook coverage matrix kept green, with any new bypass reports added as rows.
 
 Success criteria:
@@ -22,6 +22,18 @@ Success criteria:
 - No file under `plugins/linkvet/` is larger than 256 KiB, enforced in CI.
 - A real Claude Code session run of `docs/claude-integration/validate-live.sh` passes at the release commit.
 - The beta.2 publish is recorded by the OIDC workflow, with provenance visible on npm.
+
+## Engineering track after 0.2.0-beta.2
+
+Set on 30 December 2026. It runs beside the listing and launch work below. Tasks for each step are in [the engineering plan](../plans/engineering-after-beta2.md).
+
+| Step | What ships | State |
+|---|---|---|
+| E1 | Dependency-file screening in the hook | Built; see `CHANGELOG.md` under Unreleased |
+| E2 | Contract test, fuzzing, more lockfiles, lockfile source check | Next |
+| E3 | Keyless phishing signals (#83), offline accuracy scoring in CI (#87), inconclusive results (PRs #62, #77) | Planned |
+| E4 | SARIF, config file with reasoned ignores (#86), GitHub Action | Planned |
+| E5 | Hosted scanner (#80), in the private `linkvet-hosted` repository | Planned |
 
 ## Phase 2. Verified and listed (0.3.0)
 

@@ -1,8 +1,30 @@
-# Release v0.2.0-beta.2 (candidate, not tagged or published)
+# Release v0.2.0-beta.4
 
-Prepared on 11 December 2026 on branch `claude/project-thread-nhf26o`. Nothing here has been tagged, released or published. Each step below needs the owner's approval.
+**Scope:** PRs #111 to #114. The shell hook reads the dependency files a project already has, catches install shapes that passed in silence before, and reports addresses and packages it did not check. PR #117 (docs, site, local preview) is also in. The full list is in [CHANGELOG.md](../../CHANGELOG.md).
 
-## Preconditions
+**Checked on 30 December 2026** at `30f58c9` on macOS, real network, cache off. In enforce mode, 19 install commands in 15 public projects (npm, pnpm, yarn and pip, some with workspaces) passed with no warning, each in under a second. The hook blocked `npm install` with `lodahs` in `package.json` and `pip install -r` with `reqeusts` in the file; both pass in silence with 0.2.0-beta.3. An install of nine healthy packages is `NOT_COVERED`: enforce blocks it and advisory asks. The plugin copy gave the same results. The focused live run (`validate-live.sh`) and the directory portal's Validate were not repeated for this version.
+
+**Steps:** as in [releasing.md](../releasing.md). Tag the merge commit as `v0.2.0-beta.4`, run the Publish workflow from the tag, check the package and its provenance, then point `latest` at it.
+
+---
+
+## Previous: v0.2.0-beta.3 (published 30 December 2026)
+
+**Scope:** PR #115 alone, chosen by John on 30 December 2026: correct results for domain endings with no RDAP service (`bun.sh`) and for large npm packages (`express`), and project site changes. PRs #111 to #114 are planned for 0.2.0-beta.4.
+
+**Checked on 30 December 2026** with the code of PR #115 on macOS, cache off: `express` is legit 0/100 with a 2010 publish date and 5 maintainers, and `https://bun.sh` is legit 0/100 with the domain age unknown. With 0.2.0-beta.2 the same `bun.sh` check was suspicious 25/100. The directory portal's Validate and the focused live run were not repeated for this version.
+
+**Outcome:** tagged at `69d6fa7`, published through Trusted Publishing, and `latest` moved to it on 30 December 2026.
+
+---
+
+## Previous: v0.2.0-beta.2 (published 30 December 2026)
+
+**Outcome:** tagged at `34e04f5`, published to npm through Trusted Publishing, and released on GitHub on 30 December 2026. The steps used are in [releasing.md](../releasing.md). Preconditions 4 and 5 below (the portal's Validate and the focused live run) have no recorded result for `34e04f5`. The rest of this page is the plan as written before the release.
+
+Prepared on 11 December 2026 on branch `claude/project-thread-nhf26o`. At that point nothing had been tagged, released or published. Each step below needed the owner's approval.
+
+### Preconditions
 
 1. The directory-remediation PR is merged, and CI is green on Node 20 and 22, including "Plugin runtime matches source".
 2. The versions agree: `package.json`, `package-lock.json`, `plugins/linkvet/.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, and `plugins/linkvet/server/package.json` all say `0.2.0-beta.2` (`test/plugin.test.ts` checks this).
@@ -10,7 +32,7 @@ Prepared on 11 December 2026 on branch `claude/project-thread-nhf26o`. Nothing h
 4. The official directory portal's **Validate** has been re-run on the merge commit with the plugin path `plugins/linkvet`, and its report is saved with the release evidence.
 5. The focused live run (`docs/claude-integration/validate-live.sh <sha> focused`) has passed on the merge commit.
 
-## Steps (after approval)
+### Steps (after approval)
 
 ```bash
 # 1. Rename "## Unreleased" to "## 0.2.0-beta.2" in CHANGELOG.md, commit on main via PR.

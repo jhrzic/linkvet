@@ -126,7 +126,7 @@ New signals, judged on train and then left alone:
 - `package.vowel-free-name` (weight 30) for a token of 8 or more letters. `httpx2` is six letters and does not match.
 - `package.fresh-install-script` (weight 30) when there is an install script, 1–4 versions, a modification in the last 21 days, and the package is not already in the “younger than 7 days” rule (weight 20). The two are not stacked.
 
-npm now requests the abbreviated packument and, if that is truncated, dist-tags plus one version document. When that document has no publish time, a full packument up to 512 KB supplies the time and the maintainer list. Larger documents stay on the abbreviated metadata, so a huge package can still show an unknown publish time. PyPI JSON may be up to 5 MB. That is why the package skip count fell. It is also why `@babel/core` became visible as a false positive and had to be fixed before this table was frozen. Restoring publish time moved one train package under the alert line. The held-out test counts did not change.
+npm now requests the abbreviated packument and, if that is truncated, dist-tags plus one version document. When that document has no publish time, a full packument up to 10 MB supplies the time and the maintainer list (512 KB when this table was measured). Larger documents stay on the abbreviated metadata, so a huge package can still show an unknown publish time. PyPI JSON may be up to 5 MB. That is why the package skip count fell. It is also why `@babel/core` became visible as a false positive and had to be fixed before this table was frozen. Restoring publish time moved one train package under the alert line. The held-out test counts did not change.
 
 ## False positives still in the test set
 

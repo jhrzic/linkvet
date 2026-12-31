@@ -15,12 +15,12 @@ Sources read on 8 December 2026: code.claude.com/docs/en/plugins/publish ("Submi
 | Display name | LinkVet |
 | Short description | Checks git clone, npm/pnpm/yarn and pip targets, and installers piped from a download into a shell, before Claude Code runs them, and blocks high-risk ones. Adds a check_link MCP tool and a security inspection skill. |
 | Category | Security |
-| Icon | `plugins/linkvet/.claude-plugin/icon.png` (1024×1024 PNG). The directory keeps the first icon it sees, so John should confirm this icon before the first save. |
+| Icon | `plugins/linkvet/.claude-plugin/icon.png` (1024×1024 PNG), referenced from `plugin.json` as `./.claude-plugin/icon.png`. The directory keeps the first icon it sees, so John should confirm this icon before the first save. |
 | Homepage | https://linkvet.xyz (before submitting, confirm it loads over HTTPS with a valid certificate; on 9 December 2026 it showed a certificate error) |
 | Documentation | https://github.com/jhrzic/linkvet/tree/main/plugins/linkvet#readme |
 | Support | https://github.com/jhrzic/linkvet/issues |
 | License | MIT (`license` in `plugin.json`, `LICENSE` in `plugins/linkvet/server/`) |
-| Privacy policy / terms | None published. The plugin README's Network and Credentials sections state what is sent where. Add a privacy page if the portal requires one. |
+| Privacy policy / terms | Privacy policy: https://linkvet.xyz/privacy/ (`privacyPolicyUrl` in `plugin.json`). No separate terms page. |
 
 ## Self-check against the pre-submission checklist
 

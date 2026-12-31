@@ -1,9 +1,11 @@
 import { setMaxListeners } from "node:events";
+import path from "node:path";
 import { envVar } from "./brand.js";
 import { defaultDeps } from "./deps.js";
 import { checkLink } from "./engine.js";
 import { errorMessage } from "./errors.js";
 import { classifyCommand, failureAction, invalidPolicyAction, isTimeoutError, malformedAction, resolveHookPolicy, uncoveredAction, verdictAction, withStatus, } from "./hook-policy.js";
+import { manifestInstalls, scanManifests } from "./manifest.js";
 import { loadRuleSet } from "./rules.js";
 /** Default aggregate screening budget for one hook call. */
 export const DEFAULT_HOOK_DEADLINE_MS = 60_000;
@@ -141,7 +143,21 @@ export async function runHook(stdin, options = {}) {
     }
     for (const segment of coverage.uncovered)
         note(uncoveredAction(policy, segment));
-    if (coverage.targets.length === 0)
+    // `npm ci` and `pip install -r` name no package: read the files they install from.
+    let manifests;
+    try {
+        manifests = scanManifests(manifestInstalls(payload.command, payload.cwd));
+    }
+    catch (error) {
+        manifests = { targets: [], unscreened: [], failures: [{ file: "the project's dependency files", message: errorMessage(error) }] };
+    }
+    for (const { file, message } of manifests.failures)
+        note(failureAction(policy, file, `The dependencies could not be read: ${message}.`, false));
+    for (const { name, host, file } of manifests.unscreened)
+        note(uncoveredAction(policy, `${name}, listed in ${file} and fetched from ${host}`));
+    const listedIn = new Map(manifests.targets.filter(({ target }) => !coverage.targets.includes(target)).map(({ target, file }) => [target, file]));
+    const targets = [...coverage.targets, ...listedIn.keys()];
+    if (targets.length === 0)
         return finish(reasons.length > 0 ? 2 : 0);
     // Rules are read, validated and frozen once for every target of this call. A
     // missing, unreadable, malformed or empty rule set is a scan failure for each
@@ -151,17 +167,18 @@ export async function runHook(stdin, options = {}) {
         rules = loadRuleSet(defaultDeps(options.deps ?? {}).rulesDir);
     }
     catch (error) {
-        for (const target of coverage.targets)
+        for (const target of targets)
             note(failureAction(policy, target, `The rules could not be loaded: ${errorMessage(error)}`, false));
         return finish(reasons.length > 0 ? 2 : 0);
     }
-    const outcomes = await screenTargets(coverage.targets, options.deps, deadline.deadlineMs, rules);
-    coverage.targets.forEach((target, index) => {
+    const outcomes = await screenTargets(targets, options.deps, deadline.deadlineMs, rules);
+    targets.forEach((target, index) => {
         const outcome = outcomes[index];
-        if (outcome.ok)
-            note(verdictAction(policy, outcome.report));
-        else
-            note(failureAction(policy, target, errorMessage(outcome.error), isTimeoutError(outcome.error)));
+        const effect = outcome.ok
+            ? verdictAction(policy, outcome.report)
+            : failureAction(policy, target, errorMessage(outcome.error), isTimeoutError(outcome.error));
+        const file = listedIn.get(target);
+        note(effect.text && file !== undefined ? { ...effect, text: `${effect.text}\nListed in ${file}, which this command installs.` } : effect);
     });
     return finish(reasons.length > 0 ? 2 : 0);
 }
@@ -277,6 +294,13 @@ function readVsCodePayload(toolName, toolArgs) {
     return { format: "vscode", command: "", malformed: otherTool ? null : "command" };
 }
 function readPayload(stdin) {
+    const payload = readCommand(stdin);
+    if (payload.malformed || payload.command === "")
+        return payload;
+    const { cwd } = JSON.parse(stdin);
+    return typeof cwd === "string" && path.isAbsolute(cwd) ? { ...payload, cwd } : payload;
+}
+function readCommand(stdin) {
     const claudeShaped = /"tool_input"\s*:/.test(stdin);
     const vscodeShaped = /"tool(?:Name|Args)"\s*:/.test(stdin);
     const cursorShaped = /"command"\s*:/.test(stdin);
